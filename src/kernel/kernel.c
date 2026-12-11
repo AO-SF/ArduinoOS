@@ -371,9 +371,6 @@ void kernelBoot(LogLevel logLevel) {
 
 	ktimeInit();
 
-	// Initialise progmem data
-	commonProgmemInit();
-
 	// Non-arduino-only: create pretend EEPROM storage in a local file
 #ifndef ARDUINO
 	kernelFakeEepromFile=fopen(kernelFakeEepromPath, "a+");
@@ -428,7 +425,7 @@ void kernelBoot(LogLevel logLevel) {
 	// ... RO volumes
 	bool progmemError=false;
 	for(unsigned i=0; i<commonProgmemCount; ++i) {
-		progmemError|=!kernelFsAddBlockDeviceFile(commonProgmemData[i].mountPoint, kernelProgmemGenericFsFunctor, &commonProgmemData[i].dataPtr, KernelFsBlockDeviceFormatCustomMiniFs, commonProgmemData[i].size, false);
+		progmemError|=!kernelFsAddBlockDeviceFile(commonProgmemGetMountPoint(i), kernelProgmemGenericFsFunctor, (void *)(uintptr_t)i, KernelFsBlockDeviceFormatCustomMiniFs, commonProgmemGetSize(i), false); // user data is the volume index, see commonprogmem.h
 	}
 	if (progmemError)
 		kernelLog(LogTypeWarning, kstrP("fs init failure: RO PROGMEM volume error\n"));
@@ -573,7 +570,7 @@ void kernelBoot(LogLevel logLevel) {
 	char initPath[10];
 	kstrStrcpy(initPath, kstrP("/bin/init"));
 	if (procManProcessNew(initPath)==ProcManPidMax)
-		kernelFatalError(kstrP("could not start init at '%s'\n"), "/bin/init");
+		kernelFatalError(kstrP("could not start init at '%s'\n"), initPath);
 
 	kernelLog(LogTypeInfo, kstrP("booting complete\n"));
 }
@@ -642,12 +639,12 @@ uint32_t kernelProgmemGenericFsFunctor(KernelFsDeviceFunctorType type, void *use
 
 KernelFsFileOffset kernelProgmemGenericReadFunctor(KernelFsFileOffset addr, uint8_t *data, KernelFsFileOffset len, void *userData) {
 #ifdef ARDUINO
-	uint32_t farAddr=*(const uint32_t *)userData;
+	uint32_t farAddr=commonProgmemGetDataPtr((uintptr_t)userData);
 	KernelFsFileOffset i;
 	for(i=0; i<len; ++i)
 		data[i]=pgm_read_byte_far(farAddr+addr+i);
 #else
-	const uintptr_t dataSourceAddr=*(const uintptr_t *)userData;
+	const uintptr_t dataSourceAddr=commonProgmemGetDataPtr((uintptr_t)userData);
 	const uint8_t *dataSource=(const uint8_t *)dataSourceAddr;
 	memcpy(data, dataSource+addr, len);
 #endif

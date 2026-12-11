@@ -40,43 +40,50 @@ echo "#else" >> "commonprogmem.h"
 echo "typedef uintptr_t ProgmemDataPtr;" >> "commonprogmem.h"
 echo "#endif" >> "commonprogmem.h"
 echo "" >> "commonprogmem.h"
-echo "typedef struct {" >> "commonprogmem.h"
-echo "	KStr mountPoint;" >> "commonprogmem.h"
-echo "	ProgmemDataPtr dataPtr;" >> "commonprogmem.h"
-echo "	uint16_t size;" >> "commonprogmem.h"
-echo "} ProgmemEntry;" >> "commonprogmem.h"
-echo "" >> "commonprogmem.h"
 
-# Add main array definition
-echo "static ProgmemEntry commonProgmemData[]={" >> "commonprogmem.h"
+# Collect volume names (e.g. '_usr_bin' from 'progmem_usr_bin.h')
+progmemNames=()
 for filename in *.h; do
 	if [ "$filename" != "commonprogmem.h" ]
 	then
 		progmemName=$(echo "$filename" | cut -b8-)
-		progmemName=${progmemName%??}
-		printf "	{.size=PROGMEM%sDATASIZE},\n" "$progmemName" >> "commonprogmem.h"
+		progmemNames+=("${progmemName%??}")
 	fi
 done
-echo "};" >> "commonprogmem.h"
+
+# Add accessor functions for each volume's mount point, data pointer and size.
+# Note: these are functions with switch statements rather than a table because the Arduino data pointers can only be deciphered at run-time (so a table would have to live in RAM).
+echo "#define commonProgmemCount ${#progmemNames[@]}" >> "commonprogmem.h"
 echo "" >> "commonprogmem.h"
 
-# Create init function (needed for arduino pgm_get_far_address function)
-echo "static unsigned commonProgmemCount=0;" >> "commonprogmem.h"
-echo "static void commonProgmemInit(void) {" >> "commonprogmem.h"
-echo "	// Note: this function is required because the Arduino data pointers can only be deciphered at run-time." >> "commonprogmem.h"
-for filename in *.h; do
-	if [ "$filename" != "commonprogmem.h" ]
-	then
-		progmemName=$(echo "$filename" | cut -b8-)
-		progmemName=${progmemName%??}
-		mountPoint=${progmemName//'_'/'/'}
-
-		echo "" >> "commonprogmem.h"
-		printf "	commonProgmemData[commonProgmemCount].mountPoint=kstrP(\"%s\");\n" "$mountPoint" >> "commonprogmem.h"
-		printf "	commonProgmemData[commonProgmemCount].dataPtr=PROGMEM%sDATAPTR;\n" "$progmemName" >> "commonprogmem.h"
-		echo "	commonProgmemCount++;" >> "commonprogmem.h"
-	fi
+echo "static KStr commonProgmemGetMountPoint(uint8_t i) {" >> "commonprogmem.h"
+echo "	switch(i) {" >> "commonprogmem.h"
+for i in "${!progmemNames[@]}"; do
+	mountPoint=${progmemNames[$i]//'_'/'/'}
+	printf "		case %u: return kstrP(\"%s\");\n" "$i" "$mountPoint" >> "commonprogmem.h"
 done
+echo "	}" >> "commonprogmem.h"
+echo "	return kstrNull();" >> "commonprogmem.h"
+echo "}" >> "commonprogmem.h"
+echo "" >> "commonprogmem.h"
+
+echo "static ProgmemDataPtr commonProgmemGetDataPtr(uint8_t i) {" >> "commonprogmem.h"
+echo "	switch(i) {" >> "commonprogmem.h"
+for i in "${!progmemNames[@]}"; do
+	printf "		case %u: return PROGMEM%sDATAPTR;\n" "$i" "${progmemNames[$i]}" >> "commonprogmem.h"
+done
+echo "	}" >> "commonprogmem.h"
+echo "	return 0;" >> "commonprogmem.h"
+echo "}" >> "commonprogmem.h"
+echo "" >> "commonprogmem.h"
+
+echo "static uint16_t commonProgmemGetSize(uint8_t i) {" >> "commonprogmem.h"
+echo "	switch(i) {" >> "commonprogmem.h"
+for i in "${!progmemNames[@]}"; do
+	printf "		case %u: return PROGMEM%sDATASIZE;\n" "$i" "${progmemNames[$i]}" >> "commonprogmem.h"
+done
+echo "	}" >> "commonprogmem.h"
+echo "	return 0;" >> "commonprogmem.h"
 echo "}" >> "commonprogmem.h"
 
 # End file
