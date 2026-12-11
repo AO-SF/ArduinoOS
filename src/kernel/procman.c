@@ -52,13 +52,16 @@ typedef enum {
 
 #define ARGVMAX 255 // this is due to using 8 bits for argc
 
+// Each process has a single file in /tmp, /tmp/procN, laid out as:
+// [ProcManProcessProcData][env var data (argv, pwd, path), envVarDataLen bytes][general RAM, ramLen bytes]
+// Only the RAM part grows, so the fixed size proc data can always live at the start.
+// (This used to be two files, /tmp/procN and /tmp/ramN, but each MiniFs file is padded to 128 bytes so one file saves space.)
 struct ProcManProcessProcData {
 	// Process data
 	BytecodeWord regs[BytecodeRegisterNB];
 	uint8_t signalHandlers[BytecodeSignalIdNB]; // pointers to functions to run on signals (restricted to first 256 bytes)
 	uint16_t ramLen;
 	uint8_t envVarDataLen;
-	uint8_t ramFd;
 	// this table stores the actual 'global' fds in use by the process (the fds the process sees in userspace are actually the indexes into this table)
 	// as localfd=0 is invalid we need one less entry than it would seem
 	KernelFsFd fds[ProcManMaxFds-1];
@@ -69,6 +72,7 @@ struct ProcManProcessProcData {
 	uint16_t pwd; // set to '/' when init is called
 	uint16_t path; // set to '/usr/games:/usr/bin:/bin:' when init is called
 };
+#define ProcManProcFileEnvOffset ((KernelFsFileOffset)sizeof(ProcManProcessProcData)) // offset of env var data within the /tmp/procN file
 
 typedef struct {
 	uint64_t pid:8;
@@ -145,7 +149,6 @@ bool procManProcessStoreProcData(ProcManProcess *process, ProcManProcessProcData
 
 bool procManProcessLoadProcDataRamLen(const ProcManProcess *process, uint16_t *value);
 bool procManProcessLoadProcDataEnvVarDataLen(const ProcManProcess *process, uint8_t *value);
-bool procManProcessLoadProcDataRamFd(const ProcManProcess *process, KernelFsFd *ramFd);
 bool procManProcessSaveProcDataReg(const ProcManProcess *process, BytecodeRegister reg, BytecodeWord value);
 
 bool procManProcessMemoryReadByte(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, uint8_t *value);
@@ -173,6 +176,7 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus);
 bool procManProcessDeliverSignals(ProcManProcess *process, ProcManProcessProcData *procData); // calls handlers for any pending signals (clearing them), returns false on failure (process should be killed)
 void procManMakeIdPath(char *buf, KStr prefix, uint8_t id); // writes prefix followed by id in decimal (e.g. '/tmp/proc' and 3 gives '/tmp/proc3'), avoiding format strings in RAM on the Arduino
+bool procManProcessResizeProcFile(ProcManProcess *process, KernelFsFileOffset newSize); // closes, resizes and re-opens the process' proc file (leaving procFd invalid if re-opening fails), returns false on failure
 bool procManProcessHasDeliverableSignal(const ProcManProcess *process, const ProcManProcessProcData *procData); // true if any pending signal has a registered handler
 
 void procManProcessFork(ProcManProcess *process, ProcManProcessProcData *procData);
@@ -258,10 +262,8 @@ ProcManPid procManProcessNew(const char *programPath) {
 	assert(programPath!=NULL);
 
 #define procPath procManScratchBufPath0
-#define ramPath procManScratchBufPath1
 #define tempPath procManScratchBufPath2
 #define envVarData procManScratchBuf256 // TODO: Should be larger for worst-case
-	KernelFsFd ramFd=KernelFsFdInvalid;
 	ProcManProcessProcData procData;
 
 	kernelLog(LogTypeInfo, kstrP("attempting to create new process at '%s'\n"), programPath);
@@ -273,9 +275,8 @@ ProcManPid procManProcessNew(const char *programPath) {
 		return ProcManPidMax;
 	}
 
-	// Construct tmp paths
+	// Construct tmp path
 	procManMakeIdPath(procPath, kstrP("/tmp/proc"), pid);
-	procManMakeIdPath(ramPath, kstrP("/tmp/ram"), pid);
 
 	// Load program (handling magic bytes)
 	uint8_t argc=1;
@@ -311,26 +312,15 @@ ProcManPid procManProcessNew(const char *programPath) {
 	strcpy(envVarData+envVarDataLen, tempPath);
 	envVarDataLen+=strlen(tempPath)+1;
 
-	// Attempt to create proc and ram files
-	if (!kernelFsFileCreateWithSize(procPath, sizeof(ProcManProcessProcData))) {
-		kernelLog(LogTypeWarning, kstrP("could not create new process - could not create process data file at '%s' of size %u\n"), procPath, (unsigned)sizeof(ProcManProcessProcData));
-		goto error;
-	}
-	if (!kernelFsFileCreateWithSize(ramPath, envVarDataLen)) {
-		kernelLog(LogTypeWarning, kstrP("could not create new process - could not create ram data file at '%s' of size %u\n"), ramPath, envVarDataLen);
+	// Attempt to create and open proc file
+	if (!kernelFsFileCreateWithSize(procPath, ProcManProcFileEnvOffset+envVarDataLen)) {
+		kernelLog(LogTypeWarning, kstrP("could not create new process - could not create process data file at '%s' of size %u\n"), procPath, (unsigned)(ProcManProcFileEnvOffset+envVarDataLen));
 		goto error;
 	}
 
-	// Attempt to open proc and ram files
 	procManData.processes[pid].procFd=kernelFsFileOpen(procPath, KernelFsFdModeRW);
 	if (procManData.processes[pid].procFd==KernelFsFdInvalid) {
 		kernelLog(LogTypeWarning, kstrP("could not create new process - could not open process data file at '%s'\n"), procPath);
-		goto error;
-	}
-
-	ramFd=kernelFsFileOpen(ramPath, KernelFsFdModeRW);
-	if (ramFd==KernelFsFdInvalid) {
-		kernelLog(LogTypeWarning, kstrP("could not create new process - could not open ram data file at '%s'\n"), ramPath);
 		goto error;
 	}
 
@@ -342,7 +332,7 @@ ProcManPid procManProcessNew(const char *programPath) {
 	memset(procManData.processes[pid].profilingCounts, 0, sizeof(procManData.processes[pid].profilingCounts[0])*BytecodeMemoryProgmemSize);
 #endif
 
-	// Initialise proc file (and env var data in ram file)
+	// Initialise proc file (proc data and env var data)
 	procData.regs[BytecodeRegisterIP]=0;
 	for(BytecodeSignalId i=0; i<BytecodeSignalIdNB; ++i)
 		procData.signalHandlers[i]=ProcManSignalHandlerInvalid;
@@ -350,10 +340,9 @@ ProcManPid procManProcessNew(const char *programPath) {
 		procData.fds[localFd-1]=ProcManLocalFdInvalid;
 	procData.envVarDataLen=envVarDataLen;
 	procData.ramLen=0;
-	procData.ramFd=ramFd;
 
-	if (kernelFsFileWriteOffset(ramFd, 0, (uint8_t *)envVarData, envVarDataLen)!=envVarDataLen) {
-		kernelLog(LogTypeWarning, kstrP("could not create new process - could not write env var data into ram file '%s', fd %u (tried %u bytes)\n"), ramPath, ramFd, envVarDataLen);
+	if (kernelFsFileWriteOffset(procManData.processes[pid].procFd, ProcManProcFileEnvOffset, (uint8_t *)envVarData, envVarDataLen)!=envVarDataLen) {
+		kernelLog(LogTypeWarning, kstrP("could not create new process - could not write env var data into proc file '%s' (tried %u bytes)\n"), procPath, envVarDataLen);
 		goto error;
 	}
 
@@ -373,15 +362,12 @@ ProcManPid procManProcessNew(const char *programPath) {
 		kernelFsFileClose(procManData.processes[pid].procFd);
 		procManData.processes[pid].procFd=KernelFsFdInvalid;
 		kernelFsFileDelete(procPath); // TODO: If we fail to even open the programPath then this may delete a file which has nothing to do with us
-		kernelFsFileClose(ramFd);
-		kernelFsFileDelete(ramPath); // TODO: If we fail to even open the programPath then this may delete a file which has nothing to do with us
 		procManData.processes[pid].state=ProcManProcessStateUnused;
 		procManData.processes[pid].instructionCounter=0;
 	}
 
 	return ProcManPidMax;
 #undef procPath
-#undef ramPath
 #undef tempPath
 #undef envVarData
 }
@@ -451,31 +437,15 @@ void procManProcessKill(ProcManPid pid, ProcManExitStatus exitStatus, ProcManPro
 	kernelFsFileClose(process->progmemFd);
 	process->progmemFd=KernelFsFdInvalid;
 
+	// Close and delete proc file
+	// Note: procFd may be invalid if e.g. re-opening it failed after resizing, so we construct the path from the pid
+	char procPath[KernelFsPathMax];
+	procManMakeIdPath(procPath, kstrP("/tmp/proc"), pid);
 	if (process->procFd!=KernelFsFdInvalid) {
-		// Close and delete ram file
-		// Note: if we were given the process' proc data then we must use the ramFd from there rather than the proc data file,
-		// as the file may be stale (e.g. the ram file was resized and re-opened with a new fd during the current tick).
-		KernelFsFd ramFd=KernelFsFdInvalid;
-		if (procDataGiven!=NULL)
-			ramFd=procDataGiven->ramFd;
-		else if (!procManProcessLoadProcDataRamFd(process, &ramFd))
-			ramFd=KernelFsFdInvalid;
-		if (ramFd!=KernelFsFdInvalid)
-			kernelFsFileClose(ramFd);
-
-		char ramPath[KernelFsPathMax];
-		procManMakeIdPath(ramPath, kstrP("/tmp/ram"), pid);
-		kernelFsFileDelete(ramPath);
-
-		// Close and delete proc file
-		char procPath[KernelFsPathMax];
-		kstrStrcpy(procPath, kernelFsGetFilePath(process->procFd));
-
 		kernelFsFileClose(process->procFd);
 		process->procFd=KernelFsFdInvalid;
-
-		kernelFsFileDelete(procPath);
 	}
+	kernelFsFileDelete(procPath);
 
 	// Reset state
 	process->state=ProcManProcessStateUnused;
@@ -873,13 +843,6 @@ bool procManProcessLoadProcDataEnvVarDataLen(const ProcManProcess *process, uint
 	return (process->procFd!=KernelFsFdInvalid && kernelFsFileReadOffset(process->procFd, offsetof(ProcManProcessProcData,envVarDataLen), value, sizeof(uint8_t))==sizeof(uint8_t));
 }
 
-bool procManProcessLoadProcDataRamFd(const ProcManProcess *process, KernelFsFd *ramFd) {
-	assert(process!=NULL);
-	assert(ramFd!=NULL);
-
-	return (process->procFd!=KernelFsFdInvalid && kernelFsFileReadOffset(process->procFd, offsetof(ProcManProcessProcData,ramFd), (uint8_t *)ramFd, sizeof(KernelFsFd))==sizeof(KernelFsFd));
-}
-
 bool procManProcessSaveProcDataReg(const ProcManProcess *process, BytecodeRegister reg, BytecodeWord value) {
 	assert(process!=NULL);
 
@@ -1023,17 +986,17 @@ bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcDa
 		BytecodeWord ramIndex=(addr-BytecodeMemoryRamAddr);
 		if (((uint32_t)ramIndex)+len<=procData->ramLen) {
 			// Standard RAM
-			if (kernelFsFileReadOffset(procData->ramFd, ramIndex+procData->envVarDataLen, data, len)!=len) {
+			if (kernelFsFileReadOffset(process->procFd, ProcManProcFileEnvOffset+procData->envVarDataLen+ramIndex, data, len)!=len) {
 				if (verbose)
 					kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to read valid address (0x%04X, len %u) but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 				return false;
 			}
 			return true;
 		} else if (addr>=ProcManEnvVarsVirtualOffset) {
-			// Specially mapped top 1kb of RAM (which is actually located at the start of the ram file)
+			// Specially mapped top 1kb of RAM (which is actually located before general RAM in the proc file)
 			BytecodeWord offset=(addr-ProcManEnvVarsVirtualOffset);
 			if (((uint32_t)offset)+len<=procData->envVarDataLen) {
-				if (kernelFsFileReadOffset(procData->ramFd, offset, data, len)!=len) {
+				if (kernelFsFileReadOffset(process->procFd, ProcManProcFileEnvOffset+offset, data, len)!=len) {
 					if (verbose)
 						kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to read valid address (0x%04X, len %u) but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 					return false;
@@ -1107,19 +1070,19 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 	BytecodeWord ramIndex=(addr-BytecodeMemoryRamAddr);
 	if (((uint32_t)ramIndex)+len<=procData->ramLen) {
 		// Standard RAM
-		if (kernelFsFileWriteOffset(procData->ramFd, procData->envVarDataLen+ramIndex, data, len)!=len) {
+		if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+procData->envVarDataLen+ramIndex, data, len)!=len) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to valid RAM address (0x%04X, len %u), but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 			return false;
 		}
 		return true;
 	} else if (addr>=ProcManEnvVarsVirtualOffset) {
-		// Special upper 1kb of RAM (mapped from start of file)
+		// Special upper 1kb of RAM (env var data, stored before general RAM in the proc file)
 		BytecodeWord offset=addr-ProcManEnvVarsVirtualOffset;
 		if (((uint32_t)offset)+len>procData->envVarDataLen) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to invalid address (0x%04X, len %u, but EnvVarData size is only %u), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len, procData->envVarDataLen);
 			return false;
 		}
-		if (kernelFsFileWriteOffset(procData->ramFd, offset, data, len)!=len) {
+		if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+offset, data, len)!=len) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to valid RAM address (0x%04X, len %u), but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 			return false;
 		}
@@ -1129,58 +1092,51 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 		kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, len %u) overlapping env var area, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 		return false;
 	} else {
-		// Close ram file
-		char *ramFdPath=alloca(kstrStrlen(kernelFsGetFilePath(procData->ramFd))+1);
-		kstrStrcpy(ramFdPath, kernelFsGetFilePath(procData->ramFd));
-		kernelFsFileClose(procData->ramFd);
-		procData->ramFd=KernelFsFdInvalid;
-
-		// Resize ram file (trying for up to 15 bytes extra, but falling back on minimum if fails)
+		// Grow general RAM, by resizing the proc file (trying for up to 15 bytes extra, but falling back on minimum if fails)
 		KernelFsFileOffset oldRamLen=procData->ramLen;
 		uint16_t newRamLenMin=ramIndex+len;
-		uint16_t newRamTotalSizeMin=procData->envVarDataLen+newRamLenMin;
-
+		uint16_t newRamLen=newRamLenMin;
 		uint16_t extra;
-		uint16_t newRamLen;
 		for(extra=16; extra>0; extra/=2) {
-			// Compute new len and total size for this amount of extra bytes
 			newRamLen=newRamLenMin+extra-1;
-			uint16_t newRamTotalSize=newRamTotalSizeMin+extra-1;
-
-			// Attempt to resize ram file
-			if (kernelFsFileResize(ramFdPath, newRamTotalSize))
+			if (procManProcessResizeProcFile(process, ProcManProcFileEnvOffset+procData->envVarDataLen+newRamLen))
 				break;
-
-			// Unable to allocate even 1 extra byte?
-			if (extra<=1) {
-				kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u), beyond size, but could not allocate new size (%"PRIu32" vs %"PRIu32"), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len, (uint32_t)newRamLen, (uint32_t)oldRamLen);
-				kernelFsFileDelete(ramFdPath);
-				goto error;
-			}
+			if (process->procFd==KernelFsFdInvalid)
+				break;
 		}
-
-		// Re-open ram file
-		procData->ramFd=kernelFsFileOpen(ramFdPath, KernelFsFdModeRW);
-		if (procData->ramFd==KernelFsFdInvalid) {
-			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u), beyond size, but could not reopen file after resizing, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len);
-			kernelFsFileDelete(ramFdPath);
-			goto error;
+		if (process->procFd==KernelFsFdInvalid) {
+			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u), beyond size, but could not reopen proc file after resizing, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len);
+			return false;
+		}
+		if (extra==0) {
+			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u), beyond size, but could not allocate new size (%"PRIu32" vs %"PRIu32"), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len, (uint32_t)newRamLenMin, (uint32_t)oldRamLen);
+			return false;
 		}
 
 		// Update stored ram len and write data
 		procData->ramLen=newRamLen;
-		if (kernelFsFileWriteOffset(procData->ramFd, procData->envVarDataLen+ramIndex, data, len)!=len) {
+		if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+procData->envVarDataLen+ramIndex, data, len)!=len) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u) had to resize (%"PRIu32" vs %"PRIu32"), but could not write, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len, (uint32_t)newRamLen, (uint32_t)oldRamLen);
-			goto error;
+			return false;
 		}
 
 		return true;
-
-		error:
-		// Store procdata back as otherwise when we come to kill ramFd will not be saved
-		procManProcessStoreProcData(process, procData); // TODO: Check return
-		return false;
 	}
+}
+
+bool procManProcessResizeProcFile(ProcManProcess *process, KernelFsFileOffset newSize) {
+	assert(process!=NULL);
+
+	// Files cannot be resized while open, so close the proc file, resize it and then re-open it.
+	// Note: while a process is running its in-memory proc data is the truth, so the stale copy at the start of the file does not matter.
+	char procPath[KernelFsPathMax];
+	procManMakeIdPath(procPath, kstrP("/tmp/proc"), procManGetPidFromProcess(process));
+
+	kernelFsFileClose(process->procFd);
+	bool result=kernelFsFileResize(procPath, newSize);
+	process->procFd=kernelFsFileOpen(procPath, KernelFsFdModeRW); // left as KernelFsFdInvalid on failure
+
+	return (result && process->procFd!=KernelFsFdInvalid);
 }
 
 bool procManProcessGetArgvNAddr(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t n, BytecodeWord *addr) {
@@ -3214,7 +3170,6 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 	// Initialise child's proc file (do this now to make error handling simpler)
 	*childProcData=*procData;
 
-	childProcData->ramFd=KernelFsFdInvalid;
 	childProcData->regs[0]=0; // indicate success in the child
 	for(ProcManLocalFd localFd=1; localFd<ProcManMaxFds; ++localFd)
 		childProcData->fds[localFd-1]=KernelFsFdInvalid;
@@ -3238,28 +3193,15 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 
 	// Create and open proc file
 	procManMakeIdPath(scratchPath, kstrP("/tmp/proc"), childPid);
-	if (!kernelFsFileCreateWithSize(scratchPath, sizeof(ProcManProcessProcData))) {
-		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not create child process data file at '%s' of size %u\n"), parentPid, scratchPath, (unsigned)sizeof(procManProcessLoadProcData));
+	uint16_t ramTotalSize=procData->envVarDataLen+procData->ramLen;
+	if (!kernelFsFileCreateWithSize(scratchPath, ProcManProcFileEnvOffset+ramTotalSize)) {
+		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not create child process data file at '%s' of size %u\n"), parentPid, scratchPath, (unsigned)(ProcManProcFileEnvOffset+ramTotalSize));
 		goto error;
 	}
 
 	child->procFd=kernelFsFileOpen(scratchPath, KernelFsFdModeRW);
 	if (child->procFd==KernelFsFdInvalid) {
 		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not open child process data file at '%s'\n"), parentPid, scratchPath);
-		goto error;
-	}
-
-	// Attempt to create and open ram file
-	procManMakeIdPath(scratchPath, kstrP("/tmp/ram"), childPid);
-	uint16_t ramTotalSize=procData->envVarDataLen+procData->ramLen;
-	if (!kernelFsFileCreateWithSize(scratchPath, ramTotalSize)) {
-		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not create child ram data file at '%s' of size %u\n"), parentPid, scratchPath, ramTotalSize);
-		goto error;
-	}
-
-	childProcData->ramFd=kernelFsFileOpen(scratchPath, KernelFsFdModeRW);
-	if (childProcData->ramFd==KernelFsFdInvalid) {
-		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not open child ram data file at '%s'\n"), parentPid, scratchPath);
 		goto error;
 	}
 
@@ -3299,20 +3241,20 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 		goto error;
 	}
 
-	// Copy parent's ram into child's
+	// Copy parent's env vars and ram into child's
 	// Use a scratch buffer to copy up to 256 bytes at a time.
 	KernelFsFileOffset i;
 	for(i=0; i+255<ramTotalSize; i+=256) {
-		if (kernelFsFileReadOffset(procData->ramFd, i, (uint8_t *)procManScratchBuf256, 256)!=256 ||
-		    kernelFsFileWriteOffset(childProcData->ramFd, i, (const uint8_t *)procManScratchBuf256, 256)!=256) {
+		if (kernelFsFileReadOffset(parent->procFd, ProcManProcFileEnvOffset+i, (uint8_t *)procManScratchBuf256, 256)!=256 ||
+		    kernelFsFileWriteOffset(child->procFd, ProcManProcFileEnvOffset+i, (const uint8_t *)procManScratchBuf256, 256)!=256) {
 			kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not copy parent's RAM into child's (managed %"PRIu32"/%u)\n"), parentPid, i, ramTotalSize);
 			goto error;
 		}
 	}
 	for(; i<ramTotalSize; i++) {
 		uint8_t value;
-		if (kernelFsFileReadOffset(procData->ramFd, i, &value, 1)!=1 ||
-		    kernelFsFileWriteOffset(childProcData->ramFd, i, &value, 1)!=1) {
+		if (kernelFsFileReadOffset(parent->procFd, ProcManProcFileEnvOffset+i, &value, 1)!=1 ||
+		    kernelFsFileWriteOffset(child->procFd, ProcManProcFileEnvOffset+i, &value, 1)!=1) {
 			kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not copy parent's RAM into child's (managed %"PRIu32"/%u)\n"), parentPid, i, ramTotalSize);
 			goto error;
 		}
@@ -3336,10 +3278,6 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 		kernelFsFileClose(procManData.processes[childPid].procFd);
 		procManData.processes[childPid].procFd=KernelFsFdInvalid;
 		procManMakeIdPath(scratchPath, kstrP("/tmp/proc"), childPid);
-		kernelFsFileDelete(scratchPath); // TODO: If we fail to even open the programPath then this may delete a file which has nothing to do with us
-
-		kernelFsFileClose(childProcData->ramFd);
-		procManMakeIdPath(scratchPath, kstrP("/tmp/ram"), childPid);
 		kernelFsFileDelete(scratchPath); // TODO: If we fail to even open the programPath then this may delete a file which has nothing to do with us
 
 		procManData.processes[childPid].state=ProcManProcessStateUnused;
@@ -3441,7 +3379,6 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 
 #define tempPwd procManScratchBufPath0
 #define tempPath procManScratchBufPath1
-#define ramPath procManScratchBufPath2
 
 	// Write to log
 	kernelLog(LogTypeInfo, kstrP("exec in %u - argv:"), procManGetPidFromProcess(process));
@@ -3512,32 +3449,26 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 	procData->path=ProcManEnvVarsVirtualOffset+procData->envVarDataLen;
 	procData->envVarDataLen+=strlen(tempPath)+1;
 
-	// Resize ram file (clear data and add new arguments)
+	// Resize proc file (clear ram and add new arguments)
 	procData->ramLen=0; // no ram needed initially
-	uint16_t newRamTotalSize=procData->envVarDataLen+procData->ramLen;
-
-	procManMakeIdPath(ramPath, kstrP("/tmp/ram"), pid);
-
-	kernelFsFileClose(procData->ramFd);
-	if (!kernelFsFileResize(ramPath, newRamTotalSize)) {
-		kernelLog(LogTypeWarning, kstrP("exec in %u failed - could not resize new processes RAM file at '%s' to %u\n"), procManGetPidFromProcess(process), ramPath, newRamTotalSize);
+	KernelFsFileOffset newProcFileSize=ProcManProcFileEnvOffset+procData->envVarDataLen+procData->ramLen;
+	if (!procManProcessResizeProcFile(process, newProcFileSize)) {
+		kernelLog(LogTypeWarning, kstrP("exec in %u failed - could not resize proc file to %u\n"), procManGetPidFromProcess(process), (unsigned)newProcFileSize);
 		return false;
 	}
-	procData->ramFd=kernelFsFileOpen(ramPath, KernelFsFdModeRW);
-	assert(procData->ramFd!=KernelFsFdInvalid);
 
-	// Write env vars into ram file
-	if (kernelFsFileWriteOffset(procData->ramFd, 0, (const uint8_t *)(argv), argvTotalSize)!=argvTotalSize) {
+	// Write env vars into proc file
+	if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset, (const uint8_t *)(argv), argvTotalSize)!=argvTotalSize) {
 		kernelLog(LogTypeWarning, kstrP("exec in %u failed - could not write argv into new processes memory\n"), procManGetPidFromProcess(process));
 		return false;
 	}
 
-	if (kernelFsFileWriteOffset(procData->ramFd, procData->pwd-ProcManEnvVarsVirtualOffset, (const uint8_t *)(tempPwd), strlen(tempPwd)+1)!=strlen(tempPwd)+1) {
+	if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+procData->pwd-ProcManEnvVarsVirtualOffset, (const uint8_t *)(tempPwd), strlen(tempPwd)+1)!=strlen(tempPwd)+1) {
 		kernelLog(LogTypeWarning, kstrP("exec in %u failed - could not write env var pwd into new processes memory\n"), procManGetPidFromProcess(process));
 		return false;
 	}
 
-	if (kernelFsFileWriteOffset(procData->ramFd, procData->path-ProcManEnvVarsVirtualOffset, (const uint8_t *)(tempPath), strlen(tempPath)+1)!=strlen(tempPath)+1) {
+	if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+procData->path-ProcManEnvVarsVirtualOffset, (const uint8_t *)(tempPath), strlen(tempPath)+1)!=strlen(tempPath)+1) {
 		kernelLog(LogTypeWarning, kstrP("exec in %u failed - could not write env var path into new processes memory\n"), procManGetPidFromProcess(process));
 		return false;
 	}
@@ -3558,7 +3489,6 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 
 #undef tempPwd
 #undef tempPath
-#undef ramPath
 }
 
 KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc, char *argvStart, uint16_t argvSize, const char *envPath, const char *envPwd) {
