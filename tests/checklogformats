@@ -1,0 +1,62 @@
+#!/bin/bash
+
+# Checks the arguments of every kernelLog/kernelLogAppend/kernelFatalError call match its format string.
+#
+# The compiler cannot check these itself because the format is wrapped in kstrP (a KStr, not a char pointer).
+# So this script copies the kernel source to a temporary directory, rewrites each 'kernelLog(type, kstrP("..."), ...)'
+# into 'printf("...", ...)' and compiles it with format warnings enabled: with clang for the PC build, and also with
+# avr-gcc (if installed) for the Arduino build, where int is 16 bits (so e.g. %u with a uint32_t is wrong).
+#
+# Note: on the Arduino, formats are handled by vfprintf_PF in avrlib.c, which only supports the conversions u i d x X c s p %
+# (with an optional 0 flag, single digit width and l, plus llu). This script does not check that.
+#
+# Usage: ./tests/checklogformats (from the repo root, after running builder)
+
+set -e
+
+root=$(pwd)
+tmpDir=$(mktemp -d)
+trap 'rm -rf "$tmpDir"' EXIT
+
+cp "$root"/src/kernel/*.c "$root"/src/kernel/*.h "$tmpDir/"
+
+python3 - "$tmpDir" <<'EOF'
+import glob, os, re, sys
+lit=r'"(?:[^"\\]|\\.)*"'
+fmt=r'(' + lit + r'(?:\s*(?:PRI[a-zA-Z0-9]+|' + lit + r'))*)'
+patterns=[
+	re.compile(r'kernelLog(?:Append)?\(\s*[A-Za-z]+\s*,\s*kstrP\(' + fmt + r'\)'),
+	re.compile(r'kernelFatalError\(\s*kstrP\(' + fmt + r'\)'),
+]
+for path in glob.glob(os.path.join(sys.argv[1], '*.c')):
+	src=open(path).read()
+	new=src
+	for pattern in patterns:
+		new=pattern.sub(lambda m: 'printf(' + m.group(1), new)
+	if new!=src:
+		open(path, 'w').write('#include <stdio.h>\n' + new)
+EOF
+
+cd "$tmpDir"
+warningsFile="$tmpDir/warnings.txt"
+: > "$warningsFile"
+
+for file in *.c; do
+	clang -std=gnu11 -fsyntax-only -Wformat=2 -Wno-format-nonliteral -Wno-format-security -I"$root/tmp/progmemdata" "$file" 2>&1 | grep "warning: .*\[-Wformat" >> "$warningsFile" || true
+done
+
+if command -v avr-gcc >/dev/null; then
+	for file in *.c; do
+		avr-gcc -std=gnu11 -fsyntax-only -O1 -Wformat=2 -Wno-format-nonliteral -Wno-format-security -mmcu=atmega2560 -DARDUINO -DNDEBUG -DF_CPU=16000000UL -DBAUD=9600 -I"$root/tmp/progmemdata" "$file" 2>&1 | grep "warning: .*\[-Wformat" >> "$warningsFile" || true
+	done
+else
+	echo "note: avr-gcc not found, only checking PC build"
+fi
+
+if [ -s "$warningsFile" ]; then
+	# Line numbers are one too high due to the added #include line
+	cat "$warningsFile"
+	echo "log format check failed (note: line numbers are one too high)"
+	exit 1
+fi
+echo "log formats ok"

@@ -35,6 +35,7 @@ pc:
 	@cd src/kernel && make --quiet pc
 
 test:
+	@./tests/checklogformats
 	@./tests/run
 
 install:
