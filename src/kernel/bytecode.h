@@ -12,7 +12,7 @@
 typedef uint16_t BytecodeWord;
 typedef uint32_t BytecodeDoubleWord;
 
-#define BytecodeMemoryTotalSize ((BytecodeDoubleWord)0xFFFFu) // 64kb
+#define BytecodeMemoryTotalSize ((BytecodeDoubleWord)0x10000u) // 64kb
 #define BytecodeMemoryProgmemAddr ((BytecodeWord)0x0000u) // progmem in lower 32kb
 #define BytecodeMemoryProgmemSize ((BytecodeWord)0x8000u)
 #define BytecodeMemoryRamAddr ((BytecodeWord)(BytecodeMemoryProgmemAddr+BytecodeMemoryProgmemSize)) // ram in upper 32kb

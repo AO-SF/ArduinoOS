@@ -190,13 +190,13 @@ bool processRunNextInstruction(Process *process) {
 		case BytecodeInstructionTypeMemory:
 			switch(info.d.memory.type) {
 				case BytecodeInstructionMemoryTypeStore8:
-					process->memory[process->regs[info.d.memory.destReg]]=process->regs[info.d.memory.srcReg];
-					if (infoInstructions)
-						printf("Info: *r%i=r%i (*%u=%u)\n", info.d.memory.destReg, info.d.memory.srcReg, process->regs[info.d.memory.destReg], process->regs[info.d.memory.srcReg]);
 					if (process->regs[info.d.memory.destReg]<BytecodeMemoryProgmemSize) {
 						printf("Error: store8 with address pointing into read-only region.\n");
 						return false;
 					}
+					process->memory[process->regs[info.d.memory.destReg]]=process->regs[info.d.memory.srcReg];
+					if (infoInstructions)
+						printf("Info: *r%i=r%i (*%u=%u)\n", info.d.memory.destReg, info.d.memory.srcReg, process->regs[info.d.memory.destReg], process->regs[info.d.memory.srcReg]);
 				break;
 				case BytecodeInstructionMemoryTypeLoad8: {
 					BytecodeWord srcAddr=process->regs[info.d.memory.srcReg];
