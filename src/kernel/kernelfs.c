@@ -1900,11 +1900,21 @@ bool kernelFsDeviceInvokeFunctorCharacterCanWrite(KernelFsDevice *device) {
 	return (bool)device->common.functor(KernelFsDeviceFunctorTypeCharacterCanWrite, device->common.userData, NULL, 0, 0);
 }
 
+// Block device accesses are clamped to the device's size here, so individual functors (e.g. EEPROM, /dev/ram) never see an out-of-range address.
+// Reads or writes starting at or beyond the end of the device transfer nothing and return 0.
 KernelFsFileOffset kernelFsDeviceInvokeFunctorBlockRead(KernelFsDevice *device, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr) {
+	if (addr>=device->block.size)
+		return 0;
+	if (len>device->block.size-addr)
+		len=device->block.size-addr;
 	return (KernelFsFileOffset)device->common.functor(KernelFsDeviceFunctorTypeBlockRead, device->common.userData, data, len, addr);
 }
 
 KernelFsFileOffset kernelFsDeviceInvokeFunctorBlockWrite(KernelFsDevice *device, const uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr) {
+	if (addr>=device->block.size)
+		return 0;
+	if (len>device->block.size-addr)
+		len=device->block.size-addr;
 	return (KernelFsFileOffset)device->common.functor(KernelFsDeviceFunctorTypeBlockWrite, device->common.userData, (uint8_t *)data, len, addr);
 }
 
