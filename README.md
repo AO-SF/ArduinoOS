@@ -23,6 +23,9 @@ This will:
 	* generate a local file representing the EEPROM data with ``/etc`` and ``/home`` in it, ready to be flashed to an Arduino
 * compile the kernel (which requies the the generated progmem* files from the builder)
 
+# Testing
+After ``make pc``, run ``make test`` to run the regression tests in ``tests/cases``. Each test boots a copy of the PC kernel built with AddressSanitizer and UndefinedBehaviorSanitizer (requires clang), types some commands into the shell, and compares the output with the expected output. See ``CLAUDE.md`` for how to add a test.
+
 # Running
 ## Tools and Emulated Kernel
 All compiled tools and the kernel are placed in the ``bin`` directory after compiling. The assembler and disassembler work as one would expect. The emulator takes compiled machine code and runs it on a standard PC - although it is far from a full virtual environment (most syscalls are not implemented, for example).

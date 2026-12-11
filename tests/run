@@ -1,0 +1,119 @@
+#!/bin/bash
+
+# Regression test runner (PC only). See the Testing section of CLAUDE.md.
+#
+# Usage: tests/run [--update] [case...]
+#   With no case names, every case in tests/cases is run.
+#   --update writes each named case's actual output to its .expected file (check it by hand!).
+#
+# Requires 'make pc' to have been run first (for the assembler and generated progmem headers).
+
+set -u
+
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+CASES="$ROOT/tests/cases"
+WORK="$ROOT/tmp/tests"
+KERNEL="$WORK/kernel"
+TIMEOUT=60
+
+update=0
+if [ "${1:-}" = "--update" ]; then
+	update=1
+	shift
+fi
+
+if [ ! -x "$ROOT/bin/aosf-asm" ] || [ ! -f "$ROOT/tmp/progmemdata/commonprogmem.h" ] || [ ! -f "$ROOT/eeprom" ]; then
+	echo "error: run 'make pc' first"
+	exit 2
+fi
+
+mkdir -p "$WORK"
+
+# Build a sanitizer-instrumented kernel, separate from the normal build, if anything has changed
+if [ ! -x "$KERNEL" ] || [ -n "$(find "$ROOT/src/kernel" "$ROOT/tmp/progmemdata" -newer "$KERNEL" -print -quit)" ]; then
+	echo "Building sanitizer kernel..."
+	if ! clang -std=gnu11 -Wall -O1 -g -DPC -I"$ROOT/tmp/progmemdata" \
+		-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer \
+		"$ROOT"/src/kernel/*.c -o "$KERNEL" -lm 2> "$WORK/build.log"; then
+		cat "$WORK/build.log"
+		echo "error: could not build sanitizer kernel"
+		exit 2
+	fi
+fi
+
+if [ $# -gt 0 ]; then
+	names=("$@")
+else
+	names=()
+	for f in "$CASES"/*.in; do
+		names+=("$(basename "$f" .in)")
+	done
+fi
+
+pass=0
+fail=0
+failed=()
+for name in "${names[@]}"; do
+	if [ ! -f "$CASES/$name.in" ]; then
+		echo "error: no such case '$name'"
+		fail=$((fail+1)); failed+=("$name")
+		continue
+	fi
+
+	dir="$WORK/$name"
+	rm -rf "$dir"
+	mkdir -p "$dir"
+	cp "$ROOT/eeprom" "$dir/eeprom"
+
+	# Optional program (or raw file) to mount at /media/t
+	mountArgs=()
+	if [ -f "$CASES/$name.s" ]; then
+		if ! "$ROOT/bin/aosf-asm" -I"$ROOT/src/userspace/bin" "$CASES/$name.s" "$dir/t.bin" > "$dir/asm.log" 2>&1 || [ ! -f "$dir/t.bin" ]; then
+			echo "FAIL $name (could not assemble $name.s)"
+			cat "$dir/asm.log"
+			fail=$((fail+1)); failed+=("$name")
+			continue
+		fi
+		mountArgs=(--mountfile /media/t "$dir/t.bin")
+	elif [ -f "$CASES/$name.bin" ]; then
+		cp "$CASES/$name.bin" "$dir/t.bin"
+		mountArgs=(--mountfile /media/t "$dir/t.bin")
+	fi
+
+	# Input is the case's commands followed by shutdown
+	{ cat "$CASES/$name.in"; printf 'shutdown\n'; } > "$dir/input"
+
+	# Run kernel (from the case's directory so it uses its own eeprom and kernel.log)
+	(cd "$dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 \
+		timeout "$TIMEOUT" "$KERNEL" --noecho --Wwarning "${mountArgs[@]}" < input > output 2> stderr)
+	status=$?
+
+	if [ $update -eq 1 ]; then
+		cp "$dir/output" "$CASES/$name.expected"
+		echo "UPDATED $name (exit status $status) - check $CASES/$name.expected by hand"
+		continue
+	fi
+
+	if [ $status -ne 0 ]; then
+		reason="kernel exit status $status"
+		[ $status -eq 124 ] && reason="timed out after ${TIMEOUT}s"
+		echo "FAIL $name ($reason)"
+		grep -E "ERROR|runtime error|Assertion|#[0-4] " "$dir/stderr" | head -8
+		fail=$((fail+1)); failed+=("$name")
+	elif ! diff -u "$CASES/$name.expected" "$dir/output" > "$dir/diff"; then
+		echo "FAIL $name (output differs)"
+		head -20 "$dir/diff"
+		fail=$((fail+1)); failed+=("$name")
+	else
+		echo "pass $name"
+		pass=$((pass+1))
+	fi
+done
+
+if [ $update -eq 0 ]; then
+	echo
+	echo "$pass passed, $fail failed"
+	[ $fail -gt 0 ] && echo "failed: ${failed[*]}" && exit 1
+fi
+exit 0

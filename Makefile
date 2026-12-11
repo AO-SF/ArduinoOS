@@ -1,5 +1,5 @@
 ALL:
-	@echo "Error expected argument - try 'make arduino', 'make pc', 'make upload', 'make install' or 'make clean'"
+	@echo "Error expected argument - try 'make arduino', 'make pc', 'make upload', 'make install', 'make test' or 'make clean'"
 	@exit
 
 arduino:
@@ -32,6 +32,9 @@ pc:
 	@./builder
 	@echo "Compiling kernel..."
 	@cd src/kernel && make --quiet pc
+
+test:
+	@./tests/run
 
 install:
 	@mkdir -p /usr/include/aosf-stdlib

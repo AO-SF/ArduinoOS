@@ -13,7 +13,7 @@ There is no C library for userspace and no compiler in this repo (a separate com
 ## Layout
 
 ```
-Makefile              top-level: `make pc`, `make arduino`, `make upload`, `make clean`
+Makefile              top-level: `make pc`, `make arduino`, `make upload`, `make test`, `make clean`
 builder               bash script: assembles userspace, builds the read-only volumes and the EEPROM image
 builderprogmem        bash script (called by builder): generates tmp/progmemdata/commonprogmem.h
 src/kernel/           the kernel (C, gnu11). Built for PC (clang) or AVR (avr-gcc, -DARDUINO)
@@ -23,6 +23,7 @@ src/userspace/man/    man pages, by section (1 = commands, 2 = syscalls, 3 = lib
 src/userspace/home/   files intended for the user's home directory
 src/userspace/usrgames/ data files for games (e.g. sokoban levels)
 packages/             optional extra programs (editor, chess), each with an `install` script run by builder
+tests/                regression tests (see Testing)
 images/               diagrams used by README and the wiki
 ```
 
@@ -32,7 +33,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 - `make pc` - builds tools, runs `builder`, then the PC kernel at `bin/kernel`.
 - `make arduino` - same but cross-compiles the kernel with avr-gcc and produces `bin/kernel.hex`. `make upload` flashes it (and the `eeprom` image) via avrdude on `/dev/ttyACM0`.
-- Run the PC kernel **from the repo root** (it opens `./eeprom` and writes `./kernel.log`): `./bin/kernel`. Useful options: `--Winfo` (verbose log), `--profile`, `--mountfile /media/x hostfile` (expose a host file read-only inside the VM - handy for running a freshly assembled test binary).
+- Run the PC kernel **from the repo root** (it opens `./eeprom` and writes `./kernel.log`): `./bin/kernel`. Useful options: `--Winfo` (verbose log), `--profile`, `--mountfile /media/x hostfile` (expose a host file read-only inside the VM - handy for running a freshly assembled test binary), `--noecho` (don't echo terminal input; used by the tests).
 - The kernel's build always needs `builder` to have run first because it `#include`s the generated `tmp/progmemdata/*.h`.
 - The top-level Makefile runs `make clean` in `src/kernel` between tool and kernel builds because both share object file names; don't remove that.
 
@@ -90,7 +91,16 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 ## Testing
 
-There is no automated test suite yet. Test changes by running the PC kernel (`./bin/kernel --Winfo` from the repo root) and checking `kernel.log`. To try a new program without rebuilding the filesystem, assemble it with `./bin/aosf-asm -Isrc/userspace/bin prog.s prog.bin` and run the kernel with `--mountfile /media/p prog.bin`, then run `/media/p` from the shell. Building the kernel with `-fsanitize=address,undefined` catches most memory errors.
+`make test` (after `make pc`) builds a separate sanitizer-instrumented kernel (ASan + UBSan) into `tmp/tests/` and runs every case in `tests/cases/`:
+
+- `NAME.in` - lines typed into the shell (`shutdown` is appended automatically).
+- `NAME.s` - optional test program, assembled with `-Isrc/userspace/bin` and mounted at `/media/t`.
+- `NAME.bin` - optional raw file to mount at `/media/t` instead of a program.
+- `NAME.expected` - expected terminal output (input is not echoed).
+
+A case fails if the output differs, the kernel crashes, a sanitizer reports an error, or it times out. To create the expected output for a new case, run `tests/run --update NAME` and **check the result by hand** before committing it. Add a test for every bug fix.
+
+Arduino-only behaviour (timers, EEPROM, SPI, interrupts) cannot be tested this way.
 
 ## Documentation to keep up to date
 
