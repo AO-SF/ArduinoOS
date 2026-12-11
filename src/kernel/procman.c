@@ -664,13 +664,13 @@ void procManProcessTick(ProcManPid pid) {
 
 void procManProcessSendSignal(ProcManPid pid, BytecodeSignalId signalId) {
 	// Check pid
-	if (pid>ProcManPidMax) {
+	if (pid>=ProcManPidMax) {
 		kernelLog(LogTypeWarning, kstrP("could not send signal %u to process %u, bad pid\n"), signalId, pid);
 		return;
 	}
 
 	// Check signal id
-	if (signalId>BytecodeSignalIdNB) {
+	if (signalId>=BytecodeSignalIdNB) {
 		kernelLog(LogTypeWarning, kstrP("could not send signal %u to process %u, bad signal id\n"), signalId, pid);
 		return;
 	}
@@ -1569,6 +1569,12 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdKill: {
+			// Check pid is in range before converting to ProcManPid (which is smaller than a register)
+			if (procData->regs[1]>=ProcManPidMax) {
+				kernelLog(LogTypeWarning, kstrP("process %u - kill syscall directed at bad pid %u\n"), procManGetPidFromProcess(process), procData->regs[1]);
+				return true;
+			}
+
 			ProcManPid pid=procData->regs[1];
 			kernelLog(LogTypeInfo, kstrP("process %u - kill syscall directed at %u\n"), procManGetPidFromProcess(process), pid);
 			if (pid!=0) // do not allow killing init
@@ -1577,6 +1583,12 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdSignal: {
+			// Check pid and signal id are in range before converting to smaller types
+			if (procData->regs[1]>=ProcManPidMax || procData->regs[2]>=BytecodeSignalIdNB) {
+				kernelLog(LogTypeWarning, kstrP("process %u - signal syscall given bad pid %u or signal id %u\n"), procManGetPidFromProcess(process), procData->regs[1], procData->regs[2]);
+				return true;
+			}
+
 			ProcManPid targetPid=procData->regs[1];
 			BytecodeSignalId signalId=procData->regs[2];
 

@@ -11,3 +11,4 @@ DESCRIPTION
 
 NOTES
       The process with pid 0 (init) cannot be killed this way.
+      Pids must be less than 16 (the maximum number of processes), others are ignored.

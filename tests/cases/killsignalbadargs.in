@@ -1,0 +1,5 @@
+signal 1 4
+signal 1 260
+kill 200
+kill 257
+echo still alive

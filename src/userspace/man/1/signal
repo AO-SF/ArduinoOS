@@ -23,3 +23,6 @@ DESCRIPTION
          |           | descriptors, etc.) and call exit, as soon as possible
          |           | (it will probably be forcefully killed a few seconds
          |           | later anyway).
+
+NOTES
+      Invalid pids (16 or more) and signal ids (4 or more) are ignored.
