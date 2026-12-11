@@ -27,7 +27,14 @@ This will:
 ## Tools and Emulated Kernel
 All compiled tools and the kernel are placed in the ``bin`` directory after compiling. The assembler and disassembler work as one would expect. The emulator takes compiled machine code and runs it on a standard PC - although it is far from a full virtual environment (most syscalls are not implemented, for example).
 
-The kernel takes no arguments, and boots into a shell (sh.s) via init (init.s). From there standard commands such as ``cd`` and ``ls`` can be used, and programs on the file system can be executed. Note: The local EEPROM file - which is generated during a build - is stored in the project root so run the kernel from there as ``./bin/kernel`` so it can find it. Logs are written to ``kernel.log``.
+The kernel boots into a shell (sh.s) via init (init.s). From there standard commands such as ``cd`` and ``ls`` can be used, and programs on the file system can be executed. Note: The local EEPROM file - which is generated during a build - is stored in the project root so run the kernel from there as ``./bin/kernel`` so it can find it. Logs are written to ``kernel.log``.
+
+The PC kernel accepts the following optional arguments:
+
+* ``--Winfo``, ``--Wwarning`` (default), ``--Werror``, ``--Wnone`` - set the kernel logging level
+* ``--profile`` - write per-process instruction counts to ``profile.*`` files when each process exits
+* ``--mountfile DEST SRC`` - expose the host file ``SRC`` as a read-only file at ``DEST`` inside the virtual filesystem (e.g. ``--mountfile /media/prog ./prog.bin``), handy for running a freshly assembled program
+* ``--noecho`` - do not echo terminal input back to the screen (useful when piping input in, as the tests do)
 
 ## Arduino
 Note: Currently only the Arduino Mega 2560 is supported.

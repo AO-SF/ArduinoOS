@@ -116,6 +116,7 @@ typedef struct {
 int main(int argc, char **argv) {
 	// Handle arguments
 	kernelFlagProfile=false;
+	bool noEcho=false;
 	LogLevel logLevel=LogLevelWarning;
 	KernelExternalMountEntry *externalMountEntries=NULL;
 	size_t externalMountEntryCount=0;
@@ -151,6 +152,8 @@ int main(int argc, char **argv) {
 			logLevel=LogLevelError;
 		else if (strcmp(argv[i], "--Wnone")==0)
 			logLevel=LogLevelNone;
+		else if (strcmp(argv[i], "--noecho")==0)
+			noEcho=true;
 		else
 			printf("Warning: Unknown option '%s'\n", argv[i]);
 	}
@@ -161,6 +164,10 @@ int main(int argc, char **argv) {
 	kernelBoot(LogLevelWarning);
 #else
 	kernelBoot(logLevel);
+
+	// Disable terminal echo if requested (useful when input is piped in, e.g. by the tests, so output is deterministic)
+	if (noEcho)
+		ttySetEcho(false);
 #endif
 
 	// Add any externally mounted files to the virtual filesystem
