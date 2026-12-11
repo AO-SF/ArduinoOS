@@ -188,8 +188,8 @@ bool fatMountSafe(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 	switch(fatGetFatType(fs)) {
 		case FatTypeFAT12:
 		case FatTypeFAT16:
-		case FatTypeFAT32:
 		break;
+		case FatTypeFAT32: // not yet supported (e.g. root directory location and 32 bit cluster numbers), use FAT16 instead (volumes up to 2gb)
 		case FatTypeExFAT:
 			kernelLog(LogTypeWarning, kstrP("fatMount: unsupported type: %s\n"), fatTypeToString(fatGetFatType(fs)));
 			goto error;
@@ -480,7 +480,7 @@ bool fatReadBpbFatSz(const Fat *fs, uint32_t *value) {
 }
 
 bool fatReadBpbTotSec16(const Fat *fs, uint16_t *value) {
-	return fatRead16(fs, 9, value);
+	return fatRead16(fs, 19, value);
 }
 
 bool fatReadBpbTotSec32(const Fat *fs, uint32_t *value) {
@@ -525,7 +525,7 @@ uint16_t fatGetFatSector(const Fat *fs) {
 }
 
 uint32_t fatGetFatOffset(const Fat *fs) {
-	return fatGetFatSector(fs)*fatGetBytesPerSector(fs);
+	return ((uint32_t)fatGetFatSector(fs))*fatGetBytesPerSector(fs);
 }
 
 uint16_t fatGetRootDirSector(const Fat *fs) {
@@ -533,7 +533,7 @@ uint16_t fatGetRootDirSector(const Fat *fs) {
 }
 
 uint32_t fatGetRootDirOffset(const Fat *fs) {
-	return fatGetRootDirSector(fs)*fatGetBytesPerSector(fs);
+	return ((uint32_t)fatGetRootDirSector(fs))*fatGetBytesPerSector(fs);
 }
 
 uint16_t fatGetFirstDataSector(const Fat *fs) {
@@ -560,14 +560,32 @@ FatClusterType fatReadClusterEntry(const Fat *fs, uint16_t cluster, uint32_t *va
 	uint32_t fatOffset=fatGetFatOffset(fs);
 
 	switch(fatGetFatType(fs)) {
-		case FatTypeFAT12:
-			// TODO: this
-			return FatClusterTypeError;
-		break;
+		case FatTypeFAT12: {
+			// Read value from disk - entries are 12 bits, packed so that each pair of entries shares 3 bytes
+			uint16_t entry;
+			if (!fatRead16(fs, fatOffset+cluster+cluster/2, &entry))
+				return FatClusterTypeError;
+			if (cluster & 1)
+				entry>>=4;
+			else
+				entry&=0x0FFFu;
+
+			// Determine cluster type
+			if (entry==0x000u)
+				return FatClusterTypeFree;
+			else if (entry>=0x002u && entry<=0xFF6u) {
+				*value=entry;
+				return FatClusterTypeData;
+			} else if (entry>=0xFF8u)
+				return FatClusterTypeEndOfChain;
+			else
+				return FatClusterTypeReserved;
+		} break;
 		case FatTypeFAT16: {
 			// Read value from disk
-			uint16_t entry=FatClusterTypeError;
-			fatRead16(fs, fatOffset+cluster*2, &entry);
+			uint16_t entry;
+			if (!fatRead16(fs, fatOffset+((uint32_t)cluster)*2, &entry))
+				return FatClusterTypeError;
 
 			// Determine cluster type
 			if (entry==0x0000u)
@@ -582,8 +600,9 @@ FatClusterType fatReadClusterEntry(const Fat *fs, uint16_t cluster, uint32_t *va
 		} break;
 		case FatTypeFAT32: {
 			// Read value from disk
-			uint32_t entry=FatClusterTypeError;
-			fatRead32(fs, fatOffset+cluster*4, &entry);
+			uint32_t entry;
+			if (!fatRead32(fs, fatOffset+((uint32_t)cluster)*4, &entry))
+				return FatClusterTypeError;
 
 			// Mask off top 4 reserved bits
 			entry&=0x0FFFFFFFlu;

@@ -1,0 +1,7 @@
+mount fat /media/t /media/f
+ls /media/f
+ls /media/f/SUBDIR
+cat /media/f/SUBDIR/INNER.TXT
+cd /media/f/SUBDIR
+cat INNER.TXT
+cat /media/f/BIG.TXT

@@ -353,6 +353,19 @@ bool kernelFsFileExistsKStr(KStr path) {
 	if (kernelFsPathIsDeviceKStr(path))
 		return true;
 
+	// FAT volumes can have sub-directories, so look for the nearest device and ask it about the rest of the path
+	// (e.g. for '/media/sd/dir/file' with a FAT volume at '/media/sd' we check 'dir/file' within the volume)
+	KStr subPath;
+	KernelFsDevice *parentDevice=kernelFsGetDeviceFromPathRecursiveKStr(&path, &subPath);
+	if (parentDevice!=NULL && parentDevice->common.type==KernelFsDeviceTypeBlock && parentDevice->block.format==KernelFsBlockDeviceFormatFat) {
+		Fat fat;
+		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (parentDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), parentDevice))
+			return false;
+		bool res=fatFileExists(&fat, subPath);
+		fatUnmount(&fat);
+		return res;
+	}
+
 	// Find dirname and basename
 	char *dirname, *basename;
 	kernelFsPathSplitStaticKStr(path, &dirname, &basename);
@@ -374,15 +387,10 @@ bool kernelFsFileExistsKStr(KStr path) {
 						// These are not directories
 						return false;
 					break;
-					case KernelFsBlockDeviceFormatFat: {
-						Fat fat;
-						if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (device->common.writable ? &kernelFsFatWriteWrapper : NULL), device))
-							return false;
-						bool res=fatFileExists(&fat, kstrS((char *)basename));
-						fatUnmount(&fat);
-
-						return res;
-					} break;
+					case KernelFsBlockDeviceFormatFat:
+						// Handled above
+						return false;
+					break;
 					case KernelFsBlockDeviceFormatNB:
 						assert(false);
 					break;
