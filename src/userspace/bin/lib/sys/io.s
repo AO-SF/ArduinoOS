@@ -1,4 +1,4 @@
-const PathMax 64
+const PathMax 64 ; maximum path length including null terminator - the kernel rejects longer paths (the syscall fails as if the path was invalid)
 
 const FdInvalid 0
 const FdStdin 1

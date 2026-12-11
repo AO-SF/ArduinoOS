@@ -62,7 +62,7 @@ KStr kstrAllocOffset(const KStr *src, size_t offset); // offset should not excee
 unsigned kstrGetSpare(KStr str);
 void kstrSetSpare(KStr *str, unsigned spare); // [0, KStrSpareMax-1], which with KStrSpareBits=6 this is 63
 
-char kstrGetChar(KStr str, size_t n); // n must be less than string's length
+char kstrGetChar(KStr str, size_t n); // n must be at most the string's length (n equal to the length gives the null terminator)
 
 // These functions provide access to the spare bits in the KStr struct.
 unsigned kstrGetSpare(KStr str);

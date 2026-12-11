@@ -61,7 +61,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 - A flat table of **device files** (`KernelFsDevicesMax`): directories, character devices and block devices. Block devices have a format: MiniFs (a directory of files), flat file, or FAT.
 - **MiniFs** is the project's own tiny filesystem: no sub-directories, files allocated in 128-byte blocks (`MINIFSFACTOR`), max 32 KB volume. Used for all the built-in read-only volumes (stored in flash), `/etc` (EEPROM), `/home` (EEPROM, mounted from `/dev/eeprom` by `/etc/startup`) and `/tmp`.
 - `kernelmount.c` implements the `mount` syscall: mounting a file as MiniFs, flat file, FAT, an MBR partition, or a circular buffer (character device - this is how pipes work: `/tmp/pipeN` backing file mounted at `/dev/pipeN`).
-- Paths are always absolute and normalised inside the kernel. Max path length is `KernelFsPathMax` (64 bytes including the terminator; `PathMax` in userspace).
+- Paths are always absolute and normalised inside the kernel. Max path length is `KernelFsPathMax` (64 bytes including the terminator; `PathMax` in userspace). Syscalls read user paths with `procManProcessMemoryReadPath`: a path that does not fit is replaced by the empty string (always invalid) so the syscall fails - never truncated.
 - The read-only volumes are generated at build time: `builder` assembles programs into `tmp/mockups/*`, `aosf-minifsbuilder` turns each into a C header in `tmp/progmemdata/`, and `builderprogmem` writes `commonprogmem.h` which `kernelBoot` uses to mount them. To add a new volume, add a line to `builder`; no kernel changes are needed.
 
 ### Strings (`kstr.h`)

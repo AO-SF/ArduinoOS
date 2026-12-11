@@ -306,6 +306,10 @@ bool kernelFsFileExists(const char *path) {
 bool kernelFsFileExistsKStr(KStr path) {
 	assert(!kstrIsNull(path));
 
+	// All paths are absolute (this also rejects the empty string)
+	if (kstrGetChar(path, 0)!='/')
+		return false;
+
 	// Check for virtual device path
 	if (kernelFsPathIsDeviceKStr(path))
 		return true;
@@ -383,6 +387,9 @@ bool kernelFsFileIsOpenByFd(KernelFsFd fd) {
 
 bool kernelFsFileIsDir(const char *path) {
 	assert(path!=NULL);
+
+	if (!kernelFsPathIsValid(path))
+		return false;
 
 	// Grab owning device
 	char *subPath;
@@ -1387,6 +1394,10 @@ bool kernelFsPathIsValid(const char *path) {
 
 void kernelFsPathNormalise(char *path) {
 	assert(path!=NULL);
+
+	// Empty string is invalid but leave it unchanged rather than trying to normalise (it is used to represent a path which was too long)
+	if (path[0]=='\0')
+		return;
 
 	bool change;
 	do {
