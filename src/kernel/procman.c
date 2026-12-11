@@ -3459,6 +3459,16 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 		kernelLog(LogTypeWarning, kstrP("exec in %u failed - could not read env var path at addr %u\n"), procManGetPidFromProcess(process), procData->path);
 		return false;
 	}
+	if (tempPath[0]=='\0') {
+		// Empty PATH is allowed, but if it was not really empty then it was too long (must fit in KernelFsPathMax bytes) - fail and return to caller rather than silently dropping it
+		uint8_t firstByte;
+		if (!procManProcessMemoryReadByte(process, procData, procData->path, &firstByte))
+			return false;
+		if (firstByte!='\0') {
+			kernelLog(LogTypeWarning, kstrP("exec in %u failed - env var PATH too long (max %u)\n"), procManGetPidFromProcess(process), KernelFsPathMax-1);
+			return true;
+		}
+	}
 	kernelFsPathNormalise(tempPath);
 
 	// Load program (handling magic bytes)
