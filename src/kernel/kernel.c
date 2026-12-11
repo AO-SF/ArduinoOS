@@ -90,6 +90,7 @@ uint32_t kernelVirtualDevFileGenericFsFunctor(KernelFsDeviceFunctorType type, vo
 
 uint32_t kernelDevDigitalPinFsFunctor(KernelFsDeviceFunctorType type, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
 int16_t kernelDevDigitalPinReadFunctor(void *userData);
+uint8_t kernelURandomGetByte(void);
 bool kernelDevDigitalPinCanReadFunctor(void *userData);
 KernelFsFileOffset kernelDevDigitalPinWriteFunctor(const uint8_t *data, KernelFsFileOffset len, void *userData);
 bool kernelDevDigitalPinCanWriteFunctor(void *userData);
@@ -738,7 +739,7 @@ uint32_t kernelVirtualDevFileGenericFsFunctor(KernelFsDeviceFunctorType type, vo
 					return spiReadByte();
 				break;
 				case KernelVirtualDevFileURandom:
-					return rand()&0xFF;
+					return kernelURandomGetByte();
 				break;
 				case KernelVirtualDevFileZero:
 					return 0;
@@ -895,6 +896,23 @@ uint32_t kernelDevDigitalPinFsFunctor(KernelFsDeviceFunctorType type, void *user
 
 	assert(false);
 	return 0;
+}
+
+uint8_t kernelURandomGetByte(void) {
+	// Note: this is not cryptographically secure.
+	// There is no good source of entropy on the Arduino, so we mix fast changing timer bits into the state on every read,
+	// meaning the output depends on exactly when programs read from /dev/urandom (which in turn depends on e.g. when the user pressed keys).
+	static uint32_t state=0x2545F491u;
+	state^=ktimeGetEntropy();
+	if (state==0)
+		state=0x2545F491u;
+
+	// Xorshift32
+	state^=state<<13;
+	state^=state>>17;
+	state^=state<<5;
+
+	return state>>24;
 }
 
 int16_t kernelDevDigitalPinReadFunctor(void *userData) {

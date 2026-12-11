@@ -23,6 +23,7 @@ typedef struct {
 void ktimeInit(void);
 
 KTime ktimeGetMonotonicMs(void); // ms since boot
+uint16_t ktimeGetEntropy(void); // fast changing timer bits - not random by themselves, but can be mixed in as a source of entropy when sampled at times which depend on e.g. user input
 KTime ktimeGetRealMs(void); // ms since 1st Jan 1970
 
 void ktimeDelayMs(KTime ms);

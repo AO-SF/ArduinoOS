@@ -73,6 +73,21 @@ KTime ktimeGetMonotonicMs(void) {
 	return ktimeGetRawMs()-ktimeBootTime;
 }
 
+uint16_t ktimeGetEntropy(void) {
+	#ifdef ARDUINO
+	// Low byte of ms counter combined with timer0's counter (which increments every 64 clock cycles)
+	uint8_t oldSReg=SREG;
+	cli();
+	uint16_t result=(((uint16_t)(uint8_t)millisTimerValue)<<8)|TCNT0;
+	SREG=oldSReg;
+	return result;
+	#else
+	struct timeval tv;
+	gettimeofday(&tv, NULL);
+	return tv.tv_usec;
+	#endif
+}
+
 KTime ktimeGetRealMs(void) {
 	return ktimeGetMonotonicMs()+ktimeRealTimeOffset;
 }
