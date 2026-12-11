@@ -37,6 +37,10 @@ volatile uint8_t ttyCircBufBuffer[ttyCircBufSize];
 volatile uint8_t ttyCircBufActivityCount;
 
 #ifndef ARDUINO
+static int ttyPendingByte=-1; // PC only: byte read from stdin which did not fit in the buffer, to retry next tick
+#endif
+
+#ifndef ARDUINO
 static struct termios ttyOldConfig;
 #endif
 
@@ -44,7 +48,7 @@ static struct termios ttyOldConfig;
 void ttySigIntHandler(int sig);
 #endif
 
-bool ttyHandleByte(uint8_t value);
+bool ttyHandleByte(uint8_t value); // returns false only if the buffer is full and the byte could not be accepted (bytes beyond the end of an overly long line are accepted but discarded)
 
 #ifdef ARDUINO
 ISR(USART0_RX_vect) {
@@ -109,26 +113,33 @@ void ttyQuit(void) {
 void ttyTick(void) {
 	// PC only: check if any data has arrived
 #ifndef ARDUINO
+	// First retry any byte which did not fit into the buffer last time
+	// (we do not drop these as input may be piped in much faster than a user could type it)
+	if (ttyPendingByte!=-1 && ttyHandleByte(ttyPendingByte))
+		ttyPendingByte=-1;
+
 	// Poll for input events on stdin
 	struct pollfd pollFds[1];
 	memset(pollFds, 0, sizeof(pollFds));
 	pollFds[0].fd=STDIN_FILENO;
 	pollFds[0].events=POLLIN;
-	if (poll(pollFds, 1, 0)>0 && (pollFds[0].revents & POLLIN)) {
+	if (ttyPendingByte==-1 && poll(pollFds, 1, 0)>0 && (pollFds[0].revents & POLLIN)) {
 		// Call ioctl to find number of bytes available
 		int available;
 		ioctl(STDIN_FILENO, FIONREAD, &available);
 
 		// Read as many bytes as we can
+		// Note: we use read rather than getchar to avoid stdio buffering input (which poll and ioctl cannot see)
 		while(available>0) {
-			int value=getchar();
-			if (value==EOF)
+			uint8_t value;
+			if (read(STDIN_FILENO, &value, 1)!=1)
 				break;
-
-			if (!ttyHandleByte(value))
-				break;
-
 			--available;
+
+			if (!ttyHandleByte(value)) {
+				ttyPendingByte=value;
+				break;
+			}
 		}
 	}
 #endif
@@ -267,12 +278,20 @@ bool ttyHandleByte(uint8_t value) {
 			if (value=='\r')
 				value='\n';
 
-			//  Add byte to buffer
-			if (!circBufPush(&ttyCircBuf, value))
+			// Add byte to buffer
+			// We always keep the last free slot for a flushing byte (newline or EOF), otherwise a single line which fills the buffer could never be completed and read.
+			// If the buffer already contains a complete line then the reader will make space so we simply report the buffer as full,
+			// otherwise excess bytes on such a long line are discarded.
+			bool flushing=(value=='\n' || value==4);
+			uint8_t freeSpace=circBufGetFreeSpace(&ttyCircBuf);
+			if (freeSpace==0)
 				return false;
+			if (!flushing && freeSpace==1)
+				return (ttyCircBufActivityCount==0);
+			circBufPush(&ttyCircBuf, value);
 
 			// Flushing byte?
-			if (value=='\n' || value==4)
+			if (flushing)
 				++ttyCircBufActivityCount;
 
 			// If required, also update display.

@@ -18,6 +18,14 @@ bool circBufIsEmpty(volatile CircBuf *cb) {
 	return cb->head==cb->tail;
 }
 
+uint8_t circBufGetFreeSpace(volatile CircBuf *cb) {
+	assert(cb!=NULL);
+
+	uint8_t head=cb->head, tail=cb->tail;
+	uint8_t used=(tail>=head ? tail-head : cb->size-head+tail);
+	return cb->size-1-used;
+}
+
 bool circBufPush(volatile CircBuf *cb, uint8_t value) {
 	assert(cb!=NULL);
 
