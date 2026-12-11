@@ -763,25 +763,30 @@ KernelFsFd kernelFsFileOpen(const char *path, KernelFsFdMode mode) {
 		return KernelFsFdInvalid;
 
 	// Invalid mode?
-	if (mode==KernelFsFdModeNone || mode>KernelFsFdModeMax)
+	if (mode==KernelFsFdModeNone || mode>=KernelFsFdModeMax)
 		return KernelFsFdInvalid;
 
 	// Check file exists.
 	if (!kernelFsFileExists(path))
 		return KernelFsFdInvalid;
 
-	// Check if this file is already open and also look for an empty slot to use if not.
+	// Check if this file is already open and also look for an empty slot to use if not (we use the lowest free fd).
 	KernelFsFd newFd=KernelFsFdInvalid;
 	bool alreadyOpen=false;
 	for(KernelFsFd i=0; i<KernelFsFdMax; ++i) {
 		if (i==KernelFsFdInvalid)
 			continue;
 
-		if (kstrIsNull(kernelFsData.fdt[i].path))
-			newFd=i; // If we suceed we can use this slot
-		else if (kstrStrcmp(path, kernelFsData.fdt[i].path)==0)
+		if (kstrIsNull(kernelFsData.fdt[i].path)) {
+			if (newFd==KernelFsFdInvalid)
+				newFd=i; // If we suceed we can use this slot
+		} else if (kstrStrcmp(path, kernelFsData.fdt[i].path)==0)
 			alreadyOpen=true;
 	}
+
+	// No free slots?
+	if (newFd==KernelFsFdInvalid)
+		return KernelFsFdInvalid;
 
 	// If file is already open, decide if it can be opened more than once
 	if (alreadyOpen && !kernelFsFileCanOpenMany(path))
@@ -798,7 +803,7 @@ KernelFsFd kernelFsFileOpen(const char *path, KernelFsFdMode mode) {
 	KernelFsDevice *device=kernelFsGetDeviceFromPathRecursive(path, NULL);
 	if (device==NULL) {
 		// File shouldn't have passed earlier kernelFsFileExists test but this code is here for safety.
-		kernelFsData.fdt[newFd].path=kstrNull();
+		kstrFree(&kernelFsData.fdt[newFd].path);
 		return KernelFsFdInvalid;
 	}
 

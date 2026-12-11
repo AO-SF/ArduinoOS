@@ -3728,7 +3728,7 @@ ProcManLocalFd procManProcessOpenFile(ProcManProcess *process, ProcManProcessPro
 		if (procData->fds[localFd-1]==KernelFsFdInvalid)
 			break;
 
-	if (localFd==ProcManMaxFds-1) {
+	if (localFd==ProcManMaxFds) {
 		kernelLog(LogTypeWarning, kstrP("failed to open file: path '%s', mode %s, fds table full, process %u (%s)\n"), path, kernelFsFdModeToString(mode), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 		return ProcManLocalFdInvalid;
 	}
