@@ -142,7 +142,7 @@ SdInitResult sdInit(SdCard *card, uint8_t powerPin, uint8_t slaveSelectPin) {
 
 	if (i==1024) {
 		// Timeout - bad card
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD55+ACMD41 (SDC init) timeout (powerPin=%u, slaveSelectPin=%u)\n"), responseByte, powerPin, slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD55+ACMD41 (SDC init) timeout, last response %u (powerPin=%u, slaveSelectPin=%u)\n"), responseByte, powerPin, slaveSelectPin);
 		result=SdInitResultBadCard;
 		goto error;
 	}

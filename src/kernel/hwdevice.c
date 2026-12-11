@@ -451,7 +451,7 @@ void hwDeviceSdCardReaderUnmount(HwDeviceId id) {
 
 	// Write out cached block if valid but dirty
 	if (hwDevices[id].d.sdCardReader.cacheIsValid && hwDevices[id].d.sdCardReader.cacheIsDirty && !sdWriteBlock(&hwDevices[id].d.sdCardReader.sdCard, hwDevices[id].d.sdCardReader.cacheBlock, hwDevices[id].d.sdCardReader.cache))
-		kernelLog(LogTypeWarning, kstrP("HW device SD card reader unmount: failed to write back dirty block %"PRIu32" (id=%u, mountPoint='%s')\n"), hwDevices[id].d.sdCardReader.cacheBlock, id, mountPoint);
+		kernelLog(LogTypeWarning, kstrP("HW device SD card reader unmount: failed to write back dirty block %"PRIu32" (id=%u, mountPoint='%s')\n"), (uint32_t)hwDevices[id].d.sdCardReader.cacheBlock, id, mountPoint);
 
 	// Write to log
 	kernelLog(LogTypeInfo, kstrP("HW device SD card reader unmount (id=%u, mountPoint='%s')\n"), id, mountPoint);

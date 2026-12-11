@@ -312,7 +312,7 @@ ProcManPid procManProcessNew(const char *programPath) {
 
 	// Attempt to create proc and ram files
 	if (!kernelFsFileCreateWithSize(procPath, sizeof(ProcManProcessProcData))) {
-		kernelLog(LogTypeWarning, kstrP("could not create new process - could not create process data file at '%s' of size %u\n"), procPath, sizeof(ProcManProcessProcData));
+		kernelLog(LogTypeWarning, kstrP("could not create new process - could not create process data file at '%s' of size %u\n"), procPath, (unsigned)sizeof(ProcManProcessProcData));
 		goto error;
 	}
 	if (!kernelFsFileCreateWithSize(ramPath, envVarDataLen)) {
@@ -1152,7 +1152,7 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 
 			// Unable to allocate even 1 extra byte?
 			if (extra<=1) {
-				kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u), beyond size, but could not allocate new size (%u vs %u), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len, newRamLen, oldRamLen);
+				kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u), beyond size, but could not allocate new size (%"PRIu32" vs %"PRIu32"), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len, (uint32_t)newRamLen, (uint32_t)oldRamLen);
 				kernelFsFileDelete(ramFdPath);
 				goto error;
 			}
@@ -1169,7 +1169,7 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 		// Update stored ram len and write data
 		procData->ramLen=newRamLen;
 		if (kernelFsFileWriteOffset(procData->ramFd, procData->envVarDataLen+ramIndex, data, len)!=len) {
-			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u) had to resize (%u vs %u), but could not write, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len, newRamLen, oldRamLen);
+			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u) had to resize (%"PRIu32" vs %"PRIu32"), but could not write, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len, (uint32_t)newRamLen, (uint32_t)oldRamLen);
 			goto error;
 		}
 
@@ -2187,7 +2187,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 				if (!procManProcessMemoryReadBlock(process, procData, dataAddr+i, (uint8_t *)procManScratchBuf256, chunkSize, true)) {
 					kernelFsFileClose(fd);
-					kernelLog(LogTypeWarning, kstrP("failed during append syscall, could not read data chunk at %u size %u, process %u (%s), killing\n"), dataAddr+i, chunkSize, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					kernelLog(LogTypeWarning, kstrP("failed during append syscall, could not read data chunk at %u size %"PRIu32", process %u (%s), killing\n"), dataAddr+i, chunkSize, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 					return false;
 				}
 				if (kernelFsFileWriteOffset(fd, oldFileLen+i, (const uint8_t *)procManScratchBuf256, chunkSize)!=chunkSize) {
@@ -2495,14 +2495,14 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			if (pipeId==ProcManMaxPipes) {
 				procData->regs[0]=0;
-				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - global pipe limit %u reached\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), procData->regs[0], ProcManMaxPipes);
+				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - global pipe limit %u reached\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), ProcManMaxPipes);
 				return true;
 			}
 
 			// Create backing file
 			if (!kernelFsFileCreateWithSize(procManScratchBufPath0, ProcManPipeSize)) {
 				procData->regs[0]=0;
-				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - cannot create backing file (pipeId=%u)\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), procData->regs[0], pipeId);
+				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - cannot create backing file (pipeId=%u)\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), pipeId);
 				return true;
 			}
 
@@ -2510,7 +2510,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (!kernelMount(KernelMountFormatCircBuf, procManScratchBufPath0, procManScratchBufPath1)) {
 				kernelFsFileDelete(procManScratchBufPath0);
 				procData->regs[0]=0;
-				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - could not mount circular buffer (pipeId=%u)\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), procData->regs[0], pipeId);
+				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - could not mount circular buffer (pipeId=%u)\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), pipeId);
 				return true;
 			}
 
@@ -2526,7 +2526,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				kernelFsFileDelete(procManScratchBufPath0);
 
 				procData->regs[0]=0;
-				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - could not open circular buffer (pipeId=%u)\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), procData->regs[0], pipeId);
+				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - could not open circular buffer (pipeId=%u)\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), pipeId);
 				return true;
 			}
 
@@ -2539,7 +2539,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				kernelFsFileDelete(procManScratchBufPath0);
 
 				procData->regs[0]=0;
-				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - could not copy readFd and writeFd to userspace (pipeId=%u), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), procData->regs[0], pipeId);
+				kernelLog(LogTypeWarning, kstrP("error during pipeopen syscall, process %u (%s) - could not copy readFd and writeFd to userspace (pipeId=%u), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), pipeId);
 				return false;
 			}
 
@@ -3236,7 +3236,7 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 	// Create and open proc file
 	sprintf(scratchPath, "/tmp/proc%u", childPid);
 	if (!kernelFsFileCreateWithSize(scratchPath, sizeof(ProcManProcessProcData))) {
-		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not create child process data file at '%s' of size %u\n"), parentPid, scratchPath, sizeof(procManProcessLoadProcData));
+		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not create child process data file at '%s' of size %u\n"), parentPid, scratchPath, (unsigned)sizeof(procManProcessLoadProcData));
 		goto error;
 	}
 
@@ -3302,7 +3302,7 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 	for(i=0; i+255<ramTotalSize; i+=256) {
 		if (kernelFsFileReadOffset(procData->ramFd, i, (uint8_t *)procManScratchBuf256, 256)!=256 ||
 		    kernelFsFileWriteOffset(childProcData->ramFd, i, (const uint8_t *)procManScratchBuf256, 256)!=256) {
-			kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not copy parent's RAM into child's (managed %u/%u)\n"), parentPid, i, ramTotalSize);
+			kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not copy parent's RAM into child's (managed %"PRIu32"/%u)\n"), parentPid, i, ramTotalSize);
 			goto error;
 		}
 	}
@@ -3310,7 +3310,7 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 		uint8_t value;
 		if (kernelFsFileReadOffset(procData->ramFd, i, &value, 1)!=1 ||
 		    kernelFsFileWriteOffset(childProcData->ramFd, i, &value, 1)!=1) {
-			kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not copy parent's RAM into child's (managed %u/%u)\n"), parentPid, i, ramTotalSize);
+			kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not copy parent's RAM into child's (managed %"PRIu32"/%u)\n"), parentPid, i, ramTotalSize);
 			goto error;
 		}
 	}
@@ -3441,7 +3441,7 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 #define ramPath procManScratchBufPath2
 
 	// Write to log
-	kernelLog(LogTypeInfo, kstrP("exec in %u - argv:"), procManGetPidFromProcess(process), argc);
+	kernelLog(LogTypeInfo, kstrP("exec in %u - argv:"), procManGetPidFromProcess(process));
 	for(int i=0; i<argc; ++i) {
 		const char *arg=procManArgvStringGetArgN(argc, argv, i);
 		kernelLogAppend(LogTypeInfo, kstrP(" [%u]='%s'"), i, arg);

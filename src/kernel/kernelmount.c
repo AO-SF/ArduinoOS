@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -234,7 +235,7 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 		case KernelMountFormatMiniFs:
 			// Format the new backing file to be a MiniFs volume
 			if (!miniFsFormat(&kernelFsFdMiniFsWriteWrapper, (void *)(uintptr_t)newDeviceFd, newDeviceLen)) {
-				kernelLog(LogTypeWarning, kstrP("could not remount - could not format MiniFs volume (len=%u, newDevicePath='%s', oldDeviceFd=%u, dirPath='%s')\n"), newDeviceLen, newDevicePath, oldDeviceFd, dirPath);
+				kernelLog(LogTypeWarning, kstrP("could not remount - could not format MiniFs volume (len=%"PRIu32", newDevicePath='%s', oldDeviceFd=%u, dirPath='%s')\n"), newDeviceLen, newDevicePath, oldDeviceFd, dirPath);
 				kernelFsFileClose(newDeviceFd);
 				return false;
 			}
