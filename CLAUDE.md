@@ -1,0 +1,97 @@
+# CLAUDE.md
+
+Guidance for working in this repository. Read this before changing code.
+
+## What this project is
+
+ArduinoOS is a small Unix-like operating system for the **Arduino Mega 2560** (8 KB RAM, 4 KB EEPROM, 256 KB flash), which can also be built and run on a normal PC for development.
+
+The kernel does not run native code. User programs are written in a custom assembly language, assembled to a compact **16-bit bytecode**, and interpreted by the kernel's VM (`src/kernel/procman.c`). The kernel provides preemptive multitasking, a virtual filesystem with mountable volumes and device files, pipes, signals and hardware drivers (SD card, keypad, DHT22, GPIO pins).
+
+There is no C library for userspace and no compiler in this repo (a separate compiler lives at <https://github.com/AO-SF/AOSCompiler>). Everything in `/bin`, `/usr/bin` etc. is assembly from `src/userspace/bin/*.s`.
+
+## Layout
+
+```
+Makefile              top-level: `make pc`, `make arduino`, `make upload`, `make clean`
+builder               bash script: assembles userspace, builds the read-only volumes and the EEPROM image
+builderprogmem        bash script (called by builder): generates tmp/progmemdata/commonprogmem.h
+src/kernel/           the kernel (C, gnu11). Built for PC (clang) or AVR (avr-gcc, -DARDUINO)
+src/tools/            host tools: assembler, disassembler, emulator, minifsbuilder, diskcreator
+src/userspace/bin/    all userspace programs (*.s) and the assembly library (lib/)
+src/userspace/man/    man pages, by section (1 = commands, 2 = syscalls, 3 = library, 6 = games)
+src/userspace/home/   files intended for the user's home directory
+src/userspace/usrgames/ data files for games (e.g. sokoban levels)
+packages/             optional extra programs (editor, chess), each with an `install` script run by builder
+images/               diagrams used by README and the wiki
+```
+
+Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + generated progmem headers), `eeprom` (EEPROM image), `kernel.log`.
+
+## Building and running
+
+- `make pc` - builds tools, runs `builder`, then the PC kernel at `bin/kernel`.
+- `make arduino` - same but cross-compiles the kernel with avr-gcc and produces `bin/kernel.hex`. `make upload` flashes it (and the `eeprom` image) via avrdude on `/dev/ttyACM0`.
+- Run the PC kernel **from the repo root** (it opens `./eeprom` and writes `./kernel.log`): `./bin/kernel`. Useful options: `--Winfo` (verbose log), `--profile`, `--mountfile /media/x hostfile` (expose a host file read-only inside the VM - handy for running a freshly assembled test binary).
+- The kernel's build always needs `builder` to have run first because it `#include`s the generated `tmp/progmemdata/*.h`.
+- The top-level Makefile runs `make clean` in `src/kernel` between tool and kernel builds because both share object file names; don't remove that.
+
+## Architecture
+
+### The VM (`bytecode.h/.c`, `procman.c`)
+- 8 registers r0-r7, all 16 bit. r5 is a scratch register used by the assembler (e.g. for `call`), r6 is the stack pointer, r7 the instruction pointer.
+- Instructions are 1, 2 or 3 bytes; the top bits of the first byte give the length (see `bytecodeInstructionParseLength`). Groups: memory (load8/store8/set4), ALU (add, cmp, skip, push/pop/call via "extra" ops...), misc (syscall, set8, set16, nop, debug...).
+- Comparison is done with `cmp` (which sets a bitmask in the destination register) followed by `skipXX` (which skips the next N instructions if a bit is set).
+- **Process address space (64 KB)**: `0x0000-0x7FFF` is read-only and maps directly onto the executable file ("progmem"); `0x8000` upwards is RAM, which grows on demand as it is written; the top 1 KB (`0xFC00-0xFFFF`, `ProcManEnvVarsVirtualOffset`) is mapped to the env-var area holding argv, pwd and PATH strings. See `images/ArdOsBytecodeMemoryLayoutV2.png`.
+- Executables start with the magic bytes `//` (which also decode as a harmless instruction). Files starting with `#!` are run via the named interpreter (e.g. `#!/bin/sh`).
+
+### Processes (`procman.c`)
+- Up to `ProcManPidMax` (16) processes. PID 0 is always `/bin/init` (fork relies on 0 meaning "child").
+- **Process state lives in files, not kernel RAM**: `/tmp/procN` holds `ProcManProcessProcData` (registers, fd table, signal handlers...) and `/tmp/ramN` holds the env-var area followed by the process's RAM. `/tmp` is a MiniFs volume stored in `kernelRamData` (2 KB) and exposed as `/dev/ram`. Every VM load/store is therefore a filesystem read/write.
+- Each scheduler tick loads a process's proc data, runs up to `procManProcessInstructionsPerTick` (160) instructions, then stores it back. While a process is running, its *in-memory* `procData` is the truth and the file is stale - any code that reads the proc file for the currently running process (e.g. via `procManProcessLoadProcData*`) must take that into account.
+- Blocking syscalls (read/write on a character device, waitpid) put the process into a waiting state; the tick loop retries them.
+- Fds: each process has local fds 1-8 mapping to global kernel fds (`KernelFsFd`, max 64). 0 is invalid in both.
+
+### Syscalls
+- ABI: syscall id in r0, arguments in r1-r4, result in r0. Ids are `(group<<8)|n` - see the `BytecodeSyscallId` enum in `bytecode.h` and the matching constants in `src/userspace/bin/lib/sys/syscall.s`. **Keep these two in sync** (and the emulator in `src/tools/emulator/emulator.c`).
+- A syscall handler returning `false` kills the process. Reserve that for genuinely bad state (e.g. the process passed a pointer it cannot access); for bad arguments prefer returning an error value in r0.
+
+### Filesystem (`kernelfs.c`, `minifs.c`, `fat.c`, `kernelmount.c`)
+- A flat table of **device files** (`KernelFsDevicesMax`): directories, character devices and block devices. Block devices have a format: MiniFs (a directory of files), flat file, or FAT.
+- **MiniFs** is the project's own tiny filesystem: no sub-directories, files allocated in 128-byte blocks (`MINIFSFACTOR`), max 32 KB volume. Used for all the built-in read-only volumes (stored in flash), `/etc` (EEPROM), `/home` (EEPROM, mounted from `/dev/eeprom` by `/etc/startup`) and `/tmp`.
+- `kernelmount.c` implements the `mount` syscall: mounting a file as MiniFs, flat file, FAT, an MBR partition, or a circular buffer (character device - this is how pipes work: `/tmp/pipeN` backing file mounted at `/dev/pipeN`).
+- Paths are always absolute and normalised inside the kernel. Max path length is `KernelFsPathMax` (64 bytes including the terminator; `PathMax` in userspace).
+- The read-only volumes are generated at build time: `builder` assembles programs into `tmp/mockups/*`, `aosf-minifsbuilder` turns each into a C header in `tmp/progmemdata/`, and `builderprogmem` writes `commonprogmem.h` which `kernelBoot` uses to mount them. To add a new volume, add a line to `builder`; no kernel changes are needed.
+
+### Strings (`kstr.h`)
+- `KStr` is a tagged string that can live in flash (Arduino `PROGMEM`), a static buffer, the heap, or be an offset into another KStr. On PC "progmem" strings are heap copies.
+- All log format strings must be wrapped in `kstrP("...")` so they live in flash on the Arduino. `kernelLog` frees the KStr it is given.
+- Spare bits in a KStr are used by kernelfs to store an fd's mode and reference count.
+
+### Other modules
+`tty.c` (serial terminal, line buffering, ctrl+c), `ktime.c` (monotonic/real time), `hwdevice.c` + `sd.c` + `spi.c` + `pins.c` (hardware), `log.c` (kernel log - stdout on Arduino, `kernel.log` on PC), `ptable.c` (MBR partition tables), `circbuf.c` (byte ring buffer for tty).
+
+## Constraints and gotchas
+
+- **RAM is the scarcest resource on the Arduino.** Avoid new global buffers and large stack locals (the syscall handler is already a big frame). Reuse the procman scratch buffers (`procManScratchBufPath0-2`, `procManScratchBuf256`) where possible - but they are not re-entrant, so check no callee uses the same one.
+- `assert` is compiled out on the Arduino (`-DNDEBUG`) but active on PC. Never use an assert to validate anything a user program controls - validate and fail gracefully instead.
+- On AVR `int`/`unsigned` are 16 bits and pointers are 16 bits; use `uint32_t` explicitly for anything that may exceed 65535. `uint16_t + uint16_t` can wrap on AVR but not on PC.
+- Flash strings: use `kstrP`, `PROGMEM`, `pgm_read_*` - plain string literals cost RAM on AVR.
+- Kernel code must never trust userspace pointers or lengths: go through `procManProcessMemoryRead*/Write*`, which bounds-check against the process's address space.
+- Only `make pc` can be built without an AVR toolchain. When changing anything AVR-specific, say so if you could not compile it.
+
+## Code style
+
+- C (gnu11), tabs for indentation, `camelCase` with a module prefix for functions (`kernelFsFileOpen`, `procManProcessKill`, `miniFsFileRead`) and `PascalCase` for types and constants/macros (`KernelFsFd`, `ProcManPidMax`).
+- Each module has a header with the public API; private functions are prototyped at the top of the .c file under a "Private prototypes" banner.
+- Use `STATICASSERT` for compile-time checks.
+- Commit messages are short, past tense, capitalised: "Added X", "Fixed bug in Y where Z".
+- Assembly: `require` pulls a file in at that point, `requireend` appends it at the end (use for library functions). `db`/`dw` define read-only data, `ab`/`aw` reserve RAM, `const` defines a constant, `label` marks a jump target.
+
+## Testing
+
+There is no automated test suite yet. Test changes by running the PC kernel (`./bin/kernel --Winfo` from the repo root) and checking `kernel.log`. To try a new program without rebuilding the filesystem, assemble it with `./bin/aosf-asm -Isrc/userspace/bin prog.s prog.bin` and run the kernel with `--mountfile /media/p prog.bin`, then run `/media/p` from the shell. Building the kernel with `-fsanitize=address,undefined` catches most memory errors.
+
+## Documentation to keep up to date
+
+When behaviour changes, update the matching docs in the same commit: the man pages in `src/userspace/man/` (section 2 for syscalls), the README, comments next to the code, and this file. The project wiki (<https://github.com/AO-SF/ArduinoOS/wiki>) is outside this repo - mention in your summary if it probably needs updating.
