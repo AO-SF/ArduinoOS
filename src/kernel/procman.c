@@ -443,13 +443,19 @@ void procManProcessKill(ProcManPid pid, ProcManExitStatus exitStatus, ProcManPro
 
 	if (process->procFd!=KernelFsFdInvalid) {
 		// Close and delete ram file
-		KernelFsFd ramFd;
-		if (procManProcessLoadProcDataRamFd(process, &ramFd) && ramFd!=KernelFsFdInvalid) {
-			char ramPath[KernelFsPathMax];
-			kstrStrcpy(ramPath, kernelFsGetFilePath(ramFd));
+		// Note: if we were given the process' proc data then we must use the ramFd from there rather than the proc data file,
+		// as the file may be stale (e.g. the ram file was resized and re-opened with a new fd during the current tick).
+		KernelFsFd ramFd=KernelFsFdInvalid;
+		if (procDataGiven!=NULL)
+			ramFd=procDataGiven->ramFd;
+		else if (!procManProcessLoadProcDataRamFd(process, &ramFd))
+			ramFd=KernelFsFdInvalid;
+		if (ramFd!=KernelFsFdInvalid)
 			kernelFsFileClose(ramFd);
-			kernelFsFileDelete(ramPath);
-		}
+
+		char ramPath[KernelFsPathMax];
+		sprintf(ramPath, "/tmp/ram%u", pid);
+		kernelFsFileDelete(ramPath);
 
 		// Close and delete proc file
 		char procPath[KernelFsPathMax];
