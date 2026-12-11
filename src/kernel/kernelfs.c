@@ -1397,8 +1397,10 @@ void kernelFsPathNormalise(char *path) {
 		c=path;
 		while((c=strstr(c, "/.."))!=NULL) {
 			// Check for either '..' at end of string, or full '/../' part
-			if (strcmp(c, "/..")!=0 && strncmp(c, "/../", 4)!=0)
+			if (strcmp(c, "/..")!=0 && strncmp(c, "/../", 4)!=0) {
+				++c; // e.g. '/..x' - not a parent dir component, skip past it
 				continue;
+			}
 
 			// Look for last slash before this
 			char *d;
