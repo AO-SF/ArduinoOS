@@ -47,7 +47,9 @@ KStr kstrNull(void);
 #define kstrAllocProgmem(str) ({static const char _kstrAllocProgmemStr[] PROGMEM = (str); kstrAllocProgmemRaw(pgm_get_far_address(_kstrAllocProgmemStr)); })
 KStr kstrAllocProgmemRaw(uint_farptr_t progmemAddr);
 #else
-#define kstrAllocProgmem(src) kstrAllocCopy(src)
+// On PC string literals can be used directly (they have static storage duration, and are never written to via a KStr), avoiding a heap copy which would leak if never freed.
+// The "" concatenation ensures src is a string literal, as required by the Arduino version.
+#define kstrAllocProgmem(src) kstrAllocStatic((char *)("" src))
 #endif
 KStr kstrAllocStatic(char *staticBuffer);
 KStr kstrAllocCopy(const char *src);

@@ -67,7 +67,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 - The read-only volumes are generated at build time: `builder` assembles programs into `tmp/mockups/*`, `aosf-minifsbuilder` turns each into a C header in `tmp/progmemdata/`, and `builderprogmem` writes `commonprogmem.h` which `kernelBoot` uses to mount them. To add a new volume, add a line to `builder`; no kernel changes are needed.
 
 ### Strings (`kstr.h`)
-- `KStr` is a tagged string that can live in flash (Arduino `PROGMEM`), a static buffer, the heap, or be an offset into another KStr. On PC "progmem" strings are heap copies.
+- `KStr` is a tagged string that can live in flash (Arduino `PROGMEM`), a static buffer, the heap, or be an offset into another KStr. On PC `kstrP` simply points at the string literal (stored as a static KStr), and its argument must be a literal on both platforms.
 - All log format strings must be wrapped in `kstrP("...")` so they live in flash on the Arduino. `kernelLog` frees the KStr it is given.
 - Spare bits in a KStr are used by kernelfs to store an fd's mode and reference count.
 
@@ -100,7 +100,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 - `NAME.bin` - optional raw file to mount at `/media/t` instead of a program.
 - `NAME.expected` - expected terminal output (input is not echoed).
 
-A case fails if the output differs, the kernel crashes, a sanitizer reports an error, or it times out. To create the expected output for a new case, run `tests/run --update NAME` and **check the result by hand** before committing it. Add a test for every bug fix.
+A case fails if the output differs, the kernel crashes, a sanitizer reports an error (including memory leaks), or it times out. To create the expected output for a new case, run `tests/run --update NAME` and **check the result by hand** before committing it. Add a test for every bug fix.
 
 Arduino-only behaviour (timers, EEPROM, SPI, interrupts) cannot be tested this way.
 

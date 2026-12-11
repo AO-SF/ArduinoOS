@@ -94,7 +94,7 @@ for name in "${names[@]}"; do
 	}
 
 	# Run kernel (from the case's directory so it uses its own eeprom and kernel.log)
-	feedInput | (cd "$dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 \
+	feedInput | (cd "$dir" && ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 \
 		timeout "$TIMEOUT" "$KERNEL" --noecho --Wwarning "${mountArgs[@]}" > output 2> stderr)
 	status=$?
 
