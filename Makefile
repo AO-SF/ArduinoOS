@@ -23,6 +23,7 @@ arduino:
 pc:
 	@echo "Compiling tools..."
 	@mkdir -p bin
+	@cd src/kernel && make --quiet clean # HACK as kernel may have arduino versions of some of the objects (from a previous 'make arduino')
 	@cd src/tools/assembler && make --quiet
 	@cd src/tools/disassembler && make --quiet
 	@cd src/tools/emulator && make --quiet
