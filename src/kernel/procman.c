@@ -47,6 +47,7 @@ typedef enum {
 	ProcManProcessStateWaitingWrite,
 	ProcManProcessStateWaitingWrite32,
 	ProcManProcessStateExiting,
+	ProcManProcessStateNB,
 } ProcManProcessState;
 
 #define ARGVMAX 255 // this is due to using 8 bits for argc
@@ -93,7 +94,8 @@ typedef struct {
 typedef struct {
 	uint16_t instructionCounter; // reset regularly
 	KernelFsFd progmemFd, procFd;
-	uint8_t state;
+	uint8_t state:4; // ProcManProcessState
+	uint8_t pendingSignals:4; // bitmask of signals sent to this process but not yet delivered (see procManProcessSendSignal)
 	union {
 		ProcManProcessStateWaitingWaitpidData waitingWaitpid;
 		ProcManProcessStateWaitingReadData waitingRead;
@@ -105,6 +107,8 @@ typedef struct {
 	ProfileCounter profilingCounts[BytecodeMemoryProgmemSize];
 #endif
 } ProcManProcess;
+STATICASSERT(ProcManProcessStateNB<=16); // state is stored in 4 bits
+STATICASSERT(BytecodeSignalIdNB<=4); // pendingSignals is 4 bits
 
 typedef struct {
 	ProcManProcess processes[ProcManPidMax];
@@ -167,6 +171,8 @@ bool procManProcessExecInstructionMemory(ProcManProcess *process, ProcManProcess
 bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessProcData *procData, const BytecodeInstructionInfo *info, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
 bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessProcData *procData, const BytecodeInstructionInfo *info, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
 bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus);
+bool procManProcessDeliverSignals(ProcManProcess *process, ProcManProcessProcData *procData); // calls handlers for any pending signals (clearing them), returns false on failure (process should be killed)
+bool procManProcessHasDeliverableSignal(const ProcManProcess *process, const ProcManProcessProcData *procData); // true if any pending signal has a registered handler
 
 void procManProcessFork(ProcManProcess *process, ProcManProcessProcData *procData);
 bool procManProcessExec(ProcManProcess *process, ProcManProcessProcData *procData); // Returns false only on critical error (e.g. segfault), i.e. may return true even though exec operation itself failed
@@ -329,6 +335,7 @@ ProcManPid procManProcessNew(const char *programPath) {
 
 	// Initialise state
 	procManData.processes[pid].state=ProcManProcessStateActive;
+	procManData.processes[pid].pendingSignals=0;
 	procManData.processes[pid].instructionCounter=0;
 #ifndef ARDUINO
 	memset(procManData.processes[pid].profilingCounts, 0, sizeof(procManData.processes[pid].profilingCounts[0])*BytecodeMemoryProgmemSize);
@@ -471,6 +478,7 @@ void procManProcessKill(ProcManPid pid, ProcManExitStatus exitStatus, ProcManPro
 
 	// Reset state
 	process->state=ProcManProcessStateUnused;
+	process->pendingSignals=0;
 	process->instructionCounter=0;
 #ifndef ARDUINO
 	memset(process->profilingCounts, 0, sizeof(process->profilingCounts[0])*BytecodeMemoryProgmemSize);
@@ -509,8 +517,35 @@ void procManProcessTick(ProcManPid pid) {
 	if (process==NULL)
 		return;
 
-	// Inspect state of the process
+	// Any pending signals which have a handler interrupt a blocking syscall (the syscall fails and the handler is called).
 	ProcManProcessProcData procData;
+	bool interrupted=false;
+	if (process->pendingSignals!=0 && process->state!=ProcManProcessStateActive && process->state!=ProcManProcessStateExiting) {
+		if (!procManProcessLoadProcData(process, &procData)) {
+			kernelLog(LogTypeWarning, kstrP("process %u tick (pending signal) - could not load proc data, killing\n"), pid);
+			goto kill;
+		}
+
+		if (procManProcessHasDeliverableSignal(process, &procData)) {
+			switch(process->state) {
+				case ProcManProcessStateWaitingWaitpid:
+					procData.regs[0]=ProcManExitStatusInterrupted; // indicate waitpid was interrupted
+				break;
+				case ProcManProcessStateWaitingRead:
+				case ProcManProcessStateWaitingRead32:
+				case ProcManProcessStateWaitingWrite:
+				case ProcManProcessStateWaitingWrite32:
+					procData.regs[0]=0; // indicate read/write failed
+				break;
+			}
+			process->state=ProcManProcessStateActive;
+			interrupted=true;
+		} else
+			process->pendingSignals=0; // no handlers so simply ignore these signals
+	}
+
+	// Inspect state of the process
+	if (!interrupted)
 	switch(process->state) {
 		case ProcManProcessStateUnused: {
 			// Process is unused (probably shouldn't pass the check above in this case anyway)
@@ -625,6 +660,10 @@ void procManProcessTick(ProcManPid pid) {
 
 	procDataLoaded=true;
 
+	// Deliver any pending signals (calling their handlers)
+	if (process->pendingSignals!=0 && !procManProcessDeliverSignals(process, &procData))
+		goto kill;
+
 	// Run a few instructions
 	ProcManPrefetchData prefetchData;
 	procManPrefetchDataClear(&prefetchData);
@@ -690,67 +729,55 @@ void procManProcessSendSignal(ProcManPid pid, BytecodeSignalId signalId) {
 		return;
 	}
 
-	// Load process' data.
-	ProcManProcessProcData procData;
-	if (!procManProcessLoadProcData(process, &procData)) {
-		kernelLog(LogTypeWarning, kstrP("could not send signal %u to process %u, could not load process data\n"), signalId, pid);
-		return;
-	}
+	// Mark signal as pending - it is delivered at the start of the process' next tick (see procManProcessDeliverSignals).
+	// We cannot modify the process' proc data here as the process may be the one currently running (e.g. a process signalling itself,
+	// or calling shutdown), in which case the proc data file is stale and would be overwritten at the end of the tick.
+	process->pendingSignals|=(1u<<signalId);
 
-	// Look for a registered handler.
-	uint16_t handlerAddr=procData.signalHandlers[signalId];
-	if (handlerAddr==0) {
-		kernelLog(LogTypeInfo, kstrP("sent signal %u to process %u, but no handler registered so ignoring\n"), signalId, pid);
-		return;
-	}
-
-	// Inspect processes current state
-	switch(process->state) {
-		case ProcManProcessStateUnused:
-			assert(false); // shouldn't reach here
-		break;
-		case ProcManProcessStateActive:
-			// Nothing special to do - ready to accept signal
-		break;
-		case ProcManProcessStateWaitingWaitpid:
-			// Set process active again but set r0 to indicate waitpid was interrupted.
-			process->state=ProcManProcessStateActive;
-			procData.regs[0]=ProcManExitStatusInterrupted;
-		break;
-		case ProcManProcessStateWaitingRead:
-		case ProcManProcessStateWaitingRead32:
-			// Set process active again but set r0 to indicate read failed
-			process->state=ProcManProcessStateActive;
-			procData.regs[0]=0;
-		break;
-		case ProcManProcessStateWaitingWrite:
-		case ProcManProcessStateWaitingWrite32:
-			// Set process active again but set r0 to indicate write failed
-			process->state=ProcManProcessStateActive;
-			procData.regs[0]=0;
-		break;
-		case ProcManProcessStateExiting:
-			// Shouldn't really happen, log
-			kernelLog(LogTypeWarning, kstrP("sent signal %u to process %u, but its state is exiting (internal error), ignoring\n"), signalId, pid);
-			return;
-		break;
-	}
-	assert(process->state==ProcManProcessStateActive);
-
-	// 'Call' the registered handler (in the same way the assembler generates call instructions)
-	// Do this by pushing the current IP as the return address, before jumping into handler.
-	procManProcessMemoryWriteWord(process, &procData, procData.regs[BytecodeRegisterSP], procData.regs[BytecodeRegisterIP]); // TODO: Check return
-	procData.regs[BytecodeRegisterSP]+=2;
-	procData.regs[BytecodeRegisterIP]=handlerAddr;
-
-	// Save process' data.
-	if (!procManProcessStoreProcData(process, &procData)) {
-		kernelLog(LogTypeInfo, kstrP("could not send signal %u to process %u, could not store process ddata\n"), signalId, pid);
-		return;
-	}
-
-	kernelLog(LogTypeInfo, kstrP("sent signal %u to process %u, calling registered handler at %u\n"), signalId, pid, handlerAddr);
+	kernelLog(LogTypeInfo, kstrP("sent signal %u to process %u (pending)\n"), signalId, pid);
 }
+
+bool procManProcessDeliverSignals(ProcManProcess *process, ProcManProcessProcData *procData) {
+	assert(process!=NULL);
+	assert(procData!=NULL);
+
+	ProcManPid pid=procManGetPidFromProcess(process);
+
+	uint8_t pending=process->pendingSignals;
+	process->pendingSignals=0;
+	for(BytecodeSignalId signalId=0; signalId<BytecodeSignalIdNB; ++signalId) {
+		if (!(pending & (1u<<signalId)))
+			continue;
+
+		// Look for a registered handler.
+		uint16_t handlerAddr=procData->signalHandlers[signalId];
+		if (handlerAddr==ProcManSignalHandlerInvalid) {
+			kernelLog(LogTypeInfo, kstrP("delivering signal %u to process %u, but no handler registered so ignoring\n"), signalId, pid);
+			continue;
+		}
+
+		// 'Call' the registered handler (in the same way the assembler generates call instructions)
+		// Do this by pushing the current IP as the return address, before jumping into handler.
+		if (!procManProcessMemoryWriteWord(process, procData, procData->regs[BytecodeRegisterSP], procData->regs[BytecodeRegisterIP])) {
+			kernelLog(LogTypeWarning, kstrP("could not deliver signal %u to process %u, could not push return address\n"), signalId, pid);
+			return false;
+		}
+		procData->regs[BytecodeRegisterSP]+=2;
+		procData->regs[BytecodeRegisterIP]=handlerAddr;
+
+		kernelLog(LogTypeInfo, kstrP("delivered signal %u to process %u, calling registered handler at %u\n"), signalId, pid, handlerAddr);
+	}
+
+	return true;
+}
+
+bool procManProcessHasDeliverableSignal(const ProcManProcess *process, const ProcManProcessProcData *procData) {
+	for(BytecodeSignalId signalId=0; signalId<BytecodeSignalIdNB; ++signalId)
+		if ((process->pendingSignals & (1u<<signalId)) && procData->signalHandlers[signalId]!=ProcManSignalHandlerInvalid)
+			return true;
+	return false;
+}
+
 
 bool procManProcessExists(ProcManPid pid) {
 	return (procManGetProcessByPid(pid)!=NULL);
@@ -3236,6 +3263,7 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 	// Try to use same FD as parent for the program data
 	// but if this fails then try to open again with new global fd.
 	child->state=ProcManProcessStateActive;
+	child->pendingSignals=0;
 
 	child->progmemFd=kernelFsFileDupeOrOpen(procManData.processes[parentPid].progmemFd);
 	if (child->progmemFd==KernelFsFdInvalid) {

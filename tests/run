@@ -82,11 +82,20 @@ for name in "${names[@]}"; do
 	fi
 
 	# Input is the case's commands followed by shutdown
+	# A line '#wait N' is not typed but instead pauses for N seconds (e.g. to let a command start before sending ctrl+c)
 	{ cat "$CASES/$name.in"; printf 'shutdown\n'; } > "$dir/input"
+	feedInput() {
+		while IFS= read -r line || [ -n "$line" ]; do
+			case "$line" in
+				'#wait '*) sleep "${line#\#wait }" ;;
+				*) printf '%s\n' "$line" ;;
+			esac
+		done < "$dir/input"
+	}
 
 	# Run kernel (from the case's directory so it uses its own eeprom and kernel.log)
-	(cd "$dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 \
-		timeout "$TIMEOUT" "$KERNEL" --noecho --Wwarning "${mountArgs[@]}" < input > output 2> stderr)
+	feedInput | (cd "$dir" && ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 \
+		timeout "$TIMEOUT" "$KERNEL" --noecho --Wwarning "${mountArgs[@]}" > output 2> stderr)
 	status=$?
 
 	if [ $update -eq 1 ]; then

@@ -52,6 +52,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 - **Process state lives in files, not kernel RAM**: `/tmp/procN` holds `ProcManProcessProcData` (registers, fd table, signal handlers...) and `/tmp/ramN` holds the env-var area followed by the process's RAM. `/tmp` is a MiniFs volume stored in `kernelRamData` (2 KB) and exposed as `/dev/ram`. Every VM load/store is therefore a filesystem read/write.
 - Each scheduler tick loads a process's proc data, runs up to `procManProcessInstructionsPerTick` (160) instructions, then stores it back. While a process is running, its *in-memory* `procData` is the truth and the file is stale - any code that reads the proc file for the currently running process (e.g. via `procManProcessLoadProcData*`) must take that into account.
 - Blocking syscalls (read/write on a character device, waitpid) put the process into a waiting state; the tick loop retries them.
+- Signals are only marked as pending by `procManProcessSendSignal` (bits in `ProcManProcess`); they are delivered at the start of the target's next tick, interrupting any blocking syscall if a handler is registered. This keeps it safe to signal the currently running process.
 - Fds: each process has local fds 1-8 mapping to global kernel fds (`KernelFsFd`, max 64). 0 is invalid in both.
 
 ### Syscalls
@@ -94,7 +95,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 `make test` (after `make pc`) builds a separate sanitizer-instrumented kernel (ASan + UBSan) into `tmp/tests/` and runs every case in `tests/cases/`:
 
-- `NAME.in` - lines typed into the shell (`shutdown` is appended automatically).
+- `NAME.in` - lines typed into the shell (`shutdown` is appended automatically). A line `#wait N` pauses for N seconds instead of being typed.
 - `NAME.s` - optional test program, assembled with `-Isrc/userspace/bin` and mounted at `/media/t`.
 - `NAME.bin` - optional raw file to mount at `/media/t` instead of a program.
 - `NAME.expected` - expected terminal output (input is not echoed).
