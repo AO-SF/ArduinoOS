@@ -49,15 +49,19 @@ void kernelLogV(LogType type, KStr format, va_list ap) {
 		t-=m*(60llu*1000llu);
 		uint16_t s=t/1000llu;
 		uint16_t ms=t-s*1000llu;
-		fprintf(file, "%4"PRIu64":%02u:%02u:%02u:%03u ", d, h, m, s, ms);
+		kstrfprintf(file, kstrP("%4"PRIu32":%02u:%02u:%02u:%03u "), (uint32_t)d, h, m, s, ms);
 
 		// Print free memory (arduino only)
 		#ifdef ARDUINO
-		fprintf(file, "fr%04u ", freeRam());
+		kstrfprintf(file, kstrP("fr%04u "), freeRam());
 		#endif
 
 		// Print log type
-		fprintf(file, "%7s ", logTypeToString(type));
+		switch(type) {
+			case LogTypeInfo: kstrfprintf(file, kstrP("   INFO ")); break;
+			case LogTypeWarning: kstrfprintf(file, kstrP("WARNING ")); break;
+			case LogTypeError: kstrfprintf(file, kstrP("  ERROR ")); break;
+		}
 
 		// Print user string
 		kstrVfprintf(file, format, ap);
@@ -103,15 +107,6 @@ void kernelLogAppendV(LogType type, KStr format, va_list ap) {
 	}
 
 	kstrFree(&format);
-}
-
-static const char *logTypeToStringArray[]={
-	[LogTypeInfo]="INFO",
-	[LogTypeWarning]="WARNING",
-	[LogTypeError]="ERROR",
-};
-const char *logTypeToString(LogType type) {
-	return logTypeToStringArray[type];
 }
 
 LogLevel kernelLogGetLevel(void) {
