@@ -59,7 +59,7 @@ cp ./src/userspace/bin/shutdown.sh ./tmp/mockups/etcmockup/shutdown
 
 echo "	Creating /home mockup..."
 ./bin/aosf-asm ./src/userspace/bin/fib.s ./tmp/mockups/homemockup/fib
-cp -R ./src/userspace/home ./tmp/mockups/usrbinmockup
+cp ./src/userspace/home/* ./tmp/mockups/homemockup/
 ./bin/aosf-asm ./src/userspace/bin/bomb.s ./tmp/mockups/homemockup/bomb
 ./bin/aosf-asm ./src/userspace/bin/blink.s ./tmp/mockups/homemockup/blink
 ./bin/aosf-asm ./src/userspace/bin/pipetest.s ./tmp/mockups/homemockup/pipetest

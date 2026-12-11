@@ -3,7 +3,7 @@ A kernel/operating system designed to run on Arduino boards (the Mega 2560 in pa
 
 The kernel provides a basic virtual filesystem, with directories such as ``/bin``, ``/etc`` and ``/tmp``, and can run processes (using preemptive multitasking) written in a 16 bit RISC style custom machine code/bytecode format. The Arduino version also maps e.g. the USB Serial connection to ``/dev/ttyS0`` and the board's pins to ``/dev/pinX``, while the PC version maps stdin/out to ``/dev/ttyS0`` and provides virtual ``/dev/pinX`` files.
 
-The userspace environment consists of various utilities, such as: ``sh`` - with builtins such as ``exit`` and ``cd`` - ``mount``, ``kill`` and ``cat``, along with a startup script in ``/etc/startup`` mounting the user's home directory (stored in EEPROM). The example home directory contains a few extra example programs, in particular a 2D game ``sokoban``. In addition, if there is space on the board, other read-only directories exist, such as ``/lib`` with assembly source files, and ``/man`` with man-pages split into sections
+The userspace environment consists of various utilities, such as: ``sh`` - with builtins such as ``exit`` and ``cd`` - ``mount``, ``kill`` and ``cat``, along with a startup script in ``/etc/startup`` mounting the user's home directory (stored in EEPROM). The example home directory contains a few extra example programs and scripts (such as ``fib`` and ``blink.sh``), while games such as the 2D game ``sokoban`` are in ``/usr/games``. In addition, if there is space on the board, other read-only directories exist, such as ``/lib`` with assembly source files, and ``/man`` with man-pages split into sections
 
 There are also a few tools (which run on a standard PC, not the Arduino) such as an assembler, a disassembler and an emulator. A compiler is also being developed at [AOSCompiler](https://github.com/AO-SF/AOSCompiler).
 
@@ -56,43 +56,35 @@ Please note that it can take a while to boot (5-20s), and if logging is set to o
 ```
 /bin$ cd
 /home$ ls
-fib bomb tree blinkfast blink test.sh
+fib bomb pipetest blink blinkonce.sh blink.sh 
 /home$ fib
-0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181, 6765, 10946, 17711, 28657, 46368
-/home$ cat test.sh
+0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181, 6765, 10946, 17711, 28657, 46368, 75025, 121393, 196418, 317811, 514229, 832040, 1346269, 2178309, 3524578, 5702887, 9227465, 14930352, 24157817, 39088169, 63245986, 102334155, 165580141, 267914296, 433494437, 701408733, 1134903170, 1836311903, 2971215073
+/home$ cat blinkonce.sh
 #!/bin/sh
-echo moving to home...
-cd
-echo timing ls...
-time ls
-echo exiting...
+setpin D13 1
+sleep 1
+setpin D13 0
+sleep 1
 exit
-/home$ test.sh
-moving to home...
-timing ls...
-fib bomb tree blinkfast blink test.sh
-took: 0s
-exiting...
 /home$ ls /dev
-eeprom full null ttyS0 urandom zero pin12 pin13 pin14 pin15 pin35 pin36 pin37 pin53 pin59 pin60 pin61 pin62
-/home$
+ram eeprom full null ttyS0 urandom zero pin0 pin1 pin2 pin3 pin4 pin5 pin6 pin7 pin8 pin9 pin10 pin11 pin12 pin13 pin14 pin15 pin16 pin17 pin18 pin19 pin20 pin21 pin22 pin23 pin24 pin25 pin26 pin27 pin31 pin32 pin33 pin35 pin36 pin37 pin40 pin41 pin42 pin43 pin44 pin45 pin46 pin47 pin48 pin49 pin50 pin53 pin56 pin57 pin59 pin60 pin61 pin62 pin72 pin73 pin80 pin81 pin82 pin83 pin84 pin85 pin86 pin87 pin88 pin89 pin90 pin91 pin92 pin93 pin94 pin95 
 /home$ sleep 100 &
 /home$ ps
-  PID  %CPU   RAM    STATE COMMAND
-00000 00000 00094  waiting /bin/init
-00001 00033 00462  waiting /bin/sh
-00002 00036 00130  waiting /bin/sleep
-00003 00030 00221   active /usr/bin/ps
+PID CPU RAM     STATE COMMAND
+00  000 0096  waiting /bin/init
+01  084 0428  waiting /bin/sh
+02  009 0098  waiting /bin/sleep
+03  006 0273   active /usr/bin/ps
 /home$ kill 2
 /home$ ps
-  PID  %CPU   RAM    STATE COMMAND
-00000 00000 00094  waiting /bin/init
-00001 00024 00462  waiting /bin/sh
-00002 00075 00221   active /usr/bin/ps
+PID CPU RAM     STATE COMMAND
+00  000 0096  waiting /bin/init
+01  078 0428  waiting /bin/sh
+02  021 0273   active /usr/bin/ps
 /home$ shutdown
 ```
 
-![Screenshot of Arduino Game](https://raw.githubusercontent.com/AO-SF/ArduinoOS/master/screenshots/gamess.png)
+![Screenshot of Arduino Game](https://raw.githubusercontent.com/AO-SF/ArduinoOS/master/images/gamess.png)
 
 # License
 Copyright (C) 2018-2019 Daniel White
