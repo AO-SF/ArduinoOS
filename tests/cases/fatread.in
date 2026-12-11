@@ -1,0 +1,3 @@
+mount fat /media/t /media/f
+ls /media/f
+cat /media/f/HELLO.TXT

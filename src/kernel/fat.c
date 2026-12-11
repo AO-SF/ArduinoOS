@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,7 +84,6 @@ uint16_t fatGetClusterSize(const Fat *fs); // size of clusters in bytes
 
 FatClusterType fatReadClusterEntry(const Fat *fs, uint16_t cluster, uint32_t *value); // value is only filled if returned type is FatClusterTypeData
 
-void fatReadDir(const Fat *fs, uint32_t offset, unsigned logIndent);
 bool fatReadDirEntryAttributes(const Fat *fs, uint32_t dirEntryOffset, uint8_t *attributes);
 bool fatReadDirEntrySize(const Fat *fs, uint32_t dirEntryOffset, uint32_t *size);
 bool fatReadDirEntryFirstCluster(const Fat *fs, uint32_t dirEntryOffset, uint32_t *cluster);
@@ -130,8 +130,19 @@ bool fatMountFast(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 		return false;
 	}
 
+	// exFAT has bytesPerSector=0 (and is not supported, see fatMountSafe) - return early to avoid dividing by zero below
+	if (fs->bytesPerSector==0) {
+		fs->type=FatTypeExFAT;
+		return true;
+	}
+
+	if (fs->sectorsPerCluster==0) {
+		kernelLog(LogTypeWarning, kstrP("fatMount: bad BPB (sectors per cluster is 0)\n"));
+		return false;
+	}
+
 	// Calculate further info
-	uint16_t rootDirSizeSectors=((bpbRootEntCnt*32)+(fs->bytesPerSector-1))/fs->bytesPerSector; // size of root directory in sectors (actually 0 if FAT32)
+	uint16_t rootDirSizeSectors=((((uint32_t)bpbRootEntCnt)*32)+(fs->bytesPerSector-1))/fs->bytesPerSector; // size of root directory in sectors (actually 0 if FAT32)
 	uint32_t dataSectors=bpbTotSec-(bpbResvdSecCnt+(bpbNumFats*bpbFatSz)+rootDirSizeSectors);
 	uint32_t totalClusters=dataSectors/fs->sectorsPerCluster;
 
@@ -139,9 +150,7 @@ bool fatMountFast(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 	fs->rootDirSector=bpbResvdSecCnt+bpbNumFats*bpbFatSz; // TODO: this is wrong if FAT32 - need to read from extended bpb thing, want to make a fat32 volume to test with first
 
 	fs->type=FatTypeFAT32;
-	if (fs->bytesPerSector==0)
-		fs->type=FatTypeExFAT;
-	else if(totalClusters<4085)
+	if(totalClusters<4085)
 		fs->type=FatTypeFAT12;
 	else if(totalClusters<65525)
 		fs->type=FatTypeFAT16;
@@ -219,17 +228,19 @@ void fatDebug(const Fat *fs) {
 		kernelLog(LogTypeInfo, kstrP("	(warning: error during reading, following data may be inaccurate)\n"));
 
 	// Calculate further info
-	uint16_t rootDirSizeSectors=((bpbRootEntCnt*32)+(bpbBytsPerSec-1))/bpbBytsPerSec; // size of root directory in sectors (actually 0 if FAT32)
+	if (bpbBytsPerSec==0 || bpbSecPerClus==0) {
+		kernelLog(LogTypeInfo, kstrP("	bpbBytsPerSec=%u, bpbSecPerClus=%u (exFAT or bad BPB)\n"), bpbBytsPerSec, bpbSecPerClus);
+		return;
+	}
+	uint16_t rootDirSizeSectors=((((uint32_t)bpbRootEntCnt)*32)+(bpbBytsPerSec-1))/bpbBytsPerSec; // size of root directory in sectors (actually 0 if FAT32)
 	uint32_t dataSectors=bpbTotSec-(bpbResvdSecCnt+(bpbNumFats*bpbFatSz)+rootDirSizeSectors);
 	uint32_t totalClusters=dataSectors/bpbSecPerClus;
 
-	uint32_t fatOffset=bpbResvdSecCnt*bpbBytsPerSec;
+	uint32_t fatOffset=((uint32_t)bpbResvdSecCnt)*bpbBytsPerSec;
 	uint32_t rootDirOffset=(bpbResvdSecCnt+bpbNumFats*bpbFatSz)*bpbBytsPerSec; // not correct if FAT32
 
 	FatType fatType;
-	if (bpbBytsPerSec==0)
-		fatType=FatTypeExFAT;
-	else if(totalClusters<4085)
+	if(totalClusters<4085)
 		fatType=FatTypeFAT12;
 	else if(totalClusters<65525)
 		fatType=FatTypeFAT16;
@@ -237,10 +248,10 @@ void fatDebug(const Fat *fs) {
 		fatType=FatTypeFAT32;
 
 	// Print/log file system info
-	kernelLog(LogTypeInfo, kstrP("	bpbBytsPerSec=%u, bpbRootEntCnt=%u, bpbFatSz=%u\n"), bpbBytsPerSec, bpbRootEntCnt, bpbFatSz);
-	kernelLog(LogTypeInfo, kstrP("	bpbTotSec=%u, bpbResvdSecCnt=%u, bpbNumFats=%u, bpbSecPerClus=%u\n"), bpbTotSec, bpbResvdSecCnt, bpbNumFats, bpbSecPerClus);
-	kernelLog(LogTypeInfo, kstrP("	type=%s, rootDirSizeSectors=%u, dataSectors=%u, totalClusters=%u\n"), fatTypeToString(fatType), rootDirSizeSectors, dataSectors, totalClusters);
-	kernelLog(LogTypeInfo, kstrP("	fatOffset=%u (0x%08X), rootDirOffset=%u (0x%08X)\n"), fatOffset, fatOffset, rootDirOffset, rootDirOffset);
+	kernelLog(LogTypeInfo, kstrP("	bpbBytsPerSec=%u, bpbRootEntCnt=%u, bpbFatSz=%"PRIu32"\n"), bpbBytsPerSec, bpbRootEntCnt, bpbFatSz);
+	kernelLog(LogTypeInfo, kstrP("	bpbTotSec=%"PRIu32", bpbResvdSecCnt=%u, bpbNumFats=%u, bpbSecPerClus=%u\n"), bpbTotSec, bpbResvdSecCnt, bpbNumFats, bpbSecPerClus);
+	kernelLog(LogTypeInfo, kstrP("	type=%s, rootDirSizeSectors=%u, dataSectors=%"PRIu32", totalClusters=%"PRIu32"\n"), fatTypeToString(fatType), rootDirSizeSectors, dataSectors, totalClusters);
+	kernelLog(LogTypeInfo, kstrP("	fatOffset=%"PRIu32" (0x%08"PRIX32"), rootDirOffset=%"PRIu32" (0x%08"PRIX32")\n"), fatOffset, fatOffset, rootDirOffset, rootDirOffset);
 
 	// Inspect root directory
 	kernelLog(LogTypeInfo, kstrP("	reading root dir:\n"));
@@ -275,7 +286,7 @@ void fatDebug(const Fat *fs) {
 		fatReadDirEntryFirstCluster(fs, entryOffset, &firstCluster);
 
 		// Print info
-		kernelLog(LogTypeInfo, kstrP("		%03u: %s.%s (%u bytes, attrs = 0x%02X - RO=%u, HIDE=%u, SYS=%u, DIR=%u, firstCluster=%u=0x%08X)\n"), i, fileName, fileExtension, fileSize, fileAttributes, (fileAttributes & FatDirEntryAttributesReadOnly)!=0, (fileAttributes & FatDirEntryAttributesHidden)!=0, (fileAttributes & FatDirEntryAttributesSystem)!=0, (fileAttributes & FatDirEntryAttributesSubDir)!=0, firstCluster, firstCluster);
+		kernelLog(LogTypeInfo, kstrP("		%03u: %s.%s (%"PRIu32" bytes, attrs = 0x%02X - RO=%u, HIDE=%u, SYS=%u, DIR=%u, firstCluster=%"PRIu32"=0x%08"PRIX32")\n"), i, fileName, fileExtension, fileSize, fileAttributes, (fileAttributes & FatDirEntryAttributesReadOnly)!=0, (fileAttributes & FatDirEntryAttributesHidden)!=0, (fileAttributes & FatDirEntryAttributesSystem)!=0, (fileAttributes & FatDirEntryAttributesSubDir)!=0, firstCluster, firstCluster);
 	}
 }
 
@@ -340,7 +351,8 @@ bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath
 		// Read filename
 		switch(fatReadDirEntryName(fs, offset, childPath)) {
 			case FatReadDirEntryNameResultError:
-				continue;
+				// Give up (rather than trying the next entry, which would likely also fail, looping until the offset wraps around)
+				return false;
 			break;
 			case FatReadDirEntryNameResultSuccess:
 				// Continue to rest of logic for this entry
@@ -358,7 +370,7 @@ bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath
 		// Read and check attributes
 		uint8_t attributes;
 		if (!fatReadDirEntryAttributes(fs, offset, &attributes))
-			continue;
+			return false;
 
 		if ((attributes & FatDirEntryAttributesVolumeLabel))
 			continue;
@@ -375,14 +387,14 @@ bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath
 bool fatFileExists(const Fat *fs, KStr path) {
 	assert(!kstrIsNull(path));
 
-	unsigned dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
+	uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
 	return (dirEntryOffset!=0);
 }
 
 uint32_t fatFileGetLen(const Fat *fs, const char *path) {
 	assert(path!=NULL);
 
-	unsigned dirEntryOffset=fatGetFileDirEntryOffsetFromPath(fs, path);
+	uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPath(fs, path);
 	if (dirEntryOffset==0)
 		return 0;
 
@@ -396,7 +408,7 @@ uint32_t fatFileGetLen(const Fat *fs, const char *path) {
 uint16_t fatFileRead(const Fat *fs, KStr path, uint32_t readOffset, uint8_t *data, uint16_t len) {
 	assert(!kstrIsNull(path));
 
-	unsigned dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
+	uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
 	if (dirEntryOffset==0)
 		return 0;
 	return fatFileReadFromDirEntryOffset(fs, dirEntryOffset, readOffset, data, len);
@@ -596,65 +608,6 @@ FatClusterType fatReadClusterEntry(const Fat *fs, uint16_t cluster, uint32_t *va
 	return FatClusterTypeError;
 }
 
-void fatReadDir(const Fat *fs, uint32_t offset, unsigned logIndent) {
-	char indentStr[32]={0}; // TODO: Fix hack
-	for(unsigned i=0; i<logIndent; ++i)
-		indentStr[i]='\t';
-
-	// Loop over directory entries
-	for(unsigned i=0; 1; ++i,offset+=32) {
-		// Read filename
-		char fileName[FATPATHMAX]={0};
-		switch(fatReadDirEntryName(fs, offset, fileName)) {
-			case FatReadDirEntryNameResultError:
-				continue;
-			break;
-			case FatReadDirEntryNameResultSuccess:
-				// Continue to rest of logic for this entry
-			break;
-			case FatReadDirEntryNameResultUnused:
-				// Try next entry
-				continue;
-			break;
-			case FatReadDirEntryNameResultEnd:
-				// Done
-				return;
-			break;
-		}
-
-		// Read and check attributes
-		uint8_t attributes;
-		if (!fatReadDirEntryAttributes(fs, offset, &attributes))
-			continue;
-
-		if ((attributes & FatDirEntryAttributesHidden) || (attributes & FatDirEntryAttributesVolumeLabel))
-			continue;
-
-		// If file not directory then read size
-		uint32_t size=0;
-		if (!(attributes & FatDirEntryAttributesSubDir))
-			if (!fatReadDirEntrySize(fs, offset, &size))
-				continue;
-
-		// Print line for this entry
-		if (!(attributes & FatDirEntryAttributesSubDir))
-			// Normal file
-			kernelLog(LogTypeInfo, kstrP("%s%s %u bytes\n"), indentStr, fileName, size);
-		else {
-			// Sub-directory
-
-			// Log
-			kernelLog(LogTypeInfo, kstrP("%s%s:\n"), indentStr, fileName);
-
-			// Recurse to list children
-			uint32_t subDirCluster;
-			fatReadDirEntryFirstCluster(fs, offset, &subDirCluster);
-			uint32_t subDirOffset=fatGetOffsetForCluster(fs, subDirCluster);
-			fatReadDir(fs, subDirOffset, logIndent+1);
-		}
-	}
-}
-
 bool fatReadDirEntryAttributes(const Fat *fs, uint32_t dirEntryOffset, uint8_t *attributes) {
 	return fatRead8(fs, dirEntryOffset+11, attributes);
 }
@@ -674,9 +627,10 @@ bool fatReadDirEntryFirstCluster(const Fat *fs, uint32_t dirEntryOffset, uint32_
 		} break;
 		case FatTypeFAT32: {
 			uint16_t clusterLower, clusterUpper;
-			bool result=(fatRead16(fs, dirEntryOffset+26, &clusterLower) & fatRead16(fs, dirEntryOffset+20, &clusterUpper));
+			if (!fatRead16(fs, dirEntryOffset+26, &clusterLower) || !fatRead16(fs, dirEntryOffset+20, &clusterUpper))
+				return false;
 			*cluster=clusterLower|(((uint32_t)clusterUpper)<<16);
-			return result;
+			return true;
 		} break;
 		case FatTypeExFAT:
 			// Unsupported
@@ -804,12 +758,13 @@ uint32_t fatGetFileDirEntryOffsetFromPathKStrHelper(const Fat *fs, uint32_t curr
 	assert(!kstrIsNull(path));
 
 	// Loop over entries in this directory
-	for(unsigned i=0; 1; ++i,currDirOffset+=32) {
+	for(; 1; currDirOffset+=32) {
 		// Read filename
 		char fileName[FATPATHMAX]={0};
 		switch(fatReadDirEntryName(fs, currDirOffset, fileName)) {
 			case FatReadDirEntryNameResultError:
-				continue;
+				// Give up (rather than trying the next entry, which would likely also fail, looping until the offset wraps around)
+				return 0;
 			break;
 			case FatReadDirEntryNameResultSuccess:
 				// Continue to rest of logic for this entry
@@ -827,7 +782,7 @@ uint32_t fatGetFileDirEntryOffsetFromPathKStrHelper(const Fat *fs, uint32_t curr
 		// Read and check attributes
 		uint8_t attributes;
 		if (!fatReadDirEntryAttributes(fs, currDirOffset, &attributes))
-			continue;
+			return 0;
 
 		if ((attributes & FatDirEntryAttributesVolumeLabel))
 			continue;
@@ -843,7 +798,8 @@ uint32_t fatGetFileDirEntryOffsetFromPathKStrHelper(const Fat *fs, uint32_t curr
 			if (kstrStrncmp(fileName, path, fileNameLen)==0 && kstrGetChar(path, fileNameLen)=='/') {
 				// Recurse to list children
 				uint32_t subDirCluster;
-				fatReadDirEntryFirstCluster(fs, currDirOffset, &subDirCluster);
+				if (!fatReadDirEntryFirstCluster(fs, currDirOffset, &subDirCluster))
+					return 0;
 				uint32_t subDirOffset=fatGetOffsetForCluster(fs, subDirCluster);
 
 				KStr subPath=kstrO(&path, fileNameLen+1); // +1 to skip final slash
@@ -859,12 +815,16 @@ uint32_t fatGetFileDirEntryOffsetFromPathKStrHelper(const Fat *fs, uint32_t curr
 uint16_t fatFileReadFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t readOffset, uint8_t *data, uint16_t len) {
 	// Grab first cluster info
 	uint32_t cluster, fileSize;
-	fatReadDirEntryFirstCluster(fs, dirEntryOffset, &cluster);
-	fatReadDirEntrySize(fs, dirEntryOffset, &fileSize);
+	if (!fatReadDirEntryFirstCluster(fs, dirEntryOffset, &cluster) || !fatReadDirEntrySize(fs, dirEntryOffset, &fileSize))
+		return 0;
 
 	uint16_t clusterSize=fatGetClusterSize(fs);
+	if (clusterSize==0) // corrupt volume - would otherwise loop forever below
+		return 0;
 
-	if (readOffset+len>fileSize)
+	if (readOffset>=fileSize)
+		return 0;
+	if (len>fileSize-readOffset)
 		len=fileSize-readOffset;
 
 	// Loop over clusters
@@ -879,7 +839,7 @@ uint16_t fatFileReadFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, u
 			case FatClusterTypeFree:
 			case FatClusterTypeReserved:
 				// These shouldn't be in a file chain
-				kernelLog(LogTypeWarning, kstrP("fatFileRead: unexpected cluster type %u=%s in chain (dirEntryOffset=%u, cluster=%u)\n"), clusterType, fatClusterTypeToString(clusterType), dirEntryOffset, cluster);
+				kernelLog(LogTypeWarning, kstrP("fatFileRead: unexpected cluster type %u=%s in chain (dirEntryOffset=%"PRIu32", cluster=%"PRIu32")\n"), clusterType, fatClusterTypeToString(clusterType), dirEntryOffset, cluster);
 				return totalReadCount;
 			break;
 			case FatClusterTypeData:
