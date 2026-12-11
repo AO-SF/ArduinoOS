@@ -979,7 +979,9 @@ bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcDa
 	assert(procData!=NULL);
 	assert(data!=NULL);
 
-	if (addr+len<BytecodeMemoryRamAddr) {
+	// Note: we use 32 bit arithmetic for end addresses as 16 bit sums can overflow (int is 16 bits on the Arduino)
+	uint32_t endAddr=((uint32_t)addr)+len; // one past the last byte
+	if (endAddr<=BytecodeMemoryRamAddr) {
 		// Addresss is in progmem data
 		if (kernelFsFileReadOffset(process->progmemFd, addr, data, len)==len)
 			return true;
@@ -991,7 +993,7 @@ bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcDa
 	} else if (addr>=BytecodeMemoryRamAddr) {
 		// Address is in RAM
 		BytecodeWord ramIndex=(addr-BytecodeMemoryRamAddr);
-		if (ramIndex<procData->ramLen) {
+		if (((uint32_t)ramIndex)+len<=procData->ramLen) {
 			// Standard RAM
 			if (kernelFsFileReadOffset(procData->ramFd, ramIndex+procData->envVarDataLen, data, len)!=len) {
 				if (verbose)
@@ -1002,7 +1004,7 @@ bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcDa
 		} else if (addr>=ProcManEnvVarsVirtualOffset) {
 			// Specially mapped top 1kb of RAM (which is actually located at the start of the ram file)
 			BytecodeWord offset=(addr-ProcManEnvVarsVirtualOffset);
-			if (offset<procData->envVarDataLen) {
+			if (((uint32_t)offset)+len<=procData->envVarDataLen) {
 				if (kernelFsFileReadOffset(procData->ramFd, offset, data, len)!=len) {
 					if (verbose)
 						kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to read valid address (0x%04X, len %u) but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
@@ -1060,19 +1062,22 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 	assert(procData!=NULL);
 	assert(data!=NULL);
 
-	// Is addr split across boundary?
-	if (addr<BytecodeMemoryRamAddr && addr+len>=BytecodeMemoryRamAddr)
-		return false;
-
-	// Is this addr in read-only progmem section?
-	if (addr+len<BytecodeMemoryRamAddr) {
+	// Is this addr in (or does the block start in) the read-only progmem section?
+	if (addr<BytecodeMemoryRamAddr) {
 		kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to read-only address (0x%04X, len %u), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
+		return false;
+	}
+
+	// Block would wrap past end of address space?
+	// Note: we use 32 bit arithmetic for end addresses as 16 bit sums can overflow (int is 16 bits on the Arduino)
+	if (((uint32_t)addr)+len>BytecodeMemoryTotalSize) {
+		kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write beyond end of memory (0x%04X, len %u), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 		return false;
 	}
 
 	// addr is in RAM
 	BytecodeWord ramIndex=(addr-BytecodeMemoryRamAddr);
-	if (ramIndex+len<procData->ramLen) {
+	if (((uint32_t)ramIndex)+len<=procData->ramLen) {
 		// Standard RAM
 		if (kernelFsFileWriteOffset(procData->ramFd, procData->envVarDataLen+ramIndex, data, len)!=len) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to valid RAM address (0x%04X, len %u), but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
@@ -1082,11 +1087,19 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 	} else if (addr>=ProcManEnvVarsVirtualOffset) {
 		// Special upper 1kb of RAM (mapped from start of file)
 		BytecodeWord offset=addr-ProcManEnvVarsVirtualOffset;
+		if (((uint32_t)offset)+len>procData->envVarDataLen) {
+			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to invalid address (0x%04X, len %u, but EnvVarData size is only %u), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len, procData->envVarDataLen);
+			return false;
+		}
 		if (kernelFsFileWriteOffset(procData->ramFd, offset, data, len)!=len) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to valid RAM address (0x%04X, len %u), but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 			return false;
 		}
 		return true;
+	} else if (((uint32_t)addr)+len>ProcManEnvVarsVirtualOffset) {
+		// General RAM cannot grow into the env var area
+		kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, len %u) overlapping env var area, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
+		return false;
 	} else {
 		// Close ram file
 		char *ramFdPath=alloca(kstrStrlen(kernelFsGetFilePath(procData->ramFd))+1);
@@ -1094,7 +1107,7 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 		kernelFsFileClose(procData->ramFd);
 		procData->ramFd=KernelFsFdInvalid;
 
-		// Resize ram file (trying for up to 16 bytes extra, but falling back on minimum if fails)
+		// Resize ram file (trying for up to 15 bytes extra, but falling back on minimum if fails)
 		KernelFsFileOffset oldRamLen=procData->ramLen;
 		uint16_t newRamLenMin=ramIndex+len;
 		uint16_t newRamTotalSizeMin=procData->envVarDataLen+newRamLenMin;
