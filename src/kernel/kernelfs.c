@@ -59,8 +59,14 @@ typedef union {
 
 typedef struct {
 	KStr path; // also stores ref counter in spare bits - see kstrGetSpare and kstrSetSpare
-	KernelFsDeviceIndex deviceIndex;
+	KernelFsDeviceIndex deviceIndex; // index of the device the file is on, with KernelFsFdtDeviceIndexIsDeviceFlag set if the file is the device itself (rather than a file within it) - only valid if path is non-null
 } KernelFsFdtEntry;
+
+// Caching whether an fd is the device itself saves a string comparison on every read/write.
+// Device indices are less than KernelFsDevicesMax so the top bit is free to use as this flag.
+#define KernelFsFdtDeviceIndexIsDeviceFlag ((KernelFsDeviceIndex)0x80)
+#define KernelFsFdtDeviceIndexMask ((KernelFsDeviceIndex)0x7F)
+STATICASSERT(KernelFsDevicesMax<=KernelFsFdtDeviceIndexIsDeviceFlag);
 
 typedef struct {
 	KernelFsFdtEntry fdt[KernelFsFdMax];
@@ -808,6 +814,8 @@ KernelFsFd kernelFsFileOpen(const char *path, KernelFsFdMode mode) {
 	}
 
 	kernelFsData.fdt[newFd].deviceIndex=kernelFsGetDeviceIndexFromDevice(device);
+	if (kstrStrcmp(path, device->common.mountPoint)==0)
+		kernelFsData.fdt[newFd].deviceIndex|=KernelFsFdtDeviceIndexIsDeviceFlag;
 
 	return newFd;
 }
@@ -918,8 +926,8 @@ KernelFsFileOffset kernelFsFileReadOffset(KernelFsFd fd, KernelFsFileOffset offs
 		return 0;
 
 	// Is this a virtual device file, or is it the child of one?
-	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex];
-	if (kstrDoubleStrcmp(kernelFsData.fdt[fd].path, device->common.mountPoint)==0) {
+	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+	if (kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) {
 		assert(device==kernelFsGetDeviceFromPathKStr(kernelFsData.fdt[fd].path));
 
 		// This fd IS the device cached in the fdt (rather than a child of it)
@@ -1031,8 +1039,8 @@ bool kernelFsFileCanRead(KernelFsFd fd) {
 		return false;
 
 	// Is this a virtual character device file?
-	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex];
-	if (kstrDoubleStrcmp(kernelFsData.fdt[fd].path, device->common.mountPoint)==0) {
+	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+	if (kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) {
 		assert(device==kernelFsGetDeviceFromPathKStr(kernelFsData.fdt[fd].path));
 
 		if (device->common.type==KernelFsDeviceTypeCharacter)
@@ -1094,8 +1102,8 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 		return 0;
 
 	// Is this a virtual device file, or is it the child of one?
-	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex];
-	if (kstrDoubleStrcmp(kernelFsData.fdt[fd].path, device->common.mountPoint)==0) {
+	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+	if (kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) {
 		// This fd IS the device cached in the fdt (rather than a child of it)
 		assert(device==kernelFsGetDeviceFromPathKStr(kernelFsData.fdt[fd].path));
 
@@ -1205,8 +1213,8 @@ bool kernelFsFileCanWrite(KernelFsFd fd) {
 		return false;
 
 	// Is this a virtual character device file?
-	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex];
-	if (kstrDoubleStrcmp(kernelFsData.fdt[fd].path, device->common.mountPoint)==0) {
+	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+	if (kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) {
 		assert(device==kernelFsGetDeviceFromPathKStr(kernelFsData.fdt[fd].path));
 
 		if (device->common.type==KernelFsDeviceTypeCharacter)
@@ -1251,8 +1259,8 @@ bool kernelFsDirectoryGetChild(KernelFsFd fd, unsigned childNum, char childPath[
 		return false;
 
 	// Is this a virtual device file or a child of one?
-	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex];
-	if (kstrDoubleStrcmp(kernelFsData.fdt[fd].path, device->common.mountPoint)==0) {
+	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+	if (kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) {
 		assert(device==kernelFsGetDeviceFromPathKStr(kernelFsData.fdt[fd].path));
 
 		// This fd IS the device cached in the fdt (rather than a child of it)
