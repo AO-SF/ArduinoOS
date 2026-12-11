@@ -82,7 +82,7 @@ bool kernelFsFileCanOpenMany(const char *path);
 KernelFsDevice *kernelFsGetDeviceFromPath(const char *path);
 KernelFsDevice *kernelFsGetDeviceFromPathKStr(KStr path);
 KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subPath); // if a device is found and subPath is non-NULL, then *subPath is set to point into path after the device's mount point
-KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(KStr path, KStr *subPath); // if a device is found and subPath is non-NULL, then *subPath is set to point into path after the device's mount point
+KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(const KStr *path, KStr *subPath); // if a device is found and subPath is non-NULL, then *subPath is set to point into path after the device's mount point (so *path must outlive *subPath)
 KernelFsDeviceIndex kernelFsGetDeviceIndexFromDevice(const KernelFsDevice *device);
 
 KernelFsDevice *kernelFsAddDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor, void *userData, KernelFsDeviceType type, bool writable);
@@ -1611,6 +1611,8 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subP
 	assert(path!=NULL);
 
 	// Loop over devices looking for nearest parent/exact match for given path.
+	// A device matches if its mount point is the path itself, or one of the path's parent directories.
+	// Mount points must match whole path components, e.g. '/usr/man' must not match '/usr/bin' or '/usr/manx'.
 	unsigned pathLen=strlen(path);
 
 	unsigned bestMatchLen=0;
@@ -1623,27 +1625,28 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subP
 		if (device->common.type==KernelFsDeviceTypeNB)
 			continue;
 
-		// Check if we have a new best device
-		unsigned matchLen=kstrMatchLen(path, device->common.mountPoint);
-		if (matchLen>bestMatchLen) {
-			unsigned deviceMountPointLen=kstrStrlen(device->common.mountPoint);
+		// Cannot be better than current best?
+		unsigned deviceMountPointLen=kstrStrlen(device->common.mountPoint);
+		if (deviceMountPointLen<=bestMatchLen || deviceMountPointLen>pathLen)
+			continue;
 
-			// Check if this device is a child of the file in the path (rather than the file's parent device)
-			if (pathLen<deviceMountPointLen)
-				continue;
+		// Mount point must be a prefix of the path, ending at a component boundary (the root directory '/' is a prefix of everything)
+		if (kstrMatchLen(path, device->common.mountPoint)!=deviceMountPointLen)
+			continue;
+		if (deviceMountPointLen>1 && path[deviceMountPointLen]!='\0' && path[deviceMountPointLen]!='/')
+			continue;
 
-			// Update best
-			bestMatchLen=matchLen;
-			bestDevice=device;
+		// Update best
+		bestMatchLen=deviceMountPointLen;
+		bestDevice=device;
 
-			// Exact match?
-			if (pathLen==deviceMountPointLen)
-				break;
-		}
+		// Exact match?
+		if (pathLen==deviceMountPointLen)
+			break;
 	}
 
-	if (subPath!=NULL) {
-		*subPath=((char *)path)+kstrStrlen(bestDevice->common.mountPoint);
+	if (subPath!=NULL && bestDevice!=NULL) {
+		*subPath=((char *)path)+bestMatchLen;
 		if ((*subPath)[0]=='/')
 			++*subPath;
 	}
@@ -1651,11 +1654,13 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subP
 	return bestDevice;
 }
 
-KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(KStr path, KStr *subPath) {
-	assert(!kstrIsNull(path));
+KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(const KStr *path, KStr *subPath) {
+	assert(path!=NULL);
+	assert(!kstrIsNull(*path));
 
 	// Loop over devices looking for nearest parent/exact match for given path.
-	unsigned pathLen=kstrStrlen(path);
+	// See kernelFsGetDeviceFromPathRecursive for details.
+	unsigned pathLen=kstrStrlen(*path);
 
 	unsigned bestMatchLen=0;
 	KernelFsDevice *bestDevice=NULL;
@@ -1667,30 +1672,32 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(KStr path, KStr *subPath)
 		if (device->common.type==KernelFsDeviceTypeNB)
 			continue;
 
-		// Check if we have a new best device
-		unsigned matchLen=kstrDoubleMatchLen(path, device->common.mountPoint);
-		if (matchLen>bestMatchLen) {
-			unsigned deviceMountPointLen=kstrStrlen(device->common.mountPoint);
+		// Cannot be better than current best?
+		unsigned deviceMountPointLen=kstrStrlen(device->common.mountPoint);
+		if (deviceMountPointLen<=bestMatchLen || deviceMountPointLen>pathLen)
+			continue;
 
-			// Check if this device is a child of the file in the path (rather than the file's parent device)
-			if (pathLen<deviceMountPointLen)
-				continue;
+		// Mount point must be a prefix of the path, ending at a component boundary (the root directory '/' is a prefix of everything)
+		if (kstrDoubleMatchLen(*path, device->common.mountPoint)!=deviceMountPointLen)
+			continue;
+		char nextChar=kstrGetChar(*path, deviceMountPointLen);
+		if (deviceMountPointLen>1 && nextChar!='\0' && nextChar!='/')
+			continue;
 
-			// Update best
-			bestMatchLen=matchLen;
-			bestDevice=device;
+		// Update best
+		bestMatchLen=deviceMountPointLen;
+		bestDevice=device;
 
-			// Exact match?
-			if (pathLen==deviceMountPointLen)
-				break;
-		}
+		// Exact match?
+		if (pathLen==deviceMountPointLen)
+			break;
 	}
 
-	if (subPath!=NULL) {
-		unsigned offset=kstrStrlen(bestDevice->common.mountPoint);
-		if (kstrGetChar(path, offset)=='/')
+	if (subPath!=NULL && bestDevice!=NULL) {
+		unsigned offset=bestMatchLen;
+		if (kstrGetChar(*path, offset)=='/')
 			++offset;
-		*subPath=kstrO(&path, offset);
+		*subPath=kstrO(path, offset);
 	}
 
 	return bestDevice;
