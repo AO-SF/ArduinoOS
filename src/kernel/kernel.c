@@ -31,7 +31,10 @@
 #ifdef KERNELCUSTOMRAMSIZE
 #define KernelRamSize KERNELCUSTOMRAMSIZE
 #else
-#define KernelRamSize (2*1024) // 2kb - used as ram (note: Arduino Mega only has 8kb total)
+// Size of /tmp (/dev/ram), which holds each process' state and RAM (as /tmp/procN and /tmp/ramN), pipes and temporary files.
+// Note: the Arduino Mega only has 8kb RAM in total. With 2.5kb, simulating a busy system (7 processes) left ~1kb between the heap and stack,
+// which must also fit the 512 byte block cache malloc'd when an SD card is mounted. So measure again (e.g. in simavr) before increasing this.
+#define KernelRamSize (2*1024+512)
 #endif
 uint8_t kernelRamData[KernelRamSize];
 

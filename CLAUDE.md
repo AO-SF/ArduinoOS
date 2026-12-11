@@ -49,7 +49,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 ### Processes (`procman.c`)
 - Up to `ProcManPidMax` (16) processes. PID 0 is always `/bin/init` (fork relies on 0 meaning "child").
-- **Process state lives in files, not kernel RAM**: `/tmp/procN` holds `ProcManProcessProcData` (registers, fd table, signal handlers...) and `/tmp/ramN` holds the env-var area followed by the process's RAM. `/tmp` is a MiniFs volume stored in `kernelRamData` (2 KB) and exposed as `/dev/ram`. Every VM load/store is therefore a filesystem read/write.
+- **Process state lives in files, not kernel RAM**: `/tmp/procN` holds `ProcManProcessProcData` (registers, fd table, signal handlers...) and `/tmp/ramN` holds the env-var area followed by the process's RAM. `/tmp` is a MiniFs volume stored in `kernelRamData` (`KernelRamSize`, 2.5 KB) and exposed as `/dev/ram`. Every VM load/store is therefore a filesystem read/write.
 - Each scheduler tick loads a process's proc data, runs up to `procManProcessInstructionsPerTick` (160) instructions, then stores it back. While a process is running, its *in-memory* `procData` is the truth and the file is stale - any code that reads the proc file for the currently running process (e.g. via `procManProcessLoadProcData*`) must take that into account.
 - Blocking syscalls (read/write on a character device, waitpid) put the process into a waiting state; the tick loop retries them.
 - Signals are only marked as pending by `procManProcessSendSignal` (bits in `ProcManProcess`); they are delivered at the start of the target's next tick, interrupting any blocking syscall if a handler is registered. This keeps it safe to signal the currently running process.
@@ -76,7 +76,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 ## Constraints and gotchas
 
-- **RAM is the scarcest resource on the Arduino.** Avoid new global buffers and large stack locals (the syscall handler is already a big frame). Reuse the procman scratch buffers (`procManScratchBufPath0-2`, `procManScratchBuf256`) where possible - but they are not re-entrant, so check no callee uses the same one.
+- **RAM is the scarcest resource on the Arduino.** Static RAM is ~5.9 KB of 8 KB (`make arduino` prints it), leaving ~1 KB between heap and stack on a busy system. Avoid new global buffers and large stack locals (the syscall handler is already a big frame). Reuse the procman scratch buffers (`procManScratchBufPath0-2`, `procManScratchBuf256`) where possible - but they are not re-entrant, so check no callee uses the same one.
 - `assert` is compiled out on the Arduino (`-DNDEBUG`) but active on PC. Never use an assert to validate anything a user program controls - validate and fail gracefully instead.
 - On AVR `int`/`unsigned` are 16 bits and pointers are 16 bits; use `uint32_t` explicitly for anything that may exceed 65535. `uint16_t + uint16_t` can wrap on AVR but not on PC.
 - Flash strings: use `kstrP`, `PROGMEM`, `pgm_read_*` - plain string literals cost RAM on AVR.
