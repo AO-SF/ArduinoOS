@@ -28,7 +28,6 @@ KTime ktimeGetRawMs(void); // like ktimeGetMonotonicMs() but offset by some cons
 #define FRACT_INC ((MICROSECONDS_PER_TIMER0_OVERFLOW%1000)>>3)
 #define FRACT_MAX (1000>>3)
 
-volatile KTime millisTimerOverflowCount=0;
 volatile KTime millisTimerValue=0;
 static uint8_t millisTimerFractional=0;
 
@@ -46,7 +45,6 @@ ISR(TIMER0_OVF_vect) {
 
 	millisTimerFractional=f;
 	millisTimerValue=m;
-	millisTimerOverflowCount++;
 }
 
 #endif
@@ -81,7 +79,9 @@ KTime ktimeGetRealMs(void) {
 
 void ktimeDelayMs(KTime ms) {
 	#ifdef ARDUINO
-	_delay_ms(ms);
+	// Note: _delay_ms requires a compile-time constant argument, so loop delaying 1ms at a time
+	while(ms-->0)
+		_delay_ms(1);
 	#else
 	usleep(ms*1000llu);
 	#endif
@@ -120,16 +120,17 @@ void ktimeTimeMsToDate(KTime input, KDate *date) {
 	date->minute=(input/1000)/60%60;
 	date->hour=(input/1000)/60/60%24;
 
-	unsigned z=(input/1000)/86400; // days since 1st jan 1970
+	// Note: uint32_t is required as intermediate values exceed 16 bits (the size of unsigned on the Arduino)
+	uint32_t z=(input/1000)/86400; // days since 1st jan 1970
 	z+=719468;
-	unsigned era=z/146097;
-	unsigned doe=(z-era*146097); // [0, 146096]
-	unsigned yoe=(doe-doe/1460+doe/36524-doe/146096)/365; // [0, 399]
-	unsigned y=yoe+era*400;
-	unsigned doy=doe-(365*yoe+yoe/4-yoe/100); // [0, 365]
-	unsigned mp=(5*doy+2)/153; // [0, 11]
-	unsigned d=doy-(153*mp+2)/5+1; // [1, 31]
-	unsigned m=mp+(mp < 10 ? 3 : -9); // [1, 12]
+	uint32_t era=z/146097;
+	uint32_t doe=(z-era*146097); // [0, 146096]
+	uint32_t yoe=(doe-doe/1460+doe/36524-doe/146096)/365; // [0, 399]
+	uint32_t y=yoe+era*400;
+	uint32_t doy=doe-(365*yoe+yoe/4-yoe/100); // [0, 365]
+	uint32_t mp=(5*doy+2)/153; // [0, 11]
+	uint32_t d=doy-(153*mp+2)/5+1; // [1, 31]
+	uint32_t m=mp+(mp < 10 ? 3 : -9); // [1, 12]
 	y+=(m<=2);
 
 	date->year=y;
