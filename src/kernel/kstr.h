@@ -51,7 +51,9 @@ KStr kstrAllocProgmemRaw(uint_farptr_t progmemAddr);
 #endif
 KStr kstrAllocStatic(char *staticBuffer);
 KStr kstrAllocCopy(const char *src);
-KStr kstrAllocOffset(const KStr *src, size_t offset); // offset should not exceed KStrOffsetMax
+// Note: noinline is a workaround for avr-gcc 7.3 (as shipped with the Arduino IDE) miscompiling this function when inlined with -flto
+// (the offset was not stored in the resulting KStr, so e.g. /bin/init could not be read at boot).
+KStr kstrAllocOffset(const KStr *src, size_t offset) __attribute__((noinline)); // offset should not exceed KStrOffsetMax
 
 #define kstrP(s) kstrAllocProgmem(s)
 #define kstrS(s) kstrAllocStatic(s)
