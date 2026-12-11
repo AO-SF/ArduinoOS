@@ -179,7 +179,7 @@ bool procManProcessExec(ProcManProcess *process, ProcManProcessProcData *procDat
 bool procManProcessExec2(ProcManProcess *process, ProcManProcessProcData *procData); // See procManProcessExec
 bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t argc, char *argv);
 
-KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc, char *argvStart, const char *envPath, const char *envPwd); // Loads executable tiles, reading the magic byte (and potentially recursing), before returning fd of final executable (or KernelFsFdInvalid on failure)
+KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc, char *argvStart, uint16_t argvSize, const char *envPath, const char *envPwd); // argvSize is the size of the buffer at argvStart (which may grow if an interpreter is used). Loads executable tiles, reading the magic byte (and potentially recursing), before returning fd of final executable (or KernelFsFdInvalid on failure)
 
 bool procManProcessMemoryStrlen(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord strAddr, BytecodeWord *len);
 bool procManProcessMemmove(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord destAddr, BytecodeWord srcAddr, BytecodeWord size);
@@ -205,7 +205,7 @@ char *procManArgvStringGetArgN(uint8_t argc, char *argvStart, uint8_t n);
 const char *procManArgvStringGetArgNConst(uint8_t argc, const char *argvStart, uint8_t n);
 int procManArgvStringGetTotalSize(uint8_t argc, const char *argvStart); // total size used for entire combined string, including all null bytes
 void procManArgvStringPathNormaliseArg0(uint8_t argc, char *argvStart);
-void procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, const char *interpreterPath);
+bool procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, uint16_t argvSize, const char *interpreterPath, const char *scriptPath); // replaces argv[0] with interpreter path and script path, keeping other arguments, returns false if they do not fit in argvSize bytes
 bool procManPathAppend(char *path, const char *name); // appends '/' and name to path (a KernelFsPathMax sized buffer), returning false (leaving path unchanged) if the result would not fit
 void procManArgvDebug(uint8_t argc, const char *argvStart);
 
@@ -281,7 +281,7 @@ ProcManPid procManProcessNew(const char *programPath) {
 	char argvStart[2*KernelFsPathMax]; // spare space is due to potential interpreter path added by procManProcessLoadProgmemFile
 	strcpy(argvStart, programPath);
 
-	procManData.processes[pid].progmemFd=procManProcessLoadProgmemFile(&procManData.processes[pid], &argc, argvStart, NULL, NULL);
+	procManData.processes[pid].progmemFd=procManProcessLoadProgmemFile(&procManData.processes[pid], &argc, argvStart, sizeof(argvStart), NULL, NULL);
 	if (procManData.processes[pid].progmemFd==KernelFsFdInvalid) {
 		kernelLog(LogTypeWarning, kstrP("could not create new process - could not open progmem file ('%s')\n"), argvStart);
 		goto error;
@@ -3463,7 +3463,7 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 
 	// Load program (handling magic bytes)
 	bool pathSearchFlag=procData->regs[3];
-	KernelFsFd newProgmemFd=procManProcessLoadProgmemFile(process, &argc, argv, (pathSearchFlag ? tempPath : NULL), (pathSearchFlag ? tempPwd : NULL));
+	KernelFsFd newProgmemFd=procManProcessLoadProgmemFile(process, &argc, argv, sizeof(procManScratchBuf256), (pathSearchFlag ? tempPath : NULL), (pathSearchFlag ? tempPwd : NULL));
 	if (newProgmemFd==KernelFsFdInvalid) {
 		kernelLog(LogTypeWarning, kstrP("exec in %u failed - could not open progmem file ('%s')\n"), procManGetPidFromProcess(process), argv);
 		return true;
@@ -3548,7 +3548,7 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 #undef ramPath
 }
 
-KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc, char *argvStart, const char *envPath, const char *envPwd) {
+KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc, char *argvStart, uint16_t argvSize, const char *envPath, const char *envPwd) {
 	assert(process!=NULL);
 	assert(argc!=NULL);
 	assert(argvStart!=NULL);
@@ -3666,8 +3666,11 @@ KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc,
 			// Close the original progmem file
 			kernelFsFileClose(newProgmemFd);
 
-			// Update args - move program executable path to 2nd arg, and set interpreter path as 1st (clearing all others)
-			procManArgvUpdateForInterpreter(argc, argvStart, interpreterPath);
+			// Update args - set interpreter path as 1st arg, and the (absolute) script path as 2nd, followed by any other original arguments
+			if (!procManArgvUpdateForInterpreter(argc, argvStart, argvSize, interpreterPath, loopExecFile)) {
+				kernelLog(LogTypeWarning, kstrP("loading executable in %u failed - arguments too long after adding interpreter '%s'\n"), procManGetPidFromProcess(process), interpreterPath);
+				return KernelFsFdInvalid;
+			}
 
 			// Loop again in an attempt to load interpreter
 		} else {
@@ -4078,22 +4081,35 @@ bool procManPathAppend(char *path, const char *name) {
 	return true;
 }
 
-void procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, const char *interpreterPath) {
+bool procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, uint16_t argvSize, const char *interpreterPath, const char *scriptPath) {
 	assert(argc!=NULL);
+	assert(*argc>0);
 	assert(argvStart!=NULL);
 	assert(interpreterPath!=NULL);
+	assert(scriptPath!=NULL);
 
-	int interpreterPathSize=strlen(interpreterPath)+1;
-	int arg0Size=strlen(argvStart)+1;
+	uint16_t interpreterPathSize=strlen(interpreterPath)+1;
+	uint16_t scriptPathSize=strlen(scriptPath)+1;
+	uint16_t arg0Size=strlen(argvStart)+1;
+	uint16_t totalSize=procManArgvStringGetTotalSize(*argc, argvStart);
 
-	// Move original executable path to 2nd argument
-	memmove(argvStart+interpreterPathSize, argvStart, arg0Size);
+	// Check new arguments will fit
+	if (*argc==UINT8_MAX || ((uint32_t)totalSize)-arg0Size+interpreterPathSize+scriptPathSize>argvSize)
+		return false;
+
+	// Note: scriptPath may point into argvStart (as argv[0]), so copy it to the right place before overwriting anything
+	// Move remaining arguments (after argv[0]) to their new location
+	memmove(argvStart+interpreterPathSize+scriptPathSize, argvStart+arg0Size, totalSize-arg0Size);
+
+	// Place script path in 2nd argument (memmove as it may overlap if it was argv[0])
+	memmove(argvStart+interpreterPathSize, scriptPath, scriptPathSize);
 
 	// Place interpreter path in 1st argument
 	memcpy(argvStart, interpreterPath, interpreterPathSize);
 
-	// Finally adjust argc
-	*argc=2;
+	++*argc;
+
+	return true;
 }
 
 void procManPrefetchDataClear(ProcManPrefetchData *pd) {

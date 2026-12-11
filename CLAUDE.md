@@ -45,7 +45,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 - Comparison is done with `cmp` (which sets a bitmask in the destination register) followed by `skipXX` (which skips the next N instructions if a bit is set).
 - **Process address space (64 KB)**: `0x0000-0x7FFF` is read-only and maps directly onto the executable file ("progmem"); `0x8000` upwards is RAM, which grows on demand as it is written; the top 1 KB (`0xFC00-0xFFFF`, `ProcManEnvVarsVirtualOffset`) is mapped to the env-var area holding argv, pwd and PATH strings. See `images/ArdOsBytecodeMemoryLayoutV2.png`.
 - Exec limits: each argument must fit in `KernelFsPathMax` bytes and argv+pwd+PATH together in 255 bytes (`ProcManEnvVarDataLenMax`, since `envVarDataLen` is 8 bits); otherwise exec fails and returns to the caller.
-- Executables start with the magic bytes `//` (which also decode as a harmless instruction). Files starting with `#!` are run via the named interpreter (e.g. `#!/bin/sh`).
+- Executables start with the magic bytes `//` (which also decode as a harmless instruction). Files starting with `#!` are run via the named interpreter (e.g. `#!/bin/sh`), which receives the script's absolute path as argv[1] followed by the original arguments.
 
 ### Processes (`procman.c`)
 - Up to `ProcManPidMax` (16) processes. PID 0 is always `/bin/init` (fork relies on 0 meaning "child").
