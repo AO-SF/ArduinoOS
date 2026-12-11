@@ -555,6 +555,13 @@ bool processRunNextInstruction(Process *process) {
 							// This is not implemented - simply return invalid fd
 							process->regs[0]=0;
 						break;
+						case BytecodeSyscallIdOpenAt:
+							if (infoSyscalls)
+								printf("Info: syscall(id=%i [openat] (unimplemented)\n", syscallId);
+
+							// This is not implemented - simply return invalid fd
+							process->regs[0]=0;
+						break;
 						case BytecodeSyscallIdClose:
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [close] (unimplemented)\n", syscallId);

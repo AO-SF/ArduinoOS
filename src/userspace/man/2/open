@@ -1,0 +1,29 @@
+OPEN(2) - System Calls
+
+NAME
+      open - open a file
+
+SYNOPSIS
+      r0 - id=258
+      r1 - path
+      r2 - mode (1=read only, 2=write only, 3=read and write)
+
+DESCRIPTION
+      Opens the file at the given path and adds it to the calling process'
+      table of open files.
+
+      If path does not start with a '/' then it is relative to the process'
+      working directory (see getpwd/setpwd), so programs do not need to build
+      absolute paths themselves. This applies to all system calls which take
+      a path.
+
+      Paths (after joining with the working directory) must fit within 64
+      bytes including the null terminator, otherwise they are treated as
+      invalid.
+
+RETURN VALUE
+      On success the new local file descriptor (1-8) is returned.
+      On failure 0 is returned.
+
+SEE ALSO
+      openat(2), close(3)

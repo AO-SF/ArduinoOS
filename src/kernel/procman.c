@@ -149,6 +149,8 @@ bool procManProcessMemoryReadWord(ProcManProcess *process, ProcManProcessProcDat
 bool procManProcessMemoryReadDoubleWord(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, BytecodeDoubleWord *value);
 bool procManProcessMemoryReadStr(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *str, uint16_t len); // str is only null-terminated if a terminator is found within len bytes
 bool procManProcessMemoryReadPath(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // path should be KernelFsPathMax bytes, set to empty string (an invalid path) if too long, returns false only if memory could not be read
+bool procManProcessMemoryReadPathAbs(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // like procManProcessMemoryReadPath but relative paths are resolved against the process' working directory (pwd)
+bool procManProcessMemoryReadPathAppend(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // path should already contain an absolute directory path, which the relative path at addr is appended to (with a separating slash), path set to empty string if result is too long
 bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, uint8_t *data, uint16_t len, bool verbose); // block should not cross split in memory between two types
 bool procManProcessMemoryWriteByte(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, uint8_t value);
 bool procManProcessMemoryWriteWord(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, BytecodeWord value);
@@ -922,6 +924,52 @@ bool procManProcessMemoryReadPath(ProcManProcess *process, ProcManProcessProcDat
 	// Truncating instead would be dangerous as the result could refer to a different file.
 	if (memchr(path, '\0', KernelFsPathMax)==NULL)
 		path[0]='\0';
+
+	return true;
+}
+
+bool procManProcessMemoryReadPathAbs(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path) {
+	assert(process!=NULL);
+	assert(procData!=NULL);
+	assert(path!=NULL);
+
+	// Peek at first character to decide if path is absolute (or empty, which is simply invalid)
+	uint8_t firstChar;
+	if (!procManProcessMemoryReadByte(process, procData, addr, &firstChar))
+		return false;
+	if (firstChar=='/' || firstChar=='\0')
+		return procManProcessMemoryReadPath(process, procData, addr, path);
+
+	// Relative path - start with process' working directory
+	// (if this cannot be read we treat the path as invalid rather than killing the process, as the pwd pointer is not a syscall argument)
+	if (!procManProcessMemoryReadPath(process, procData, procData->pwd, path) || path[0]!='/') {
+		path[0]='\0';
+		return true;
+	}
+
+	return procManProcessMemoryReadPathAppend(process, procData, addr, path);
+}
+
+bool procManProcessMemoryReadPathAppend(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path) {
+	assert(process!=NULL);
+	assert(procData!=NULL);
+	assert(path!=NULL);
+
+	// Add separating slash if needed (not needed for root directory)
+	size_t pathLen=strlen(path);
+	if (pathLen==0 || pathLen+2>KernelFsPathMax) {
+		path[0]='\0';
+		return true;
+	}
+	if (path[pathLen-1]!='/')
+		path[pathLen++]='/';
+
+	// Read relative part directly after
+	uint16_t maxLen=KernelFsPathMax-pathLen;
+	if (!procManProcessMemoryReadStr(process, procData, addr, path+pathLen, maxLen))
+		return false;
+	if (memchr(path+pathLen, '\0', maxLen)==NULL)
+		path[0]='\0'; // too long
 
 	return true;
 }
@@ -1720,9 +1768,58 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Read path from user space
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				kernelLog(LogTypeWarning, kstrP("failed during open syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
+			}
+			kernelFsPathNormalise(path);
+
+			// Attempt to open file (adding to fd table etc)
+			procData->regs[0]=procManProcessOpenFile(process, procData, path, mode);
+
+			return true;
+		} break;
+		case BytecodeSyscallIdOpenAt: {
+			ProcManLocalFd dirLocalFd=procData->regs[1];
+			uint16_t pathAddr=procData->regs[2];
+			BytecodeWord mode=procData->regs[3]; // we use BytecodeWord type here instead of KernelFsFdMode in case value does not fit in 8 bits
+
+			procData->regs[0]=ProcManLocalFdInvalid;
+
+			// Check if mode is valid
+			if (mode==KernelFsFdModeNone || mode>=KernelFsFdModeMax)
+				return true;
+
+			// Read path, relative to the given directory unless absolute
+			char path[KernelFsPathMax];
+			uint8_t firstChar;
+			if (!procManProcessMemoryReadByte(process, procData, pathAddr, &firstChar)) {
+				kernelLog(LogTypeWarning, kstrP("failed during openat syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			if (firstChar=='/') {
+				if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+					kernelLog(LogTypeWarning, kstrP("failed during openat syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					return false;
+				}
+			} else {
+				// Grab directory's path from the fd table
+				KernelFsFd dirGlobalFd=procManProcessGetGlobalFdFromLocal(process, procData, dirLocalFd);
+				if (dirGlobalFd==KernelFsFdInvalid) {
+					kernelLog(LogTypeWarning, kstrP("openat syscall failed, local dir fd %u not open, process %u (%s)\n"), dirLocalFd, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					return true;
+				}
+				kstrStrcpy(path, kernelFsGetFilePath(dirGlobalFd));
+				if (!kernelFsFileIsDir(path)) {
+					kernelLog(LogTypeWarning, kstrP("openat syscall failed, local fd %u ('%s') is not a directory, process %u (%s)\n"), dirLocalFd, path, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					return true;
+				}
+
+				// Append relative path
+				if (!procManProcessMemoryReadPathAppend(process, procData, pathAddr, path)) {
+					kernelLog(LogTypeWarning, kstrP("failed during openat syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					return false;
+				}
 			}
 			kernelFsPathNormalise(path);
 
@@ -1793,7 +1890,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			KernelFsFileOffset newSize=procData->regs[2];
 
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 					kernelLog(LogTypeWarning, kstrP("failed during resizefile syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -1813,7 +1910,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				kernelLog(LogTypeWarning, kstrP("failed during getfilelen syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -1864,7 +1961,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				kernelLog(LogTypeWarning, kstrP("failed during isdir syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -1877,7 +1974,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				kernelLog(LogTypeWarning, kstrP("failed during fileexists syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -1890,7 +1987,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				kernelLog(LogTypeWarning, kstrP("failed during delete syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -1959,7 +2056,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t newSizePtr=procData->regs[2];
 
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 					kernelLog(LogTypeWarning, kstrP("failed during resizefile32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -1986,7 +2083,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t destPtr=procData->regs[2];
 
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				kernelLog(LogTypeWarning, kstrP("failed during getfilelen32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -2007,7 +2104,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Grab path
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				kernelLog(LogTypeWarning, kstrP("failed during append syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -2078,7 +2175,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Grab path
 			char path[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				kernelLog(LogTypeWarning, kstrP("failed during flush syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -2247,11 +2344,11 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t dirPathAddr=procData->regs[3];
 
 			char devicePath[KernelFsPathMax], dirPath[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, devicePathAddr, devicePath)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, devicePathAddr, devicePath)) {
 				kernelLog(LogTypeWarning, kstrP("failed during mount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
-			if (!procManProcessMemoryReadPath(process, procData, dirPathAddr, dirPath)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				kernelLog(LogTypeWarning, kstrP("failed during mount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -2268,7 +2365,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t dirPathAddr=procData->regs[1];
 
 			char dirPath[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, dirPathAddr, dirPath)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				kernelLog(LogTypeWarning, kstrP("failed during mount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -2424,11 +2521,11 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t newDevicePathAddr=procData->regs[2];
 			uint16_t dirPathAddr=procData->regs[3];
 
-			if (!procManProcessMemoryReadPath(process, procData, newDevicePathAddr, newDevicePath)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, newDevicePathAddr, newDevicePath)) {
 				kernelLog(LogTypeWarning, kstrP("failed during remount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
-			if (!procManProcessMemoryReadPath(process, procData, dirPathAddr, dirPath)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				kernelLog(LogTypeWarning, kstrP("failed during remount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -2747,7 +2844,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t mountPointAddr=procData->regs[2];
 
 			char mountPoint[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, mountPointAddr, mountPoint)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
 				kernelLog(LogTypeWarning, kstrP("failed during hwdevicesdcardreadermount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
@@ -2785,7 +2882,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t mountPointAddr=procData->regs[2];
 
 			char mountPoint[KernelFsPathMax];
-			if (!procManProcessMemoryReadPath(process, procData, mountPointAddr, mountPoint)) {
+			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
 				kernelLog(LogTypeWarning, kstrP("failed during hwdevicekeypadmount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}

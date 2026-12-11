@@ -10,10 +10,9 @@ requireend lib/std/io/fput.s
 requireend lib/std/io/fread.s
 requireend lib/std/math/mod.s
 requireend lib/std/proc/exit.s
-requireend lib/std/proc/getabspath.s
 
 ab scratchBuf ArgLenMax
-ab pathBuf PathMax
+aw pathPtr 1 ; pointer to path argument (the kernel resolves relative paths)
 ab dateBuf int32DateSize
 
 aw sampleNum 2 ; 32 bit int
@@ -37,9 +36,8 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 
-mov r1 r0
-mov r0 pathBuf
-call getabspath
+mov r1 pathPtr
+store16 r1 r0
 
 ; Grab sample num argument
 mov r0 SyscallIdArgvN
@@ -54,7 +52,8 @@ mov r0 sampleNum
 call int32fromStr
 
 ; Open data file
-mov r0 pathBuf
+mov r0 pathPtr
+load16 r0 r0
 mov r1 FdModeRO
 call fopen
 

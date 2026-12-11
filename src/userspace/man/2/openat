@@ -1,0 +1,26 @@
+OPENAT(2) - System Calls
+
+NAME
+      openat - open a file relative to an open directory
+
+SYNOPSIS
+      r0 - id=276
+      r1 - dirfd
+      r2 - path
+      r3 - mode (1=read only, 2=write only, 3=read and write)
+
+DESCRIPTION
+      As open(2), except that if path is relative then it is relative to the
+      directory referred to by the open file descriptor dirfd, rather than the
+      process' working directory. If path is absolute then dirfd is ignored.
+
+      This allows working within a deeply nested directory while only holding
+      short file names in memory, as the directory's full path is kept by the
+      kernel.
+
+RETURN VALUE
+      On success the new local file descriptor (1-8) is returned.
+      On failure (including if dirfd is not an open directory) 0 is returned.
+
+SEE ALSO
+      open(2)

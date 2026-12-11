@@ -1,0 +1,5 @@
+/media/t
+size sh
+cd /usr
+size bin/man
+hash ../bin/true

@@ -9,12 +9,11 @@ requireend lib/dht22/dht22.s
 requireend lib/std/int32/int32time.s
 requireend lib/std/io/fflush.s
 requireend lib/std/io/fput.s
-requireend lib/std/proc/getabspath.s
 requireend lib/std/proc/exit.s
 requireend lib/std/str/strtoint.s
 
 ab buf ArgLenMax
-ab outputPath PathMax
+aw outputPathPtr 1 ; pointer to path argument (the kernel resolves relative paths)
 
 db usageStr 'usage: sensorhwdeviceslot datafile\n',0
 
@@ -37,9 +36,8 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 
-mov r1 r0
-mov r0 outputPath
-call getabspath
+mov r1 outputPathPtr
+store16 r1 r0
 
 ; Read temperature and humidity values into buffer
 pop8 r0 ; restore device slot
@@ -60,13 +58,15 @@ mov r0 buf
 call int32gettimereal
 
 ; Append data to file
-mov r0 outputPath
+mov r0 outputPathPtr
+load16 r0 r0
 mov r1 buf
 mov r2 8
 call fputappend
 
 ; Ensure file is flushed so data is not lost if e.g. power lost
-mov r0 outputPath
+mov r0 outputPathPtr
+load16 r0 r0
 call fflush
 
 ; Exit

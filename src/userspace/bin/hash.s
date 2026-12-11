@@ -6,9 +6,7 @@ requireend lib/std/io/fget.s
 requireend lib/std/io/fput.s
 requireend lib/std/io/fputhex.s
 requireend lib/std/proc/exit.s
-requireend lib/std/proc/getabspath.s
 
-ab pathBuf PathMax
 ab fd 1
 aw hash 1
 aw fileOffset 2 ; 32 bit int
@@ -46,14 +44,9 @@ cmp r1 r0 r0
 skipneqz r1
 jmp done
 
-; Convert to absolute path
+; Open file (the kernel resolves relative paths)
 mov r1 r0
-mov r0 pathBuf
-call getabspath
-
-; Open file
 mov r0 SyscallIdOpen
-mov r1 pathBuf
 mov r2 FdModeRO
 syscall
 

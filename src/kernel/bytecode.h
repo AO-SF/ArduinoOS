@@ -81,6 +81,7 @@ typedef enum {
 	BytecodeSyscallIdFlush=M(1,17),
 	BytecodeSyscallIdTryWriteByte=M(1,18),
 	BytecodeSyscallIdGetPathGlobal=M(1,19),
+	BytecodeSyscallIdOpenAt=M(1,20),
 	BytecodeSyscallIdEnvGetPwd=M(2,2),
 	BytecodeSyscallIdEnvSetPwd=M(2,3),
 	BytecodeSyscallIdEnvGetPath=M(2,4),

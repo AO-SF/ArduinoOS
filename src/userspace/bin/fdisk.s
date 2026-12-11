@@ -8,7 +8,6 @@ requireend lib/std/io/fputdec.s
 requireend lib/std/io/fputhex.s
 requireend lib/std/io/fread.s
 requireend lib/std/proc/exit.s
-requireend lib/std/proc/getabspath.s
 requireend lib/std/int32/int32endianness.s
 requireend lib/std/int32/int32fput.s
 requireend lib/std/int32/int32mul.s
@@ -41,7 +40,6 @@ db fdiskMemPrintGbStr 'gb',0
 aw fdiskMemPrintRemainder 2
 
 ab entry 16 ; used to hold partition table entries
-ab pathBuf PathMax
 ab fd 1
 
 ; Set fd to invalid before we begin to simply error logic
@@ -57,13 +55,7 @@ cmp r1 r0 r0
 skipneqz r1
 jmp showUsage
 
-; Ensure path is absolute
-mov r1 r0
-mov r0 pathBuf
-call getabspath
-
-; Open disk
-mov r0 pathBuf
+; Open disk (the kernel resolves relative paths)
 mov r1 FdModeRO
 call fopen
 mov r1 FdInvalid
