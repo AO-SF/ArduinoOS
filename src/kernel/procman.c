@@ -2412,7 +2412,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			kernelFsPathNormalise(dirPath);
 
 			// Unmount
-			kernelUnmount(dirPath);
+			procData->regs[0]=kernelUnmount(dirPath);
 
 			return true;
 		} break;

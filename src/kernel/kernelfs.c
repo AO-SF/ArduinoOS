@@ -303,6 +303,39 @@ void *kernelFsDeviceFileGetUserData(const char *mountPoint) {
 	return NULL;
 }
 
+KernelFsDeviceFunctor *kernelFsDeviceFileGetFunctor(const char *mountPoint) {
+	assert(mountPoint!=NULL);
+
+	KernelFsDevice *device=kernelFsGetDeviceFromPath(mountPoint);
+	return (device!=NULL ? device->common.functor : NULL);
+}
+
+bool kernelFsDeviceFileIsInUse(const char *mountPoint) {
+	assert(mountPoint!=NULL);
+
+	KernelFsDevice *device=kernelFsGetDeviceFromPath(mountPoint);
+	if (device==NULL)
+		return false;
+	KernelFsDeviceIndex deviceIndex=kernelFsGetDeviceIndexFromDevice(device);
+
+	// Any open files on this device (or the device itself)?
+	for(KernelFsFd fd=0; fd<KernelFsFdMax; ++fd)
+		if (!kstrIsNull(kernelFsData.fdt[fd].path) && (kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask)==deviceIndex)
+			return true;
+
+	// Any other devices mounted below this one?
+	unsigned mountPointLen=strlen(mountPoint);
+	for(KernelFsDeviceIndex i=0; i<KernelFsDevicesMax; ++i) {
+		KernelFsDevice *other=&kernelFsData.devices[i];
+		if (other==device || other->common.type==KernelFsDeviceTypeNB)
+			continue;
+		if (kstrMatchLen(mountPoint, other->common.mountPoint)==mountPointLen && kstrStrlen(other->common.mountPoint)>mountPointLen && kstrGetChar(other->common.mountPoint, mountPointLen)=='/')
+			return true;
+	}
+
+	return false;
+}
+
 bool kernelFsFileExists(const char *path) {
 	assert(path!=NULL);
 

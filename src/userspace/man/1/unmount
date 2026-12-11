@@ -8,3 +8,6 @@ SYNOPSIS
 
 DESCRIPTION
       Unmounts the given dir, see MOUNT(1).
+
+      Fails if dir was not mounted with mount(1), or if it is in use (any files
+      on it are open, or another device is mounted below it).

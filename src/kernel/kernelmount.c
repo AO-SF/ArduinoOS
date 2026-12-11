@@ -17,6 +17,7 @@ uint8_t kernelMountedDevicesNext=0;
 KernelMountDevice kernelMountedDevices[kernelMountedDevicesMax];
 
 uint32_t kernelMountFsFunctor(KernelFsDeviceFunctorType type, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
+uint8_t kernelMountGetSlotFromDirPath(const char *dirPath); // returns kernelMountedDevicesNext if dirPath is not a mount point created by kernelMount
 bool kernelMountCommonFlushFunctor(void *userData);
 KernelFsFileOffset kernelMountBlockReadFunctor(KernelFsFileOffset addr, uint8_t *data, KernelFsFileOffset len, void *userData);
 KernelFsFileOffset kernelMountBlockWriteFunctor(KernelFsFileOffset addr, const uint8_t *data, KernelFsFileOffset len, void *userData);
@@ -141,25 +142,39 @@ bool kernelMount(KernelMountFormat format, const char *devicePath, const char *d
 	return false;
 }
 
-void kernelUnmount(const char *dirPath) {
-	// Check path is valid
-	if (!kernelFsPathIsValid(dirPath)) {
-		kernelLog(LogTypeWarning, kstrP("could not unmount - bad path (dirPath='%s')\n"), dirPath);
-		return;
-	}
+uint8_t kernelMountGetSlotFromDirPath(const char *dirPath) {
+	// Only devices created by kernelMount have their user data set to the fd of the backing file, so check the functor first
+	// (otherwise e.g. a pin device's user data could be mistaken for an fd)
+	if (kernelFsDeviceFileGetFunctor(dirPath)!=&kernelMountFsFunctor)
+		return kernelMountedDevicesNext;
 
-	// Grab deviceFd stored in dirPath device userdata
 	KernelFsFd deviceFd=(KernelFsFd)(uintptr_t)kernelFsDeviceFileGetUserData(dirPath);
-
-	// Find entry in our table for this mount
 	uint8_t i;
 	for(i=0; i<kernelMountedDevicesNext; ++i)
 		if (deviceFd==kernelMountedDevices[i].fd)
 			break;
+	return i;
+}
 
+bool kernelUnmount(const char *dirPath) {
+	// Check path is valid
+	if (!kernelFsPathIsValid(dirPath)) {
+		kernelLog(LogTypeWarning, kstrP("could not unmount - bad path (dirPath='%s')\n"), dirPath);
+		return false;
+	}
+
+	// Find entry in our table for this mount
+	uint8_t i=kernelMountGetSlotFromDirPath(dirPath);
 	if (i>=kernelMountedDevicesNext) {
-		kernelLog(LogTypeWarning, kstrP("could not unmount - no such device mounted (dirPath='%s', deviceFd=%u)\n"), dirPath, deviceFd);
-		return;
+		kernelLog(LogTypeWarning, kstrP("could not unmount - no such device mounted (dirPath='%s')\n"), dirPath);
+		return false;
+	}
+	KernelFsFd deviceFd=kernelMountedDevices[i].fd;
+
+	// Ensure nothing is using this mount (this also prevents unmounting /tmp, which is always in use by processes)
+	if (kernelFsDeviceFileIsInUse(dirPath)) {
+		kernelLog(LogTypeWarning, kstrP("could not unmount - device is in use (dirPath='%s')\n"), dirPath);
+		return false;
 	}
 
 	// Remove dirPath mount
@@ -173,6 +188,7 @@ void kernelUnmount(const char *dirPath) {
 
 	// Success
 	kernelLog(LogTypeInfo, kstrP("unmounted (dirPath='%s', slot=%u)\n"), dirPath, i);
+	return true;
 }
 
 bool kernelRemount(KernelMountFormat newFormat, const char *newDevicePath, const char *dirPath) {
@@ -188,19 +204,13 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 		return false;
 	}
 
-	// Grab existing device fd stored in dirPath device userdata
-	KernelFsFd oldDeviceFd=(KernelFsFd)(uintptr_t)kernelFsDeviceFileGetUserData(dirPath);
-
 	// Find entry in our table for this mount
-	uint8_t i;
-	for(i=0; i<kernelMountedDevicesNext; ++i)
-		if (oldDeviceFd==kernelMountedDevices[i].fd)
-			break;
-
+	uint8_t i=kernelMountGetSlotFromDirPath(dirPath);
 	if (i>=kernelMountedDevicesNext) {
-		kernelLog(LogTypeWarning, kstrP("could not remount - no such device mounted (newDevicePath='%s', dirPath='%s', oldDeviceFd=%u)\n"), newDevicePath, dirPath, oldDeviceFd);
+		kernelLog(LogTypeWarning, kstrP("could not remount - no such device mounted (newDevicePath='%s', dirPath='%s')\n"), newDevicePath, dirPath);
 		return false;
 	}
+	KernelFsFd oldDeviceFd=kernelMountedDevices[i].fd;
 
 	// Verify new format is compatible
 	bool isDir=KernelMountFormatIsDir(newFormat);

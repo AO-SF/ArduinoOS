@@ -1,0 +1,5 @@
+unmount /tmp
+unmount /dev/pin60
+unmount /bin
+unmount /home
+ls /home

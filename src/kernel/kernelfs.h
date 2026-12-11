@@ -83,6 +83,8 @@ void kernelFsRemoveDeviceFile(const char *mountPoint); // note: unlike kernelFsF
 bool kernelFsUpdateBlockDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor, void *userData, KernelFsBlockDeviceFormat format, KernelFsFileOffset size, bool writable);
 
 void *kernelFsDeviceFileGetUserData(const char *mountPoint);
+KernelFsDeviceFunctor *kernelFsDeviceFileGetFunctor(const char *mountPoint); // returns NULL if there is no device at the given mount point
+bool kernelFsDeviceFileIsInUse(const char *mountPoint); // true if the device itself or any file on it is open, or if another device is mounted somewhere below it
 
 ////////////////////////////////////////////////////////////////////////////////
 // File functions -including directories (all paths are expected to be valid and normalised)
