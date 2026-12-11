@@ -172,6 +172,7 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessProcData *procData, const BytecodeInstructionInfo *info, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
 bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus);
 bool procManProcessDeliverSignals(ProcManProcess *process, ProcManProcessProcData *procData); // calls handlers for any pending signals (clearing them), returns false on failure (process should be killed)
+void procManMakeIdPath(char *buf, KStr prefix, uint8_t id); // writes prefix followed by id in decimal (e.g. '/tmp/proc' and 3 gives '/tmp/proc3'), avoiding format strings in RAM on the Arduino
 bool procManProcessHasDeliverableSignal(const ProcManProcess *process, const ProcManProcessProcData *procData); // true if any pending signal has a registered handler
 
 void procManProcessFork(ProcManProcess *process, ProcManProcessProcData *procData);
@@ -273,8 +274,8 @@ ProcManPid procManProcessNew(const char *programPath) {
 	}
 
 	// Construct tmp paths
-	sprintf(procPath, "/tmp/proc%u", pid);
-	sprintf(ramPath, "/tmp/ram%u", pid);
+	procManMakeIdPath(procPath, kstrP("/tmp/proc"), pid);
+	procManMakeIdPath(ramPath, kstrP("/tmp/ram"), pid);
 
 	// Load program (handling magic bytes)
 	uint8_t argc=1;
@@ -305,7 +306,7 @@ ProcManPid procManProcessNew(const char *programPath) {
 	strcpy(envVarData+envVarDataLen, dirname);
 	envVarDataLen+=strlen(dirname)+1;
 
-	strcpy(tempPath, "/usr/games:/usr/bin:/bin:");
+	kstrStrcpy(tempPath, kstrP("/usr/games:/usr/bin:/bin:"));
 	procData.path=ProcManEnvVarsVirtualOffset+envVarDataLen;
 	strcpy(envVarData+envVarDataLen, tempPath);
 	envVarDataLen+=strlen(tempPath)+1;
@@ -463,7 +464,7 @@ void procManProcessKill(ProcManPid pid, ProcManExitStatus exitStatus, ProcManPro
 			kernelFsFileClose(ramFd);
 
 		char ramPath[KernelFsPathMax];
-		sprintf(ramPath, "/tmp/ram%u", pid);
+		procManMakeIdPath(ramPath, kstrP("/tmp/ram"), pid);
 		kernelFsFileDelete(ramPath);
 
 		// Close and delete proc file
@@ -1615,25 +1616,27 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			ProcManProcess *qProcess=procManGetProcessByPid(pid);
 			if (qProcess!=NULL) {
-				const char *str="???";
+				KStr kstr=kstrP("???");
 				switch(qProcess->state) {
 					case ProcManProcessStateUnused:
-						str="unused";
+						kstr=kstrP("unused");
 					break;
 					case ProcManProcessStateActive:
-						str="active";
+						kstr=kstrP("active");
 					break;
 					case ProcManProcessStateWaitingWaitpid:
 					case ProcManProcessStateWaitingRead:
 					case ProcManProcessStateWaitingRead32:
 					case ProcManProcessStateWaitingWrite:
 					case ProcManProcessStateWaitingWrite32:
-						str="waiting";
+						kstr=kstrP("waiting");
 					break;
 					case ProcManProcessStateExiting:
-						str="exiting";
+						kstr=kstrP("exiting");
 					break;
 				}
+				char str[8];
+				kstrStrcpy(str, kstr);
 				if (!procManProcessMemoryWriteStr(process, procData, bufAddr, str)) {
 					kernelLog(LogTypeWarning, kstrP("failed during getpidstate syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 					return false;
@@ -2435,7 +2438,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			kstrStrcpy(procManScratchBufPath0, kstrPath);
 
 			// Check for stdin/stdout terminal
-			if (strcmp(procManScratchBufPath0, "/dev/ttyS0")==0) {
+			if (kstrStrcmp(procManScratchBufPath0, kstrP("/dev/ttyS0"))==0) {
 				switch(command) {
 					case BytecodeSyscallIdIoctlCommandDevTtyS0SetEcho:
 						ttySetEcho((data!=0));
@@ -2444,7 +2447,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 						kernelLog(LogTypeWarning, kstrP("invalid ioctl syscall command %u (local fd %u, global fd %u, device '%s'), process %u (%s)\n"), command, localFd, globalFd, procManScratchBufPath0, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 					break;
 				}
-			} else if (strncmp(procManScratchBufPath0, "/dev/pin", 8)==0) {
+			} else if (kstrStrncmp(procManScratchBufPath0, kstrP("/dev/pin"), 8)==0) {
 				// Check for pin device file path
 				uint8_t pinNum=atoi(procManScratchBufPath0+8); // TODO: Verify valid number (e.g. currently '/dev/pin' will operate pin0 (although the file /dev/pin must exist so should be fine for now)
 				switch(command) {
@@ -2484,10 +2487,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// We start pipeId at 1 so we can parse the path later using atoi with 0 as an error
 			unsigned pipeId;
 			for(pipeId=1; pipeId<ProcManMaxPipes; ++pipeId) {
-				sprintf(procManScratchBufPath0, "/tmp/pipe%u", pipeId); // backing file path
+				procManMakeIdPath(procManScratchBufPath0, kstrP("/tmp/pipe"), pipeId); // backing file path
 				if (kernelFsFileExists(procManScratchBufPath0))
 					continue;
-				sprintf(procManScratchBufPath1, "/dev/pipe%u", pipeId); // circular buffer path
+				procManMakeIdPath(procManScratchBufPath1, kstrP("/dev/pipe"), pipeId); // circular buffer path
 				if (kernelFsFileExists(procManScratchBufPath1))
 					continue;
 				break;
@@ -3234,7 +3237,7 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 #endif
 
 	// Create and open proc file
-	sprintf(scratchPath, "/tmp/proc%u", childPid);
+	procManMakeIdPath(scratchPath, kstrP("/tmp/proc"), childPid);
 	if (!kernelFsFileCreateWithSize(scratchPath, sizeof(ProcManProcessProcData))) {
 		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not create child process data file at '%s' of size %u\n"), parentPid, scratchPath, (unsigned)sizeof(procManProcessLoadProcData));
 		goto error;
@@ -3247,7 +3250,7 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 	}
 
 	// Attempt to create and open ram file
-	sprintf(scratchPath, "/tmp/ram%u", childPid);
+	procManMakeIdPath(scratchPath, kstrP("/tmp/ram"), childPid);
 	uint16_t ramTotalSize=procData->envVarDataLen+procData->ramLen;
 	if (!kernelFsFileCreateWithSize(scratchPath, ramTotalSize)) {
 		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not create child ram data file at '%s' of size %u\n"), parentPid, scratchPath, ramTotalSize);
@@ -3291,7 +3294,7 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 
 	// Save completed child proc data to disk
 	if (!procManProcessStoreProcData(child, childProcData)) {
-		sprintf(scratchPath, "/tmp/proc%u", childPid);
+		procManMakeIdPath(scratchPath, kstrP("/tmp/proc"), childPid);
 		kernelLog(LogTypeWarning, kstrP("could not fork from %u - could not save child process data file to '%s'\n"), parentPid, scratchPath);
 		goto error;
 	}
@@ -3332,11 +3335,11 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 
 		kernelFsFileClose(procManData.processes[childPid].procFd);
 		procManData.processes[childPid].procFd=KernelFsFdInvalid;
-		sprintf(scratchPath, "/tmp/proc%u", childPid);
+		procManMakeIdPath(scratchPath, kstrP("/tmp/proc"), childPid);
 		kernelFsFileDelete(scratchPath); // TODO: If we fail to even open the programPath then this may delete a file which has nothing to do with us
 
 		kernelFsFileClose(childProcData->ramFd);
-		sprintf(scratchPath, "/tmp/ram%u", childPid);
+		procManMakeIdPath(scratchPath, kstrP("/tmp/ram"), childPid);
 		kernelFsFileDelete(scratchPath); // TODO: If we fail to even open the programPath then this may delete a file which has nothing to do with us
 
 		procManData.processes[childPid].state=ProcManProcessStateUnused;
@@ -3513,7 +3516,7 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 	procData->ramLen=0; // no ram needed initially
 	uint16_t newRamTotalSize=procData->envVarDataLen+procData->ramLen;
 
-	sprintf(ramPath, "/tmp/ram%u", pid);
+	procManMakeIdPath(ramPath, kstrP("/tmp/ram"), pid);
 
 	kernelFsFileClose(procData->ramFd);
 	if (!kernelFsFileResize(ramPath, newRamTotalSize)) {
@@ -3945,7 +3948,7 @@ void procManProcessCloseFile(ProcManProcess *process, ProcManProcessProcData *pr
 
 		// Delete backing file
 		char backingPath[KernelFsPathMax];
-		sprintf(backingPath, "/tmp/pipe%u", pipeId);
+		procManMakeIdPath(backingPath, kstrP("/tmp/pipe"), pipeId);
 		kernelFsFileDelete(backingPath);
 	}
 
@@ -4162,4 +4165,14 @@ void procManArgvDebug(uint8_t argc, const char *argvStart) {
 		const char *arg=procManArgvStringGetArgNConst(argc, argvStart, i);
 		kernelLog(LogTypeInfo, kstrP("Argv Debug:         arg%u='%s'\n"), i, arg);
 	}
+}
+
+void procManMakeIdPath(char *buf, KStr prefix, uint8_t id) {
+	kstrStrcpy(buf, prefix);
+	char *end=buf+strlen(buf);
+	#ifdef ARDUINO
+	utoa(id, end, 10);
+	#else
+	sprintf(end, "%u", id);
+	#endif
 }

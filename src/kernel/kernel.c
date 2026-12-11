@@ -264,7 +264,9 @@ bool kernelSpiGrabLock(uint8_t slaveSelectPin) {
 		return false;
 
 	// Attempt to open file
-	kernelSpiLockFd=kernelFsFileOpen("/dev/spi", KernelFsFdModeRW);
+	char spiPath[9];
+	kstrStrcpy(spiPath, kstrP("/dev/spi"));
+	kernelSpiLockFd=kernelFsFileOpen(spiPath, KernelFsFdModeRW);
 	if (kernelSpiLockFd==KernelFsFdInvalid)
 		return false;
 
@@ -286,7 +288,9 @@ bool kernelSpiGrabLockNoSlaveSelect(void) {
 		return false;
 
 	// Attempt to open file
-	kernelSpiLockFd=kernelFsFileOpen("/dev/spi", KernelFsFdModeRW);
+	char spiPath[9];
+	kstrStrcpy(spiPath, kstrP("/dev/spi"));
+	kernelSpiLockFd=kernelFsFileOpen(spiPath, KernelFsFdModeRW);
 	if (kernelSpiLockFd==KernelFsFdInvalid)
 		return false;
 
@@ -415,7 +419,10 @@ void kernelBoot(LogLevel logLevel) {
 		kernelFatalError(kstrP("could not format /dev/ram volume\n"));
 	kernelLog(LogTypeInfo, kstrP("formatted /tmp volume in /dev/ram (size %u)\n"), KernelRamSize);
 
-	if (!kernelMount(KernelMountFormatMiniFs, "/dev/ram", "/tmp")) // TODO: can these paths be moved to progmem?
+	char ramDevicePath[9], tmpPath[5];
+	kstrStrcpy(ramDevicePath, kstrP("/dev/ram"));
+	kstrStrcpy(tmpPath, kstrP("/tmp"));
+	if (!kernelMount(KernelMountFormatMiniFs, ramDevicePath, tmpPath))
 		kernelFatalError(kstrP("fs init failure: /tmp\n"));
 
 	// ... RO volumes
@@ -563,7 +570,9 @@ void kernelBoot(LogLevel logLevel) {
 	kernelLog(LogTypeInfo, kstrP("initialised process manager\n"));
 
 	kernelLog(LogTypeInfo, kstrP("starting init\n"));
-	if (procManProcessNew("/bin/init")==ProcManPidMax)
+	char initPath[10];
+	kstrStrcpy(initPath, kstrP("/bin/init"));
+	if (procManProcessNew(initPath)==ProcManPidMax)
 		kernelFatalError(kstrP("could not start init at '%s'\n"), "/bin/init");
 
 	kernelLog(LogTypeInfo, kstrP("booting complete\n"));
