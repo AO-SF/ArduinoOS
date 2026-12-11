@@ -36,6 +36,7 @@
 #define ProcManMaxPipes 64
 
 #define ProcManEnvVarsVirtualOffset ((BytecodeWord)64512u) // =63k - we map things like argv in to last 1kb of process memory
+#define ProcManEnvVarDataLenMax UINT8_MAX // argv, pwd and path strings combined (envVarDataLen is stored in 8 bits)
 
 typedef enum {
 	ProcManProcessStateUnused,
@@ -197,6 +198,7 @@ const char *procManArgvStringGetArgNConst(uint8_t argc, const char *argvStart, u
 int procManArgvStringGetTotalSize(uint8_t argc, const char *argvStart); // total size used for entire combined string, including all null bytes
 void procManArgvStringPathNormaliseArg0(uint8_t argc, char *argvStart);
 void procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, const char *interpreterPath);
+bool procManPathAppend(char *path, const char *name); // appends '/' and name to path (a KernelFsPathMax sized buffer), returning false (leaving path unchanged) if the result would not fit
 void procManArgvDebug(uint8_t argc, const char *argvStart);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -3207,12 +3209,21 @@ bool procManProcessExec(ProcManProcess *process, ProcManProcessProcData *procDat
 	}
 
 	// Create argv string by reading argv from user space one arg at a time
+	// Each argument (including terminator) must fit in KernelFsPathMax bytes, and all of them together must fit in the scratch buffer.
+	// If not we fail the exec (returning to the caller) rather than killing the process.
 	KernelFsFileOffset argvPtr=procData->regs[2];
 	int argvTotalSize=0;
 	for(int i=0; i<argc; ++i) {
-		if (!procManProcessMemoryReadPath(process, procData, argvPtr+argvTotalSize, argv+argvTotalSize)) {
+		uint16_t maxLen=sizeof(procManScratchBuf256)-argvTotalSize;
+		if (maxLen>KernelFsPathMax)
+			maxLen=KernelFsPathMax;
+		if (!procManProcessMemoryReadStr(process, procData, argvPtr+argvTotalSize, argv+argvTotalSize, maxLen)) {
 			kernelLog(LogTypeWarning, kstrP("exec in %u failed - could not read argv string\n"), procManGetPidFromProcess(process));
 			return false;
+		}
+		if (memchr(argv+argvTotalSize, '\0', maxLen)==NULL) {
+			kernelLog(LogTypeWarning, kstrP("exec in %u failed - argument %u too long (or arguments too long in total)\n"), procManGetPidFromProcess(process), i);
+			return true;
 		}
 		argvTotalSize+=strlen(argv+argvTotalSize)+1;
 	}
@@ -3303,6 +3314,14 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 	}
 
 	int argvTotalSize=procManArgvStringGetTotalSize(argc, argv);
+
+	// Ensure argv, pwd and path will fit in the env var area (whose length is stored in 8 bits)
+	uint16_t newEnvVarDataLen=argvTotalSize+strlen(tempPwd)+1+strlen(tempPath)+1;
+	if (newEnvVarDataLen>ProcManEnvVarDataLenMax) {
+		kernelLog(LogTypeWarning, kstrP("exec in %u failed - arguments and env vars too long (%u bytes, max %u)\n"), procManGetPidFromProcess(process), newEnvVarDataLen, ProcManEnvVarDataLenMax);
+		kernelFsFileClose(newProgmemFd);
+		return true;
+	}
 
 	// Close old fd
 	ProcManPid pid=procManGetPidFromProcess(process);
@@ -3406,14 +3425,12 @@ KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc,
 			if (strlen(originalExecPath)==0)
 				continue;
 
-			// Add slash and given name
-			strcat(originalExecPath, "/");
-			strcat(originalExecPath, argvStart);
-
-			// Noramlise and check for existence
-			kernelFsPathNormalise(originalExecPath);
-			if (kernelFsFileExists(originalExecPath))
-				break;
+			// Add slash and given name, then normalise and check for existence (skipping this directory if the result would be too long)
+			if (procManPathAppend(originalExecPath, argvStart)) {
+				kernelFsPathNormalise(originalExecPath);
+				if (kernelFsFileExists(originalExecPath))
+					break;
+			}
 
 			// Restore originalExecPath
 			strcpy(originalExecPath, argvStart);
@@ -3424,8 +3441,10 @@ KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc,
 	// If no slash at start and asked, make path absolute.
 	if (envPwd!=NULL && originalExecPath[0]!='/') {
 		strcpy(originalExecPath, envPwd);
-		strcat(originalExecPath, "/");
-		strcat(originalExecPath, argvStart); // argvStart has not been modified yet so we can use it
+		if (!procManPathAppend(originalExecPath, argvStart)) { // argvStart has not been modified yet so we can use it
+			kernelLog(LogTypeWarning, kstrP("loading executable in %u failed - path '%s/%s' too long\n"), procManGetPidFromProcess(process), envPwd, argvStart);
+			return KernelFsFdInvalid;
+		}
 		kernelFsPathNormalise(originalExecPath);
 	}
 
@@ -3472,8 +3491,8 @@ KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc,
 
 			// Read interpreter path string
 			char interpreterPath[KernelFsPathMax];
-			KernelFsFileOffset readCount=kernelFsFileReadOffset(newProgmemFd, 2, (uint8_t *)interpreterPath, KernelFsPathMax);
-			interpreterPath[readCount-1]='\0';
+			KernelFsFileOffset readCount=kernelFsFileReadOffset(newProgmemFd, 2, (uint8_t *)interpreterPath, KernelFsPathMax-1);
+			interpreterPath[readCount]='\0'; // note: readCount may be 0 (e.g. file only contains '#!'), in which case the newline check below fails
 
 			// Look for newline and if found terminate string here
 			char *newlinePtr=strchr(interpreterPath, '\n');
@@ -3886,6 +3905,21 @@ void procManArgvStringPathNormaliseArg0(uint8_t argc, char *argvStart) {
 		return;
 
 	memmove(argvStart+postSize, argvStart+preSize, preTotalSize-preSize);
+}
+
+bool procManPathAppend(char *path, const char *name) {
+	assert(path!=NULL);
+	assert(name!=NULL);
+
+	size_t pathLen=strlen(path);
+	size_t nameLen=strlen(name);
+	if (pathLen+1+nameLen+1>KernelFsPathMax)
+		return false;
+
+	path[pathLen]='/';
+	memcpy(path+pathLen+1, name, nameLen+1);
+
+	return true;
 }
 
 void procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, const char *interpreterPath) {
