@@ -110,7 +110,7 @@ void ttyTick(void) {
 	// PC only: check if any data has arrived
 #ifndef ARDUINO
 	// Poll for input events on stdin
-	struct pollfd pollFds[0];
+	struct pollfd pollFds[1];
 	memset(pollFds, 0, sizeof(pollFds));
 	pollFds[0].fd=STDIN_FILENO;
 	pollFds[0].events=POLLIN;
