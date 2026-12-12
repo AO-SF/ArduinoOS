@@ -1,0 +1,5 @@
+/bin$ usage: wifi slot [ssid [password]]
+       wifi slot -d
+/bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ 

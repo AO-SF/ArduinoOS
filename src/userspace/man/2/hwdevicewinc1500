@@ -1,0 +1,25 @@
+HWDEVICEWINC1500(2) - System Calls
+
+NAME
+      hwdevicewinc1500connect, hwdevicewinc1500disconnect, hwdevicewinc1500getstatus, hwdevicewinc1500getipaddr - control an ATWINC1500 WiFi module
+
+SYNOPSIS
+      r0 - id=1801 (connect), r1 - slot, r2 - SSID, r3 - password (0 for an open network)
+      r0 - id=1802 (disconnect), r1 - slot
+      r0 - id=1803 (getstatus), r1 - slot
+      r0 - id=1804 (getipaddr), r1 - slot, r2 - pointer to 4 byte buffer
+
+DESCRIPTION
+      These act on the ATWINC1500 module registered in the given HW device slot (see hwreg(1)).
+
+      connect asks the module to join the given network (SSID 1-32 characters; password 8-63 characters or a 64 digit hex key) and returns straight away - follow its progress with getstatus. disconnect leaves the current network.
+
+      getstatus returns the state in the low byte: 0 disconnected, 1 connecting, 2 connected (waiting for an IP address), 3 connected with an IP address. The high byte is the reason the last connection failed, if any: 1 network not found, 2 could not join, 3 wrong password, 4 could not associate.
+
+      getipaddr writes the IP address into the buffer (all 0s unless connected with an IP address).
+
+RETURN VALUE
+      connect, disconnect and getipaddr return 1 on success and 0 on failure (e.g. a bad slot or arguments). getstatus returns 0 for a bad slot.
+
+SEE ALSO
+      wifi(1)

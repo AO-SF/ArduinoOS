@@ -15,6 +15,7 @@
 #define WincCmdReset 0xCF
 #define WincCmdSingleWrite 0xC9 // write a 32 bit register
 #define WincCmdSingleRead 0xCA // read a 32 bit register
+#define WincCmdDmaExtWrite 0xC7 // write a block of memory (24 bit length)
 #define WincCmdDmaExtRead 0xC8 // read a block of memory (24 bit length)
 
 #define WincResponseRetries 10
@@ -33,6 +34,29 @@
 #define WincRegBootRom 0xC000C
 #define WincRegRevision 0x207AC // firmware and minimum driver version once the firmware has started
 #define WincRegWaitForHost 0x207BC
+#define WincRegHostRxCtrl0 0x1070 // bit 0 set when the module has a message for us (bits 2-13 give its size), we set bit 1 when done with it
+#define WincRegHostRxCtrl1 0x1084 // address of the message
+#define WincRegHostRxCtrl2 0x1078 // we set bit 1 to request a buffer to send a message, the module clears it once allocated
+#define WincRegHostRxCtrl3 0x106C // we write the buffer address (shifted left by 2) with bit 1 set once the message is written
+#define WincRegHostRxCtrl4 0x150400 // address of the allocated buffer
+
+// Messages (host interface, 'HIF'): each starts with an 8 byte header (group id, opcode, 16 bit total length, then 4 unused bytes)
+#define WincHifHeaderSize 8
+#define WincHifGroupWifi 1
+#define WincHifOpWifiConnect 40
+#define WincHifOpWifiDisconnect 43
+#define WincHifOpWifiConStateChanged 44 // payload: state (0 disconnected, 1 connected), error code, 2 bytes padding
+#define WincHifOpWifiDhcpConf 50 // payload: IP address, gateway, DNS server, subnet mask, lease time (4 bytes each)
+
+// Layout of the connect request payload
+#define WincConnectOffsetPassword 0 // 65 bytes, null terminated
+#define WincConnectOffsetSecurityType 65
+#define WincConnectOffsetChannel 68 // 16 bit, 255 for any
+#define WincConnectOffsetSsid 70 // 33 bytes, null terminated
+#define WincConnectOffsetNoSaveCredentials 103
+#define WincConnectSize 108
+#define WincSecurityOpen 1
+#define WincSecurityWpaPsk 2
 
 #define WincBootRomFinished 0x10ADD09Eu
 #define WincBootRomStartFirmware 0xEF522F61u
@@ -51,7 +75,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 bool wincStartFirmware(Winc *winc);
+void wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr, uint16_t len); // addr and len are of the payload
+bool wincSendBegin(Winc *winc, uint8_t group, uint8_t opcode, uint16_t len, uint32_t *addr); // len is of the payload, on success *addr is the buffer address (the payload should be written after the header)
+bool wincSendEnd(Winc *winc, uint32_t addr);
 bool wincReadMacAddress(Winc *winc);
+
+static inline uint8_t wincSpiRead(void) { return spiTransmitByte(0x00); } // the module expects zeros to be sent while reading
 
 uint8_t wincCrc7(uint8_t crc, const uint8_t *data, uint8_t len); // CRC7 (polynomial x^7+x^3+1) as used by the module, start with crc=0x7F
 
@@ -68,18 +97,24 @@ bool wincReadRegRaw(Winc *winc, uint32_t addr, uint32_t *value); // as wincReadR
 bool wincWriteRegRaw(Winc *winc, uint32_t addr, uint32_t value);
 bool wincReadBlock(Winc *winc, uint32_t addr, uint8_t *data, uint16_t len); // len must be at least 2
 bool wincReadBlockRaw(Winc *winc, uint32_t addr, uint8_t *data, uint16_t len);
+bool wincWriteBlock(Winc *winc, uint32_t addr, const uint8_t *data, uint16_t len); // len must be at least 2
+bool wincWriteBlockRaw(Winc *winc, uint32_t addr, const uint8_t *data, uint16_t len);
 void wincSpiReset(Winc *winc); // sends the SPI protocol reset command (used after a failed command, before retrying)
 
 ////////////////////////////////////////////////////////////////////////////////
 // Public functions
 ////////////////////////////////////////////////////////////////////////////////
 
-bool wincInit(Winc *winc, uint8_t slaveSelectPin, uint8_t resetPin, uint8_t enablePin) {
+bool wincInit(Winc *winc, uint8_t slaveSelectPin, uint8_t resetPin, uint8_t enablePin, uint8_t interruptPin) {
 	assert(winc!=NULL);
 
 	winc->slaveSelectPin=slaveSelectPin;
 	winc->resetPin=resetPin;
 	winc->enablePin=enablePin;
+	winc->interruptPin=interruptPin;
+	winc->wifiState=WincWifiStateDisconnected;
+	winc->wifiError=0;
+	memset(winc->ipAddress, 0, sizeof(winc->ipAddress));
 	winc->crcOff=0;
 	winc->chipId=WincChipIdNone;
 	winc->firmwareVersion=0;
@@ -157,6 +192,143 @@ uint32_t wincGetChipId(const Winc *winc) {
 uint16_t wincGetFirmwareVersion(const Winc *winc) {
 	assert(winc!=NULL);
 	return winc->firmwareVersion;
+}
+
+void wincTick(Winc *winc) {
+	assert(winc!=NULL);
+
+	// Not running?
+	if (winc->chipId==WincChipIdNone)
+		return;
+
+	// The module pulls the interrupt pin low when it has a message for us
+	if (pinRead(winc->interruptPin))
+		return;
+
+	// Check there is really a message
+	uint32_t ctrl;
+	if (!wincReadReg(winc, WincRegHostRxCtrl0, &ctrl) || !(ctrl&1))
+		return;
+
+	// Clear interrupt
+	if (!wincWriteReg(winc, WincRegHostRxCtrl0, ctrl&~(uint32_t)1))
+		return;
+
+	// Read message header and handle it
+	uint16_t size=((ctrl>>2)&0xFFF);
+	uint32_t addr;
+	uint8_t header[4];
+	if (size>=WincHifHeaderSize && wincReadReg(winc, WincRegHostRxCtrl1, &addr) && wincReadBlock(winc, addr, header, sizeof(header))) {
+		uint16_t len=(((uint16_t)header[3])<<8)|header[2];
+		if (len>size)
+			len=size;
+		if (len>=WincHifHeaderSize)
+			wincHandleMessage(winc, header[0], header[1], addr+WincHifHeaderSize, len-WincHifHeaderSize);
+	} else
+		kernelLog(LogTypeWarning, kstrP("winc: could not read message (size %u)\n"), size);
+
+	// Tell module we are done with the message
+	if (wincReadReg(winc, WincRegHostRxCtrl0, &ctrl))
+		wincWriteReg(winc, WincRegHostRxCtrl0, ctrl|2);
+}
+
+bool wincConnect(Winc *winc, const char *ssid, const char *password) {
+	assert(winc!=NULL);
+	assert(ssid!=NULL);
+
+	if (winc->chipId==WincChipIdNone) {
+		kernelLog(LogTypeInfo, kstrP("winc: could not connect - module not running\n"));
+		return false;
+	}
+
+	// Check arguments
+	size_t ssidLen=strlen(ssid);
+	size_t passwordLen=(password!=NULL ? strlen(password) : 0);
+	if (ssidLen<1 || ssidLen>WincSsidMax) {
+		kernelLog(LogTypeInfo, kstrP("winc: could not connect - SSID must be 1-%u characters\n"), WincSsidMax);
+		return false;
+	}
+	if (passwordLen>0 && (passwordLen<8 || passwordLen>WincPasswordMax)) {
+		kernelLog(LogTypeInfo, kstrP("winc: could not connect - password must be 8-%u characters\n"), WincPasswordMax);
+		return false;
+	}
+	if (passwordLen==WincPasswordMax) {
+		// 64 characters must be a hex key
+		for(size_t i=0; i<passwordLen; ++i) {
+			char c=password[i];
+			if (!((c>='0' && c<='9') || (c>='a' && c<='f') || (c>='A' && c<='F'))) {
+				kernelLog(LogTypeInfo, kstrP("winc: could not connect - 64 character passwords must be hex\n"));
+				return false;
+			}
+		}
+	}
+
+	// Write the request directly into the module's buffer in pieces, to avoid needing a buffer for the whole thing (padding bytes are left as they are)
+	// Note: all pieces are at least 2 bytes, as required by wincWriteBlock
+	uint32_t addr;
+	if (!wincSendBegin(winc, WincHifGroupWifi, WincHifOpWifiConnect, WincConnectSize, &addr))
+		return false;
+	uint32_t payload=addr+WincHifHeaderSize;
+
+	uint8_t buf[8];
+	memset(buf, 0, sizeof(buf));
+	bool result=true;
+	if (passwordLen>0)
+		result=result && wincWriteBlock(winc, payload+WincConnectOffsetPassword, (const uint8_t *)password, passwordLen+1);
+	else
+		result=result && wincWriteBlock(winc, payload+WincConnectOffsetPassword, buf, 2);
+
+	buf[WincConnectOffsetSecurityType-64]=(passwordLen>0 ? WincSecurityWpaPsk : WincSecurityOpen);
+	buf[WincConnectOffsetChannel-64]=255; // any channel (little endian)
+	buf[WincConnectOffsetChannel-64+1]=0;
+	result=result && wincWriteBlock(winc, payload+64, buf, WincConnectOffsetSsid-64); // bytes 64-69: password terminator (if 64 long), security type, padding and channel
+
+	result=result && wincWriteBlock(winc, payload+WincConnectOffsetSsid, (const uint8_t *)ssid, ssidLen+1);
+
+	buf[0]=0; // last byte of SSID (only needed as a terminator if 32 characters long)
+	buf[1]=1; // do not save credentials in the module's flash
+	result=result && wincWriteBlock(winc, payload+WincConnectOffsetNoSaveCredentials-1, buf, 2);
+
+	if (!result || !wincSendEnd(winc, addr)) {
+		kernelLog(LogTypeWarning, kstrP("winc: could not send connect request\n"));
+		return false;
+	}
+
+	winc->wifiState=WincWifiStateConnecting;
+	winc->wifiError=0;
+	memset(winc->ipAddress, 0, sizeof(winc->ipAddress));
+
+	kernelLog(LogTypeInfo, kstrP("winc: connecting to '%s'\n"), ssid);
+
+	return true;
+}
+
+bool wincDisconnect(Winc *winc) {
+	assert(winc!=NULL);
+
+	if (winc->chipId==WincChipIdNone)
+		return false;
+
+	uint32_t addr;
+	if (!wincSendBegin(winc, WincHifGroupWifi, WincHifOpWifiDisconnect, 0, &addr) || !wincSendEnd(winc, addr))
+		return false;
+
+	return true;
+}
+
+WincWifiState wincGetWifiState(const Winc *winc) {
+	assert(winc!=NULL);
+	return winc->wifiState;
+}
+
+uint8_t wincGetWifiError(const Winc *winc) {
+	assert(winc!=NULL);
+	return winc->wifiError;
+}
+
+const uint8_t *wincGetIpAddress(const Winc *winc) {
+	assert(winc!=NULL);
+	return winc->ipAddress;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -259,6 +431,68 @@ bool wincReadMacAddress(Winc *winc) {
 	return true;
 }
 
+void wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr, uint16_t len) {
+	uint8_t data[4];
+
+	if (group==WincHifGroupWifi && opcode==WincHifOpWifiConStateChanged && len>=4 && wincReadBlock(winc, addr, data, 4)) {
+		if (data[0]==1) {
+			winc->wifiState=WincWifiStateConnected;
+			winc->wifiError=0;
+			kernelLog(LogTypeInfo, kstrP("winc: connected\n"));
+		} else {
+			winc->wifiState=WincWifiStateDisconnected;
+			winc->wifiError=data[1];
+			memset(winc->ipAddress, 0, sizeof(winc->ipAddress));
+			kernelLog(LogTypeInfo, kstrP("winc: disconnected (error %u)\n"), data[1]);
+		}
+	} else if (group==WincHifGroupWifi && opcode==WincHifOpWifiDhcpConf && len>=4 && wincReadBlock(winc, addr, data, 4)) {
+		memcpy(winc->ipAddress, data, 4); // already in network order
+		winc->wifiState=WincWifiStateOnline;
+		kernelLog(LogTypeInfo, kstrP("winc: got IP address %u.%u.%u.%u\n"), data[0], data[1], data[2], data[3]);
+	} else
+		kernelLog(LogTypeInfo, kstrP("winc: ignoring message group=%u opcode=%u len=%u\n"), group, opcode, len);
+}
+
+bool wincSendBegin(Winc *winc, uint8_t group, uint8_t opcode, uint16_t len, uint32_t *addr) {
+	len+=WincHifHeaderSize;
+
+	// Ask the module for a buffer
+	if (!wincWriteReg(winc, WincRegState, ((uint32_t)group)|(((uint32_t)opcode)<<8)|(((uint32_t)len)<<16)) || !wincWriteReg(winc, WincRegHostRxCtrl2, 2)) {
+		kernelLog(LogTypeWarning, kstrP("winc: could not request buffer to send message\n"));
+		return false;
+	}
+
+	// Wait for it to be allocated
+	*addr=0;
+	for(uint16_t i=0; i<1000; ++i) {
+		uint32_t value;
+		if (!wincReadReg(winc, WincRegHostRxCtrl2, &value) || (!(value&2) && !wincReadReg(winc, WincRegHostRxCtrl4, addr))) {
+			kernelLog(LogTypeWarning, kstrP("winc: could not read buffer state to send message\n"));
+			return false;
+		}
+		if (!(value&2))
+			break;
+		if (i>=500)
+			ktimeDelayMs(1);
+	}
+	if (*addr==0) {
+		kernelLog(LogTypeWarning, kstrP("winc: could not get buffer to send message\n"));
+		return false;
+	}
+
+	// Write header
+	uint8_t header[4]={group, opcode, len&0xFF, len>>8};
+	if (!wincWriteBlock(winc, *addr, header, sizeof(header))) {
+		kernelLog(LogTypeWarning, kstrP("winc: could not write message header to %"PRIx32"\n"), *addr);
+		return false;
+	}
+	return true;
+}
+
+bool wincSendEnd(Winc *winc, uint32_t addr) {
+	return wincWriteReg(winc, WincRegHostRxCtrl3, (addr<<2)|2);
+}
+
 uint8_t wincCrc7(uint8_t crc, const uint8_t *data, uint8_t len) {
 	while(len--) {
 		uint8_t d=(crc<<1)^*data++;
@@ -319,6 +553,7 @@ bool wincSendCommand(const Winc *winc, uint8_t cmd, uint32_t addr, uint32_t valu
 			len=8;
 		break;
 		case WincCmdDmaExtRead:
+		case WincCmdDmaExtWrite:
 			buf[1]=(addr>>16);
 			buf[2]=(addr>>8);
 			buf[3]=addr;
@@ -354,19 +589,19 @@ bool wincSendCommand(const Winc *winc, uint8_t cmd, uint32_t addr, uint32_t valu
 bool wincReadCommandResponse(uint8_t cmd) {
 	// Some commands have an extra byte first
 	if (cmd==WincCmdReset)
-		spiReadByte();
+		wincSpiRead();
 
 	// Wait for the command to be echoed back
 	uint8_t i;
 	for(i=0; i<WincResponseRetries; ++i)
-		if (spiReadByte()==cmd)
+		if (wincSpiRead()==cmd)
 			break;
 	if (i==WincResponseRetries)
 		return false;
 
 	// Then wait for a zero state byte
 	for(i=0; i<WincResponseRetries; ++i)
-		if (spiReadByte()==0x00)
+		if (wincSpiRead()==0x00)
 			return true;
 	return false;
 }
@@ -376,19 +611,19 @@ bool wincReadData(const Winc *winc, uint8_t *data, uint16_t len, bool clockless)
 	// Note: data is sent in packets of up to 8kb (as set in wincInit) each with its own start byte, but we never read that much at once.
 	uint8_t i;
 	for(i=0; i<WincResponseRetries; ++i)
-		if ((spiReadByte()&0xF0)==0xF0)
+		if ((wincSpiRead()&0xF0)==0xF0)
 			break;
 	if (i==WincResponseRetries)
 		return false;
 
 	// Read data
 	for(uint16_t j=0; j<len; ++j)
-		data[j]=spiReadByte();
+		data[j]=wincSpiRead();
 
 	// Skip CRC16 (if enabled - clockless reads never have one)
 	if (!clockless && !winc->crcOff) {
-		spiReadByte();
-		spiReadByte();
+		wincSpiRead();
+		wincSpiRead();
 	}
 
 	return true;
@@ -458,6 +693,46 @@ bool wincReadBlockRaw(Winc *winc, uint32_t addr, uint8_t *data, uint16_t len) {
 	if (!wincBegin(winc))
 		return false;
 	bool result=(wincSendCommand(winc, WincCmdDmaExtRead, addr, len, false) && wincReadCommandResponse(WincCmdDmaExtRead) && wincReadData(winc, data, len, false));
+	wincEnd(winc);
+
+	return result;
+}
+
+bool wincWriteBlock(Winc *winc, uint32_t addr, const uint8_t *data, uint16_t len) {
+	for(uint8_t retry=0; retry<3; ++retry) {
+		if (wincWriteBlockRaw(winc, addr, data, len))
+			return true;
+		wincSpiReset(winc);
+	}
+	return false;
+}
+
+bool wincWriteBlockRaw(Winc *winc, uint32_t addr, const uint8_t *data, uint16_t len) {
+	assert(len>=2); // single byte transfers do not work, according to the original driver
+
+	if (!wincBegin(winc))
+		return false;
+
+	bool result=(wincSendCommand(winc, WincCmdDmaExtWrite, addr, len, false) && wincReadCommandResponse(WincCmdDmaExtWrite));
+	if (result) {
+		// Data is sent in packets of up to 8kb, each starting with 0xF0 plus flags for first (1) and last (2) - but we never send that much at once
+		spiWriteByte(0xF3);
+		spiWriteBlock(data, len);
+		if (!winc->crcOff) {
+			spiWriteByte(0);
+			spiWriteByte(0);
+		}
+
+		// Read response (with CRCs off there is an extra byte first)
+		if (winc->crcOff)
+			wincSpiRead();
+		uint8_t response0=wincSpiRead();
+		uint8_t response1=wincSpiRead();
+		result=(response0==0xC3 && response1==0x00);
+		if (!result)
+			kernelLog(LogTypeInfo, kstrP("winc: bad block write response %02X %02X\n"), response0, response1);
+	}
+
 	wincEnd(winc);
 
 	return result;

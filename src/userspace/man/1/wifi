@@ -1,0 +1,30 @@
+WIFI(1) - User Commands
+
+NAME
+      wifi - join WiFi networks using an ATWINC1500 module
+
+SYNOPSIS
+      wifi SLOT
+      wifi SLOT SSID [PASSWORD]
+      wifi SLOT -d
+
+DESCRIPTION
+      Controls the ATWINC1500 WiFi module registered in the given HW device slot (see hwreg, using type winc1500).
+
+      With only a slot, prints the connection state: disconnected (with the reason the last connection failed, if any), connecting, connected while waiting for an IP address, or connected with the IP address.
+
+      With an SSID, joins that network, using WPA/WPA2 if a password is given (8-63 characters, or a 64 digit hex key) or as an open network if not. Waits up to 30 seconds for an IP address, then prints the state as above.
+
+      With -d, leaves the current network.
+
+      The password is not saved, so the network must be joined again after a restart.
+
+EXAMPLE
+      hwreg 1 winc1500 0 1 2 3
+      wifi 1 MyNetwork MyPassword
+
+EXIT STATUS
+      1 if the slot has no WiFi module, or a connection fails or times out.
+
+SEE ALSO
+      hwreg(1), hwdevicewinc1500(2)

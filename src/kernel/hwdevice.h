@@ -44,6 +44,10 @@ int16_t hwDeviceDht22GetHumidity(HwDeviceId id);
 uint32_t hwDeviceDht22GetLastReadTime(HwDeviceId id);
 
 uint32_t hwDeviceWinc1500GetChipId(HwDeviceId id); // returns 0 on failure (bad id)
+bool hwDeviceWinc1500Connect(HwDeviceId id, const char *ssid, const char *password); // see wincConnect
+bool hwDeviceWinc1500Disconnect(HwDeviceId id);
+uint16_t hwDeviceWinc1500GetStatus(HwDeviceId id); // WincWifiState in the low byte, error code of the last failed connection in the high byte (0 if bad id)
+bool hwDeviceWinc1500GetIpAddr(HwDeviceId id, uint8_t ip[4]);
 
 unsigned hwDeviceTypeGetPinCount(HwDeviceType type); // number of pins that should be contained in the array passed to hwDeviceRegister
 

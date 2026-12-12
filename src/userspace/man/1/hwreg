@@ -13,7 +13,7 @@ DESCRIPTION
       * keypad - a 4x4 keypad with 0-9 and A-Z (requires 8 pins/channels A-H)
       * sdcardreader - for SPI based SD card readers (requires power pin and slave select pin)
       * dht22 - for DHT22 temperature and humidity sensors (requires power pin and data pin)
-      * winc1500 - for ATWINC1500 WiFi modules such as the Adafruit breakout (requires slave select, reset, enable and interrupt pins, with the module also on the SPI bus). Registering resets the module, checks it responds, then starts its firmware, logging the chip id, firmware version and MAC address (use 'kloglevel info' to see these). This takes a fraction of a second, during which the system is unresponsive.
+      * winc1500 - for ATWINC1500 WiFi modules such as the Adafruit breakout (requires slave select, reset, enable and interrupt pins, with the module also on the SPI bus). Registering resets the module, checks it responds, then starts its firmware, logging the chip id, firmware version and MAC address (use 'kloglevel info' to see these). Use wifi(1) to join a network. This takes a fraction of a second, during which the system is unresponsive.
 
       Prints an error and exits with status 1 if registration fails (e.g. a pin is already in use, or a device does not respond).
 

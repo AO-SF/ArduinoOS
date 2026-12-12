@@ -81,6 +81,10 @@ const SyscallIdHwDeviceDht22GetTemperature 1797
 const SyscallIdHwDeviceDht22GetHumidity 1798
 const SyscallIdHwDeviceKeypadMount 1799
 const SyscallIdHwDeviceKeypadUnmount 1800
+const SyscallIdHwDeviceWinc1500Connect 1801
+const SyscallIdHwDeviceWinc1500Disconnect 1802
+const SyscallIdHwDeviceWinc1500GetStatus 1803
+const SyscallIdHwDeviceWinc1500GetIpAddr 1804
 
 const SyscallIdInt32Add16 2048
 const SyscallIdInt32Add32 2049
@@ -112,6 +116,11 @@ const SyscallHwDeviceTypeKeypad 1
 const SyscallHwDeviceTypeSdCardReader 2
 const SyscallHwDeviceTypeDht22 3
 const SyscallHwDeviceTypeWinc1500 4
+
+const SyscallWinc1500StateDisconnected 0
+const SyscallWinc1500StateConnecting 1
+const SyscallWinc1500StateConnected 2
+const SyscallWinc1500StateOnline 3
 
 ; Mount type/format constants
 const SyscallMountFormatCustomMiniFs 0

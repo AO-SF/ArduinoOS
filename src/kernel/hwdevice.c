@@ -101,8 +101,10 @@ void hwDeviceTick(void) {
 		switch(device->type) {
 			case HwDeviceTypeUnused:
 			case HwDeviceTypeSdCardReader:
-			case HwDeviceTypeWinc1500:
 				// Nothing to do
+			break;
+			case HwDeviceTypeWinc1500:
+				wincTick(&device->d.winc1500);
 			break;
 			case HwDeviceTypeKeypad:
 				hwDeviceKeypadRead(i);
@@ -203,7 +205,7 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 			pinWrite(hwDevices[id].pins[3], true); // pull-up
 
 			// Reset module and check we can talk to it
-			if (!wincInit(&hwDevices[id].d.winc1500, hwDevices[id].pins[0], hwDevices[id].pins[1], hwDevices[id].pins[2])) {
+			if (!wincInit(&hwDevices[id].d.winc1500, hwDevices[id].pins[0], hwDevices[id].pins[1], hwDevices[id].pins[2], hwDevices[id].pins[3])) {
 				wincQuit(&hwDevices[id].d.winc1500);
 				goto error;
 			}
@@ -534,6 +536,32 @@ uint32_t hwDeviceWinc1500GetChipId(HwDeviceId id) {
 	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
 		return 0;
 	return wincGetChipId(&hwDevices[id].d.winc1500);
+}
+
+bool hwDeviceWinc1500Connect(HwDeviceId id, const char *ssid, const char *password) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
+		return false;
+	return wincConnect(&hwDevices[id].d.winc1500, ssid, password);
+}
+
+bool hwDeviceWinc1500Disconnect(HwDeviceId id) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
+		return false;
+	return wincDisconnect(&hwDevices[id].d.winc1500);
+}
+
+uint16_t hwDeviceWinc1500GetStatus(HwDeviceId id) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
+		return 0;
+	const Winc *winc=&hwDevices[id].d.winc1500;
+	return ((uint16_t)wincGetWifiState(winc))|(((uint16_t)wincGetWifiError(winc))<<8);
+}
+
+bool hwDeviceWinc1500GetIpAddr(HwDeviceId id, uint8_t ip[4]) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
+		return false;
+	memcpy(ip, wincGetIpAddress(&hwDevices[id].d.winc1500), 4);
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

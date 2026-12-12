@@ -1091,6 +1091,13 @@ bool processRunNextInstruction(Process *process) {
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [hwdevicekeypadunmount], id=%u\n", syscallId, id);
 						} break;
+						case BytecodeSyscallIdHwDeviceWinc1500Connect:
+						case BytecodeSyscallIdHwDeviceWinc1500Disconnect:
+						case BytecodeSyscallIdHwDeviceWinc1500GetStatus:
+						case BytecodeSyscallIdHwDeviceWinc1500GetIpAddr:
+							// HW devices are unsupported
+							process->regs[0]=0;
+						break;
 						case ByteCodeSyscallIdInt32Add16: {
 							BytecodeWord aPtr=process->regs[1];
 							BytecodeWord bValue=process->regs[2];

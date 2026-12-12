@@ -13,6 +13,7 @@
 #endif
 
 #include "hwdevice.h"
+#include "winc.h"
 #include "kernel.h"
 #include "kernelmount.h"
 #include "ktime.h"
@@ -129,6 +130,8 @@ char procManScratchBufPath0[KernelFsPathMax];
 char procManScratchBufPath1[KernelFsPathMax];
 char procManScratchBufPath2[KernelFsPathMax];
 char procManScratchBuf256[256];
+STATICASSERT(KernelFsPathMax>WincSsidMax+1); // for winc1500 connect syscall
+STATICASSERT(256>WincPasswordMax+1); // for winc1500 connect syscall
 
 // Cache for direct access to a proc file (see kernelFsFileGetDirect), to avoid the long filesystem call chain on every VM load/store.
 // When /tmp is backed by /dev/ram (the usual case) the proc file is simply a region of kernelRamData. If /tmp has been remounted elsewhere,
@@ -3037,6 +3040,61 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			hwDeviceKeypadUnmount(id);
 
+			return true;
+		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500Connect: {
+			HwDeviceId id=procData->regs[1];
+			BytecodeWord ssidAddr=procData->regs[2];
+			BytecodeWord passwordAddr=procData->regs[3];
+
+			// Read SSID and password (if any) - truncating them to one character too long, so that wincConnect rejects them
+			char *ssid=procManScratchBufPath0;
+			char *password=procManScratchBuf256;
+			if (!procManProcessMemoryReadStr(process, procData, ssidAddr, ssid, WincSsidMax+1)) {
+				kernelLog(LogTypeWarning, kstrP("failed during winc1500 connect syscall, could not read SSID at %u, process %u (%s), killing\n"), ssidAddr, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			ssid[WincSsidMax+1]='\0';
+			password[0]='\0';
+			if (passwordAddr!=0) {
+				if (!procManProcessMemoryReadStr(process, procData, passwordAddr, password, WincPasswordMax+1)) {
+					kernelLog(LogTypeWarning, kstrP("failed during winc1500 connect syscall, could not read password at %u, process %u (%s), killing\n"), passwordAddr, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					return false;
+				}
+				password[WincPasswordMax+1]='\0';
+			}
+
+			procData->regs[0]=hwDeviceWinc1500Connect(id, ssid, password);
+
+			// Clear password from memory
+			memset(password, 0, WincPasswordMax+2);
+
+			return true;
+		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500Disconnect: {
+			HwDeviceId id=procData->regs[1];
+			procData->regs[0]=hwDeviceWinc1500Disconnect(id);
+			return true;
+		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500GetStatus: {
+			HwDeviceId id=procData->regs[1];
+			procData->regs[0]=hwDeviceWinc1500GetStatus(id);
+			return true;
+		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500GetIpAddr: {
+			HwDeviceId id=procData->regs[1];
+			BytecodeWord bufAddr=procData->regs[2];
+
+			uint8_t ip[4];
+			if (!hwDeviceWinc1500GetIpAddr(id, ip)) {
+				procData->regs[0]=0;
+				return true;
+			}
+			if (!procManProcessMemoryWriteBlock(process, procData, bufAddr, ip, 4)) {
+				kernelLog(LogTypeWarning, kstrP("failed during winc1500 get IP syscall, could not write to %u, process %u (%s), killing\n"), bufAddr, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			procData->regs[0]=1;
 			return true;
 		} break;
 		case ByteCodeSyscallIdInt32Add16: {
