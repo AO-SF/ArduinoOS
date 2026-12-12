@@ -137,6 +137,7 @@ static inline BytecodeWord procManCmpResult(int result) {
 
 STATICASSERT(KernelFsPathMax>WincSsidMax+1); // for winc1500 connect syscall
 STATICASSERT(256>WincPasswordMax+1); // for winc1500 connect syscall
+STATICASSERT(256>WincHostMax+1); // for winc1500 TCP open syscall
 
 // Cache for direct access to a proc file (see kernelFsFileGetDirect), to avoid the long filesystem call chain on every VM load/store.
 // When /tmp is backed by /dev/ram (the usual case) the proc file is simply a region of kernelRamData. If /tmp has been remounted elsewhere,
@@ -3084,6 +3085,32 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdHwDeviceWinc1500GetStatus: {
 			HwDeviceId id=procData->regs[1];
 			procData->regs[0]=hwDeviceWinc1500GetStatus(id);
+			return true;
+		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500TcpOpen: {
+			HwDeviceId id=procData->regs[1];
+			BytecodeWord hostAddr=procData->regs[2];
+			uint16_t port=procData->regs[3];
+
+			// Read host - truncating it to one character too long so that it is rejected
+			char *host=procManScratchBuf256;
+			if (!procManProcessMemoryReadStr(process, procData, hostAddr, host, WincHostMax+1)) {
+				kernelLog(LogTypeWarning, kstrP("failed during winc1500 TCP open syscall, could not read host at %u, process %u (%s), killing\n"), hostAddr, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			host[WincHostMax+1]='\0';
+
+			procData->regs[0]=hwDeviceWinc1500TcpOpen(id, host, port);
+			return true;
+		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500TcpClose: {
+			HwDeviceId id=procData->regs[1];
+			procData->regs[0]=hwDeviceWinc1500TcpClose(id, procData->regs[2]);
+			return true;
+		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500TcpGetStatus: {
+			HwDeviceId id=procData->regs[1];
+			procData->regs[0]=hwDeviceWinc1500TcpGetStatus(id, procData->regs[2]);
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500GetIpAddr: {

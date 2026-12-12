@@ -1097,8 +1097,13 @@ bool processRunNextInstruction(Process *process) {
 						case BytecodeSyscallIdHwDeviceWinc1500Disconnect:
 						case BytecodeSyscallIdHwDeviceWinc1500GetStatus:
 						case BytecodeSyscallIdHwDeviceWinc1500GetIpAddr:
+						case BytecodeSyscallIdHwDeviceWinc1500TcpClose:
+						case BytecodeSyscallIdHwDeviceWinc1500TcpGetStatus:
 							// HW devices are unsupported
 							process->regs[0]=0;
+						break;
+						case BytecodeSyscallIdHwDeviceWinc1500TcpOpen:
+							process->regs[0]=0xFFFF;
 						break;
 						case ByteCodeSyscallIdInt32Add16: {
 							BytecodeWord aPtr=process->regs[1];

@@ -2,4 +2,6 @@
        wifi slot -d
 /bin$ no WiFi module registered in that slot (see hwreg)
 /bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ usage: tcp slot host port
+/bin$ no WiFi module registered in that slot (see hwreg)
 /bin$ 

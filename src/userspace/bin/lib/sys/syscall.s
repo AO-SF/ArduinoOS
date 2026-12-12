@@ -85,6 +85,9 @@ const SyscallIdHwDeviceWinc1500Connect 1801
 const SyscallIdHwDeviceWinc1500Disconnect 1802
 const SyscallIdHwDeviceWinc1500GetStatus 1803
 const SyscallIdHwDeviceWinc1500GetIpAddr 1804
+const SyscallIdHwDeviceWinc1500TcpOpen 1805
+const SyscallIdHwDeviceWinc1500TcpClose 1806
+const SyscallIdHwDeviceWinc1500TcpGetStatus 1807
 
 const SyscallIdInt32Add16 2048
 const SyscallIdInt32Add32 2049
@@ -121,6 +124,13 @@ const SyscallWinc1500StateDisconnected 0
 const SyscallWinc1500StateConnecting 1
 const SyscallWinc1500StateConnected 2
 const SyscallWinc1500StateOnline 3
+
+const SyscallWinc1500SocketStateFree 0
+const SyscallWinc1500SocketStateResolving 1
+const SyscallWinc1500SocketStateConnectNeeded 2
+const SyscallWinc1500SocketStateConnecting 3
+const SyscallWinc1500SocketStateConnected 4
+const SyscallWinc1500SocketStateClosed 5
 
 ; Mount type/format constants
 const SyscallMountFormatCustomMiniFs 0

@@ -1,13 +1,16 @@
 HWDEVICEWINC1500(2) - System Calls
 
 NAME
-      hwdevicewinc1500connect, hwdevicewinc1500disconnect, hwdevicewinc1500getstatus, hwdevicewinc1500getipaddr - control an ATWINC1500 WiFi module
+      hwdevicewinc1500connect, hwdevicewinc1500disconnect, hwdevicewinc1500getstatus, hwdevicewinc1500getipaddr, hwdevicewinc1500tcpopen, hwdevicewinc1500tcpclose, hwdevicewinc1500tcpgetstatus - control an ATWINC1500 WiFi module
 
 SYNOPSIS
       r0 - id=1801 (connect), r1 - slot, r2 - SSID, r3 - password (0 for an open network)
       r0 - id=1802 (disconnect), r1 - slot
       r0 - id=1803 (getstatus), r1 - slot
       r0 - id=1804 (getipaddr), r1 - slot, r2 - pointer to 4 byte buffer
+      r0 - id=1805 (tcpopen), r1 - slot, r2 - host, r3 - port
+      r0 - id=1806 (tcpclose), r1 - slot, r2 - connection number
+      r0 - id=1807 (tcpgetstatus), r1 - slot, r2 - connection number
 
 DESCRIPTION
       These act on the ATWINC1500 module registered in the given HW device slot (see hwreg(1)).
@@ -18,8 +21,10 @@ DESCRIPTION
 
       getipaddr writes the IP address into the buffer (all 0s unless connected with an IP address).
 
+      tcpopen starts a TCP connection to the given host (a name, looked up with DNS, or an IP address such as 192.168.0.1) and returns its number N, or 65535 on failure. The connection is the character device file /dev/tcpN: writes send data and reads give received data, both waiting until the connection is made, and reads give end of file once it has closed or failed. tcpclose ends the connection and removes the file - always call it when done, as each module has only 2 connections. tcpgetstatus returns the state in the low byte (1 looking up host, 2 or 3 connecting, 4 connected, 5 closed) and an error in the high byte (a signed byte: 0 for a normal close, -1 if the host was not found, otherwise an error from the module such as -12 connection aborted or refused, or -13 timed out).
+
 RETURN VALUE
-      connect, disconnect and getipaddr return 1 on success and 0 on failure (e.g. a bad slot or arguments). getstatus returns 0 for a bad slot.
+      connect, disconnect, getipaddr and tcpclose return 1 on success and 0 on failure (e.g. a bad slot or arguments). getstatus and tcpgetstatus return 0 for a bad slot or connection.
 
 SEE ALSO
-      wifi(1)
+      wifi(1), tcp(1)

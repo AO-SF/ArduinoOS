@@ -557,6 +557,25 @@ uint16_t hwDeviceWinc1500GetStatus(HwDeviceId id) {
 	return ((uint16_t)wincGetWifiState(winc))|(((uint16_t)wincGetWifiError(winc))<<8);
 }
 
+uint16_t hwDeviceWinc1500TcpOpen(HwDeviceId id, const char *host, uint16_t port) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
+		return 0xFFFF;
+	uint8_t number=wincTcpOpen(&hwDevices[id].d.winc1500, host, port, id*WincSocketsMax);
+	return (number==WincSocketInvalid ? 0xFFFF : number);
+}
+
+bool hwDeviceWinc1500TcpClose(HwDeviceId id, uint16_t deviceNumber) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500 || deviceNumber<id*WincSocketsMax)
+		return false;
+	return wincTcpClose(&hwDevices[id].d.winc1500, deviceNumber-id*WincSocketsMax);
+}
+
+uint16_t hwDeviceWinc1500TcpGetStatus(HwDeviceId id, uint16_t deviceNumber) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500 || deviceNumber<id*WincSocketsMax)
+		return 0;
+	return wincTcpGetStatus(&hwDevices[id].d.winc1500, deviceNumber-id*WincSocketsMax);
+}
+
 bool hwDeviceWinc1500GetIpAddr(HwDeviceId id, uint8_t ip[4]) {
 	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
 		return false;
