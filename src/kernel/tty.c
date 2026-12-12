@@ -32,7 +32,7 @@
 volatile uint8_t ttyFlags;
 
 volatile CircBuf ttyCircBuf;
-#define ttyCircBufSize 64
+#define ttyCircBufSize 129 // allows typing lines of up to 127 characters plus a newline (CircBuf always keeps one slot free, and ttyHandleByte keeps another for the newline). Costs this much RAM.
 volatile uint8_t ttyCircBufBuffer[ttyCircBufSize];
 volatile uint8_t ttyCircBufActivityCount;
 
