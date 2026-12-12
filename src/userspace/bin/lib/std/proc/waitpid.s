@@ -9,7 +9,7 @@ mov r3 SyscallWaitpidStatusInterrupted
 label waitpidLoop
 mov r0 SyscallIdWaitPid ; as the syscall returns the result in r0 also, we need to reset this each iteration
 syscall
-cmp r4 r0 r4
+cmp r4 r0 r3
 skipneq r4 ; interrupted?
 jmp waitpidLoop
 ret
