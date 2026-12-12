@@ -11,4 +11,8 @@
 /bin$ usage: ping slot host [count]
 /bin$ no WiFi module registered in that slot (see hwreg)
 /bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ usage: httpd slot dir [port]
+/bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ usage: telnetd slot password [port]
+/bin$ no WiFi module registered in that slot (see hwreg)
 /bin$ 

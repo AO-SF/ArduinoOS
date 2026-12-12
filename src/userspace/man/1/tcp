@@ -9,7 +9,7 @@ SYNOPSIS
 DESCRIPTION
       Connects to the given host (a name, or an IP address such as 192.168.0.1) and port using the WiFi module registered in the given HW device slot, which must already have joined a network (see wifi). Sends everything read from stdin, then prints everything received until the other end closes the connection.
 
-      While open, the connection is the character device file /dev/tcpN - writing to it sends data, and reading from it waits for data (giving end of file once the connection has closed). A module has 2 connections, so at most 2 can be open at once.
+      While open, the connection is the character device file /dev/tcpN - writing to it sends data, and reading from it waits for data (giving end of file once the connection has closed). A module has 4 sockets (shared with UDP sockets and servers), so at most 4 connections can be open at once.
 
       ctrl+c closes the connection.
 

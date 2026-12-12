@@ -1,7 +1,7 @@
 HWDEVICEWINC1500(2) - System Calls
 
 NAME
-      hwdevicewinc1500connect, hwdevicewinc1500disconnect, hwdevicewinc1500getstatus, hwdevicewinc1500getipaddr, hwdevicewinc1500tcpopen, hwdevicewinc1500udpopen, hwdevicewinc1500socketclose, hwdevicewinc1500socketgetstatus, hwdevicewinc1500pingstart, hwdevicewinc1500pinggetstatus, hwdevicewinc1500getrssi - control an ATWINC1500 WiFi module
+      hwdevicewinc1500connect, hwdevicewinc1500disconnect, hwdevicewinc1500getstatus, hwdevicewinc1500getipaddr, hwdevicewinc1500tcpopen, hwdevicewinc1500udpopen, hwdevicewinc1500socketclose, hwdevicewinc1500socketgetstatus, hwdevicewinc1500pingstart, hwdevicewinc1500pinggetstatus, hwdevicewinc1500getrssi, hwdevicewinc1500tcplisten - control an ATWINC1500 WiFi module
 
 SYNOPSIS
       r0 - id=1801 (connect), r1 - slot, r2 - SSID, r3 - password (0 for an open network)
@@ -11,6 +11,7 @@ SYNOPSIS
       r0 - id=1811 (getrssi), r1 - slot
       r0 - id=1805 (tcpopen), r1 - slot, r2 - host, r3 - port
       r0 - id=1808 (udpopen), r1 - slot, r2 - host, r3 - port
+      r0 - id=1812 (tcplisten), r1 - slot, r2 - port
       r0 - id=1806 (socketclose), r1 - slot, r2 - socket number
       r0 - id=1807 (socketgetstatus), r1 - slot, r2 - socket number
       r0 - id=1809 (pingstart), r1 - slot, r2 - host
@@ -27,11 +28,13 @@ DESCRIPTION
 
       getrssi returns the signal strength of the network in dBm (a negative number, e.g. -60), or 0 if unknown (e.g. not connected). The kernel asks the module for it every 5 seconds while connected.
 
-      tcpopen starts a TCP connection to the given host (a name, looked up with DNS, or an IP address such as 192.168.0.1) and returns its socket number N, or 65535 on failure. The connection is the character device file /dev/tcpN: writes send data and reads give received data, both waiting until the connection is made, and reads give end of file once it has closed or failed.
+      tcpopen starts a TCP connection to the given host (a name, looked up with DNS, or an IP address such as 192.168.0.1) and returns its socket number N, or 65535 on failure. The connection is the character device file /dev/tcpN: writes send data and reads give received data, both waiting until the connection is made (and writes also waiting while the module is busy sending earlier data), and reads give end of file once it has closed or failed.
 
       udpopen is like tcpopen but opens a UDP socket, /dev/udpN, bound to a local port picked by the kernel. Each write to the file is sent to the given host and port as one datagram (of up to 1400 bytes), and reads give the data of each datagram received (from any sender) in turn - the boundaries between datagrams are not kept. Reads wait until a datagram arrives (use tryreadbyte to check without waiting).
 
-      socketclose closes a TCP or UDP socket and removes its file - always call it when done, as each module has only 2 sockets. socketgetstatus returns the state in the low byte (1 looking up host, 2 or 3 connecting, 4 connected, 5 closed) and an error in the high byte (a signed byte: 0 for a normal close, -1 if the host was not found, otherwise an error from the module such as -12 connection aborted or refused, or -13 timed out).
+      tcplisten listens for TCP connections on the given port, returning a socket number N (or 65535 on failure) whose file /dev/tcpN is read to accept connections: each read waits for a connection, then gives a single byte, the number M of the new connection's file /dev/tcpM, which works as for tcpopen (and must be closed with socketclose when done). Reads give end of file if listening stops (e.g. the network is lost).
+
+      socketclose closes a socket (of any kind) and removes its file - always call it when done, as each module has only 4 sockets (shared by connections, UDP sockets, listening sockets and the connections they accept). Closing a listening socket also closes connections it has accepted which have not been read from its file yet. socketgetstatus returns the state in the low byte (1 looking up host, 2 or 3 connecting, 4 connected, 5 closed) and an error in the high byte (a signed byte: 0 for a normal close, -1 if the host was not found, otherwise an error from the module such as -12 connection aborted or refused, or -13 timed out).
 
       pingstart sends one ping (an ICMP echo request) to the given host, replacing any previous ping. pinggetstatus returns the state in the low byte (0 idle, 1 looking up host, 2 waiting for reply, 3 done) and once done the result in the high byte (0 got a reply, 1 destination unreachable, 2 timed out, 255 host not found), and writes the host's IP address (4 bytes) and the round trip time in ms (16 bits, as read by load16) into the buffer. A ping times out after 10 seconds.
 
@@ -39,4 +42,4 @@ RETURN VALUE
       connect, disconnect, getipaddr, socketclose and pingstart return 1 on success and 0 on failure (e.g. a bad slot or arguments, not connected to a network, or for pingstart another DNS lookup in progress). getstatus, socketgetstatus, pinggetstatus and getrssi return 0 for a bad slot or socket.
 
 SEE ALSO
-      wifi(1), tcp(1), udp(1), httpget(1), ping(1)
+      wifi(1), tcp(1), udp(1), httpget(1), ping(1), httpd(1), telnetd(1)

@@ -10,3 +10,7 @@ udp 0 example.com 7
 ping
 ping 0 example.com
 ping 0 example.com 0
+httpd
+httpd 0 /home
+telnetd
+telnetd 0 pw

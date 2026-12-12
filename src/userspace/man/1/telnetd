@@ -1,0 +1,26 @@
+TELNETD(1) - User Commands
+
+NAME
+      telnetd - remote shell using an ATWINC1500 WiFi module
+
+SYNOPSIS
+      telnetd SLOT PASSWORD [PORT]
+
+DESCRIPTION
+      Listens for connections (on port 2323 by default) using the WiFi module registered in the given HW device slot, which must already have joined a network (see wifi). Each connection is asked for the password, and if it is right, runs a shell whose input and output are the connection. Logging out (with exit, or by closing the connection) lets the next connection in - only one is served at a time.
+
+      Connect with e.g. 'nc IP 2323' or 'telnet IP 2323', where IP is the address shown by wifi. Telnet option negotiation is not supported, which is why the default port is not 23 (telnet clients only negotiate on port 23).
+
+      ctrl+c stops the server (a shell already running carries on until the connection is closed).
+
+SECURITY
+      Nothing is encrypted, including the password, so anyone on the same network can see it. Only use this on a network you trust, and do not make the port reachable from the internet.
+
+EXAMPLE
+      telnetd 1 MySecret
+
+EXIT STATUS
+      1 if the server could not be started, or stopped (e.g. by ctrl+c or the network being lost).
+
+SEE ALSO
+      wifi(1), httpd(1), sh(1), hwdevicewinc1500(2)

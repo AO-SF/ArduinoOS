@@ -20,7 +20,7 @@ typedef enum {
 	WincWifiStateOnline, // joined network and have IP address
 } WincWifiState;
 
-#define WincSocketsMax 2 // TCP/UDP sockets per module (each is exposed as a character device file /dev/tcpN or /dev/udpN while open)
+#define WincSocketsMax 4 // TCP/UDP sockets per module, including listening sockets and the connections they accept (each is exposed as a character device file /dev/tcpN or /dev/udpN while open)
 #define WincSocketInvalid 255
 #define WincHostMax 63 // max hostname length (not including terminator)
 
@@ -95,6 +95,9 @@ int8_t wincGetRssi(const Winc *winc); // signal strength in dBm of the network w
 // Once the connection closes or fails, reads give end of file (use wincSocketGetStatus to tell these apart).
 // For UDP each write is sent as one datagram (of at most WincSendMax bytes), and reads give the data of each datagram received (from any address) in turn.
 uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, uint8_t deviceNumberBase);
+// Listens for TCP connections on the given port, exposed as a character device file /dev/tcpN like wincSocketOpen.
+// Reading from the file waits for a connection, then gives a single byte: the device number M of the connection's file /dev/tcpM, which the reader should close with wincSocketClose when done.
+uint8_t wincTcpListen(Winc *winc, uint16_t port, uint8_t deviceNumberBase);
 bool wincSocketClose(Winc *winc, uint8_t index); // index is N minus deviceNumberBase, also removes the device file
 uint16_t wincSocketGetStatus(const Winc *winc, uint8_t index); // WincSocketState in the low byte, error code (as an int8_t, from the module, or -1 for a failed DNS lookup) in the high byte
 

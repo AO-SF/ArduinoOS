@@ -50,6 +50,7 @@ uint16_t hwDeviceWinc1500GetStatus(HwDeviceId id); // WincWifiState in the low b
 bool hwDeviceWinc1500GetIpAddr(HwDeviceId id, uint8_t ip[4]);
 int8_t hwDeviceWinc1500GetRssi(HwDeviceId id); // see wincGetRssi, 0 if bad id
 uint16_t hwDeviceWinc1500TcpOpen(HwDeviceId id, const char *host, uint16_t port); // returns N for the device file /dev/tcpN (each slot has its own range), or 0xFFFF on failure
+uint16_t hwDeviceWinc1500TcpListen(HwDeviceId id, uint16_t port); // as TcpOpen but listens for connections (see wincTcpListen)
 uint16_t hwDeviceWinc1500UdpOpen(HwDeviceId id, const char *host, uint16_t port); // as TcpOpen but for UDP, and the file is /dev/udpN
 bool hwDeviceWinc1500PingStart(HwDeviceId id, const char *host); // see wincPingStart
 uint16_t hwDeviceWinc1500PingGetStatus(HwDeviceId id, uint8_t ip[4], uint16_t *rttMs); // see wincPingGetStatus, 0 if bad id

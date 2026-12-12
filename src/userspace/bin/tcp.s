@@ -4,6 +4,7 @@ requireend lib/std/io/fclose.s
 requireend lib/std/io/fopen.s
 requireend lib/std/io/fput.s
 requireend lib/std/io/fputdec.s
+requireend lib/std/net/netdevpath.s
 requireend lib/std/proc/exit.s
 requireend lib/std/str/strtoint.s
 
@@ -103,26 +104,12 @@ cmp r1 r0 r1
 skipneq r1
 jmp openFailed
 
-; Build path of device file (/dev/tcpN, where N is a single digit)
+; Build path of device file (e.g. /dev/tcp2)
 mov r0 path
 mov r1 devPathStr
-label copyPathLoop
-load8 r2 r1
-store8 r0 r2
-inc r0
-inc r1
-cmp r3 r2 r2
-skipeqz r3
-jmp copyPathLoop
-dec r0 ; back to terminator
-mov r1 sockNum
-load16 r1 r1
-mov r2 '0'
-add r1 r1 r2
-store8 r0 r1
-inc r0
-mov r1 0
-store8 r0 r1
+mov r2 sockNum
+load16 r2 r2
+call netdevpath
 
 ; Open device file
 mov r0 path

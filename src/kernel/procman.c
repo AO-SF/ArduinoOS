@@ -3122,6 +3122,11 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				procData->regs[0]=hwDeviceWinc1500TcpOpen(id, host, port);
 			return true;
 		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500TcpListen: {
+			HwDeviceId id=procData->regs[1];
+			procData->regs[0]=hwDeviceWinc1500TcpListen(id, procData->regs[2]);
+			return true;
+		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500GetRssi: {
 			HwDeviceId id=procData->regs[1];
 			procData->regs[0]=(BytecodeWord)(int16_t)hwDeviceWinc1500GetRssi(id);

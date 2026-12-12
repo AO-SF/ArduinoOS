@@ -1,0 +1,27 @@
+HTTPD(1) - User Commands
+
+NAME
+      httpd - web server using an ATWINC1500 WiFi module
+
+SYNOPSIS
+      httpd SLOT DIR [PORT]
+
+DESCRIPTION
+      Serves the files in DIR over HTTP (on port 80 by default) using the WiFi module registered in the given HW device slot, which must already have joined a network (see wifi). Requests are handled one at a time, and each is printed with its result, e.g. '/index.html 200'.
+
+      A request for /name is answered with the file DIR/name, or DIR/name/index.html if the path ends in '/' (so / gives DIR/index.html). Files ending .html or .htm are sent as HTML, .css as CSS, and others as plain text. Only GET requests are supported, and paths containing '..' are refused.
+
+      ctrl+c stops the server.
+
+EXAMPLE
+      httpd 1 /home
+      (then browse to http://IP/note.txt, where IP is the address shown by wifi)
+
+NOTES
+      Each byte passes through the bytecode interpreter, so expect around 1KB per second.
+
+EXIT STATUS
+      1 if the server could not be started, or stopped (e.g. by ctrl+c or the network being lost).
+
+SEE ALSO
+      wifi(1), telnetd(1), httpget(1), hwdevicewinc1500(2)

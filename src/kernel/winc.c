@@ -63,6 +63,8 @@
 #define WincHifOpSocketClose 0x49 // request: socket, unused, 16 bit session id (no reply)
 #define WincHifOpSocketDnsResolve 0x4A // request: null terminated host name; reply: 64 byte host name, 4 byte IP address (0 on failure)
 #define WincHifOpSocketBind 0x41 // request: address (as connect - port is the local port), socket, unused, 16 bit session id; reply: socket, status, 16 bit session id
+#define WincHifOpSocketListen 0x42 // request: socket, backlog, 16 bit session id; reply: socket, status, 16 bit session id
+#define WincHifOpSocketAccept 0x43 // sent by the module when a listening socket gets a connection: address of the other end (as connect), listening socket, new socket (int8_t, negative on failure), 16 bit data offset
 #define WincHifOpSocketSendTo 0x47 // as send, but with the destination address filled in (UDP)
 #define WincHifOpSocketRecvFrom 0x48 // as recv (UDP) - the reply's address is the sender's
 #define WincHifOpPing 0x52 // request: IP address, 32 bit private value (returned in the reply), 16 bit count, TTL, unused; reply: IP address, private value, 32 bit round trip time (ms), 16 bit success count, 16 bit fail count, error (WincPingError), 3 unused
@@ -74,6 +76,17 @@
 #define WincSocketCacheSize 16
 
 #define WincSocketUdpModuleBase 7 // the module numbers its TCP sockets 0-6 and UDP sockets 7-10
+#define WincSocketTcpModuleCount 7
+#define WincSocketUdpModuleCount 4
+#define WincListenBacklog 2
+#define WincSendsPendingMax 3 // how many send requests can wait for a reply before writes wait (so that we do not run the module out of buffers)
+
+typedef enum {
+	WincSocketKindTcp, // connection we made
+	WincSocketKindUdp,
+	WincSocketKindListener, // listening for connections - reading its file gives the device numbers of accepted connections
+	WincSocketKindAccepted, // connection made to a listener
+} WincSocketKind;
 #define WincUdpLocalPortBase 49152 // first port of the range we bind UDP sockets to (ephemeral ports)
 #define WincPingTtl 64
 
@@ -89,7 +102,10 @@ typedef struct {
 	uint8_t cacheLen, cachePos;
 	uint8_t cache[WincSocketCacheSize];
 	uint8_t deviceNumber; // for the /dev/tcpN or /dev/udpN file
-	uint8_t udp;
+	uint8_t kind; // WincSocketKind
+	uint8_t moduleId; // the module's number for the socket (TCP 0-6, UDP 7-10)
+	uint8_t sendsPending; // send requests not yet replied to
+	uint8_t listener; // for accepted sockets not yet taken by reading the listener's file, the listener's index, otherwise WincSocketInvalid
 	Winc *winc;
 } WincSocket;
 
@@ -138,7 +154,10 @@ void wincSocketsUpdate(Winc *winc); // sends any requests sockets are waiting to
 void wincSocketsCloseAll(Winc *winc, bool removeFiles); // marks all sockets as closed, optionally freeing them (and removing their files) too
 WincSocket *wincSocketGet(const Winc *winc, uint8_t index); // returns NULL if bad index or unused
 WincSocket *wincSocketGetByModuleId(const Winc *winc, uint8_t moduleId); // as wincSocketGet but takes the module's number for the socket
-uint8_t wincSocketGetModuleId(const Winc *winc, const WincSocket *socket);
+uint8_t wincSocketPickModuleId(const Winc *winc, bool udp); // returns a module id not used by any of our sockets
+WincSocket *wincSocketNew(Winc *winc, uint8_t kind, uint8_t moduleId, uint8_t deviceNumberBase); // finds a free socket and adds its device file, picking a module id if moduleId is WincSocketInvalid, returns NULL on failure
+WincSocket *wincSocketListenerFindAccepted(const Winc *winc, uint8_t listenerIndex); // returns an accepted connection waiting to be taken from the given listener, or NULL
+static inline bool wincSocketIsUdp(const WincSocket *socket) { return socket->kind==WincSocketKindUdp; }
 bool wincSocketsAlloc(Winc *winc); // allocates the socket table (also used for pings) if needed, returns false on failure
 bool wincDnsBusy(const Winc *winc); // true if a DNS lookup is in progress (we only track one at a time)
 bool wincPingSend(Winc *winc); // sends a ping request to sockets->pingIp, setting the state to waiting
@@ -353,34 +372,12 @@ uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, ui
 		return WincSocketInvalid;
 	}
 
-	// Find a free socket
-	uint8_t index;
-	for(index=0; index<WincSocketsMax; ++index)
-		if (sockets->sockets[index].sessionId==0)
-			break;
-	if (index==WincSocketsMax) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not open socket - all %u in use\n"), WincSocketsMax);
+	// Find a free socket and add its device file
+	WincSocket *socket=wincSocketNew(winc, (udp ? WincSocketKindUdp : WincSocketKindTcp), WincSocketInvalid, deviceNumberBase);
+	if (socket==NULL)
 		return WincSocketInvalid;
-	}
-	WincSocket *socket=&sockets->sockets[index];
-
-	// Add device file
-	char path[12];
-	wincSocketMakePath(path, deviceNumberBase+index, udp);
-	if (!kernelFsAddCharacterDeviceFile(kstrC(path), &wincSocketFsFunctor, socket, true, true)) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not open socket - could not add device file %s\n"), path);
-		return WincSocketInvalid;
-	}
-
-	// Initialise socket
-	memset(socket, 0, sizeof(WincSocket));
-	socket->winc=winc;
-	socket->deviceNumber=deviceNumberBase+index;
-	socket->udp=udp;
+	uint8_t index=socket-sockets->sockets;
 	socket->port=port;
-	if (++sockets->nextSessionId==0)
-		++sockets->nextSessionId;
-	socket->sessionId=sockets->nextSessionId;
 
 	// Have IP address already, or need DNS lookup?
 	if (isIp) {
@@ -395,7 +392,32 @@ uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, ui
 		}
 	}
 
-	kernelLog(LogTypeInfo, kstrP("winc: opened socket %u to %s port %u as %s\n"), index, host, port, path);
+	kernelLog(LogTypeInfo, kstrP("winc: opened socket %u to %s port %u\n"), index, host, port);
+
+	wincSocketsUpdate(winc);
+
+	return socket->deviceNumber;
+}
+
+uint8_t wincTcpListen(Winc *winc, uint16_t port, uint8_t deviceNumberBase) {
+	assert(winc!=NULL);
+
+	// Not online?
+	if (winc->chipId==WincChipIdNone || winc->wifiState!=WincWifiStateOnline) {
+		kernelLog(LogTypeInfo, kstrP("winc: could not listen - not connected to a network\n"));
+		return WincSocketInvalid;
+	}
+	if (port==0 || !wincSocketsAlloc(winc))
+		return WincSocketInvalid;
+
+	// Find a free socket and add its device file
+	WincSocket *socket=wincSocketNew(winc, WincSocketKindListener, WincSocketInvalid, deviceNumberBase);
+	if (socket==NULL)
+		return WincSocketInvalid;
+	socket->port=port;
+	socket->state=WincSocketStateConnectNeeded; // bind (then listen) request sent by wincSocketsUpdate
+
+	kernelLog(LogTypeInfo, kstrP("winc: socket %u listening on port %u\n"), (uint8_t)(socket-winc->sockets->sockets), port);
 
 	wincSocketsUpdate(winc);
 
@@ -413,15 +435,21 @@ bool wincSocketClose(Winc *winc, uint8_t index) {
 	if (winc->sockets->rxHeldSocket==index)
 		wincMessageDone(winc);
 
+	// Listener? Then also close any connections it accepted which have not been taken yet
+	if (socket->kind==WincSocketKindListener)
+		for(uint8_t i=0; i<WincSocketsMax; ++i)
+			if (winc->sockets->sockets[i].sessionId!=0 && winc->sockets->sockets[i].listener==index)
+				wincSocketClose(winc, i);
+
 	// Tell module (unless it never knew about the socket)
 	if (socket->state!=WincSocketStateResolving && socket->state!=WincSocketStateConnectNeeded) {
-		uint8_t payload[4]={wincSocketGetModuleId(winc, socket), 0, socket->sessionId&0xFF, socket->sessionId>>8};
+		uint8_t payload[4]={socket->moduleId, 0, socket->sessionId&0xFF, socket->sessionId>>8};
 		wincSocketSendSimple(winc, WincHifOpSocketClose, payload, sizeof(payload));
 	}
 
 	// Remove device file and mark as free
 	char path[12];
-	wincSocketMakePath(path, socket->deviceNumber, socket->udp);
+	wincSocketMakePath(path, socket->deviceNumber, wincSocketIsUdp(socket));
 	kernelFsFileDelete(path);
 	socket->sessionId=0;
 	socket->state=WincSocketStateFree;
@@ -793,16 +821,71 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			if (len<4 || !wincReadBlock(winc, addr, data, 4))
 				break;
 			WincSocket *socket=wincSocketGetByModuleId(winc, data[0]);
-			if (socket==NULL || socket->state!=WincSocketStateConnecting || socket->udp!=(opcode==WincHifOpSocketBind))
+			if (socket==NULL || socket->state!=WincSocketStateConnecting || (socket->kind==WincSocketKindTcp)!=(opcode==WincHifOpSocketConnect))
 				break;
 			uint8_t index=socket-sockets->sockets;
-			if (data[1]==0) {
+			if (data[1]==0 && socket->kind==WincSocketKindListener) {
+				// Bound - now listen (the listen reply is handled below)
+				uint8_t payload[4]={socket->moduleId, WincListenBacklog, socket->sessionId&0xFF, socket->sessionId>>8};
+				if (!wincSocketSendSimple(winc, WincHifOpSocketListen, payload, sizeof(payload))) {
+					socket->state=WincSocketStateClosed;
+					socket->error=-1;
+				}
+			} else if (data[1]==0) {
 				socket->state=WincSocketStateConnected;
 				kernelLog(LogTypeInfo, kstrP("winc: socket %u connected\n"), index);
 			} else {
 				socket->state=WincSocketStateClosed;
 				socket->error=(int8_t)data[1];
 				kernelLog(LogTypeInfo, kstrP("winc: socket %u could not connect (error %i)\n"), index, socket->error);
+			}
+		} break;
+		case WincHifOpSocketListen: {
+			if (len<4 || !wincReadBlock(winc, addr, data, 4))
+				break;
+			WincSocket *socket=wincSocketGetByModuleId(winc, data[0]);
+			if (socket==NULL || socket->state!=WincSocketStateConnecting || socket->kind!=WincSocketKindListener)
+				break;
+			if (data[1]==0)
+				socket->state=WincSocketStateConnected;
+			else {
+				socket->state=WincSocketStateClosed;
+				socket->error=(int8_t)data[1];
+			}
+			kernelLog(LogTypeInfo, kstrP("winc: socket %u listen status %i\n"), (uint8_t)(socket-sockets->sockets), (int8_t)data[1]);
+		} break;
+		case WincHifOpSocketAccept: {
+			// Reply: address of the other end, listening socket, new socket, data offset
+			if (len<12 || !wincReadBlock(winc, addr, data, 12))
+				break;
+			WincSocket *listener=wincSocketGetByModuleId(winc, data[8]);
+			int8_t moduleId=(int8_t)data[9];
+			if (moduleId<0 || moduleId>=WincSocketTcpModuleCount)
+				break;
+			// Clashes with a socket of ours which the module does not know about yet? Then that one is moved to another id once this one is set up
+			WincSocket *clash=wincSocketGetByModuleId(winc, moduleId);
+			bool clashMovable=(clash!=NULL && (clash->state==WincSocketStateResolving || clash->state==WincSocketStateConnectNeeded));
+			WincSocket *socket=NULL;
+			if (listener!=NULL && listener->kind==WincSocketKindListener && listener->state==WincSocketStateConnected && (clash==NULL || clashMovable)) {
+				uint8_t listenerIndex=listener-sockets->sockets;
+				socket=wincSocketNew(winc, WincSocketKindAccepted, moduleId, listener->deviceNumber-listenerIndex);
+				if (socket!=NULL) {
+					socket->listener=listenerIndex;
+					socket->port=(((uint16_t)data[2])<<8)|data[3];
+					memcpy(socket->ip, data+4, 4);
+					socket->state=WincSocketStateConnected;
+					kernelLog(LogTypeInfo, kstrP("winc: socket %u accepted connection from %u.%u.%u.%u as socket %u\n"), listenerIndex, data[4], data[5], data[6], data[7], (uint8_t)(socket-sockets->sockets));
+					if (clashMovable) {
+						clash->moduleId=WincSocketInvalid;
+						clash->moduleId=wincSocketPickModuleId(winc, false);
+					}
+				}
+			}
+			if (socket==NULL) {
+				// Cannot take it (e.g. no free sockets) - close it
+				kernelLog(LogTypeInfo, kstrP("winc: rejecting accepted connection\n"));
+				uint8_t payload[4]={moduleId, 0, 0, 0};
+				wincSocketSendSimple(winc, WincHifOpSocketClose, payload, sizeof(payload));
 			}
 		} break;
 		case WincHifOpSocketRecv:
@@ -823,7 +906,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 				socket->rxRemaining=status;
 				sockets->rxHeldSocket=index;
 				return false;
-			} else if (status==WincSocketTimeoutError || (socket->udp && status==0)) {
+			} else if (status==WincSocketTimeoutError || (wincSocketIsUdp(socket) && status==0)) {
 				// Nothing received yet (or an empty datagram) - another recv request will be sent by wincSocketsUpdate
 			} else if (socket->state==WincSocketStateConnected) {
 				// Closed by the other end (or an error)
@@ -834,11 +917,15 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 		} break;
 		case WincHifOpSocketSend:
 		case WincHifOpSocketSendTo: {
-			if (len<4 || !wincReadBlock(winc, addr, data, 4))
+			// Reply: socket, unused, 16 bit sent bytes (or negative error), 16 bit session id
+			if (len<6 || !wincReadBlock(winc, addr, data, 6))
 				break;
 			int16_t sent=(int16_t)((((uint16_t)data[3])<<8)|data[2]);
+			WincSocket *socket=wincSocketGetByModuleId(winc, data[0]);
+			if (socket!=NULL && socket->sessionId==((((uint16_t)data[5])<<8)|data[4]) && socket->sendsPending>0)
+				--socket->sendsPending;
 			if (sent<0)
-				kernelLog(LogTypeInfo, kstrP("winc: socket %u send failed (error %i)\n"), data[0], sent);
+				kernelLog(LogTypeInfo, kstrP("winc: socket (module id %u) send failed (error %i)\n"), data[0], sent);
 		} break;
 		case WincHifOpPing: {
 			// Reply: IP address, private value, 32 bit round trip time, success and fail counts, error
@@ -878,22 +965,24 @@ void wincSocketsUpdate(Winc *winc) {
 		if (socket->sessionId==0)
 			continue;
 
-		uint8_t moduleId=wincSocketGetModuleId(winc, socket);
+		uint8_t moduleId=socket->moduleId;
+		bool udp=wincSocketIsUdp(socket);
 		if (socket->state==WincSocketStateConnectNeeded) {
-			// Send connect request for TCP, or for UDP bind to a local port (picked from the ephemeral range using the session id, so it differs from recent sockets)
+			// Send connect request for TCP, or bind for listeners (to the port given) and UDP (to a local port picked from the ephemeral range using the session id, so it differs from recent sockets)
 			uint8_t payload[12]={2, 0, socket->port>>8, socket->port&0xFF, socket->ip[0], socket->ip[1], socket->ip[2], socket->ip[3], moduleId, 0, socket->sessionId&0xFF, socket->sessionId>>8};
-			if (socket->udp) {
+			if (udp) {
 				uint16_t localPort=WincUdpLocalPortBase+(socket->sessionId&0x3FFF);
 				payload[2]=localPort>>8;
 				payload[3]=localPort&0xFF;
-				memset(payload+4, 0, 4);
 			}
-			if (wincSocketSendSimple(winc, (socket->udp ? WincHifOpSocketBind : WincHifOpSocketConnect), payload, sizeof(payload)))
+			if (socket->kind!=WincSocketKindTcp)
+				memset(payload+4, 0, 4); // any local address
+			if (wincSocketSendSimple(winc, (socket->kind==WincSocketKindTcp ? WincHifOpSocketConnect : WincHifOpSocketBind), payload, sizeof(payload)))
 				socket->state=WincSocketStateConnecting;
-		} else if (socket->state==WincSocketStateConnected && !socket->recvPending && socket->rxRemaining==0) {
+		} else if (socket->state==WincSocketStateConnected && socket->kind!=WincSocketKindListener && !socket->recvPending && socket->rxRemaining==0) {
 			// Ask for more data (with no timeout)
 			uint8_t payload[8]={0xFF, 0xFF, 0xFF, 0xFF, moduleId, 0, socket->sessionId&0xFF, socket->sessionId>>8};
-			if (wincSocketSendSimple(winc, (socket->udp ? WincHifOpSocketRecvFrom : WincHifOpSocketRecv), payload, sizeof(payload)))
+			if (wincSocketSendSimple(winc, (udp ? WincHifOpSocketRecvFrom : WincHifOpSocketRecv), payload, sizeof(payload)))
 				socket->recvPending=1;
 		}
 	}
@@ -906,7 +995,7 @@ void wincSocketsCloseAll(Winc *winc, bool removeFiles) {
 			continue;
 		if (removeFiles) {
 			char path[12];
-			wincSocketMakePath(path, socket->deviceNumber, socket->udp);
+			wincSocketMakePath(path, socket->deviceNumber, wincSocketIsUdp(socket));
 			kernelFsFileDelete(path);
 			socket->sessionId=0;
 			socket->state=WincSocketStateFree;
@@ -924,14 +1013,71 @@ WincSocket *wincSocketGet(const Winc *winc, uint8_t index) {
 }
 
 WincSocket *wincSocketGetByModuleId(const Winc *winc, uint8_t moduleId) {
-	bool udp=(moduleId>=WincSocketUdpModuleBase);
-	WincSocket *socket=wincSocketGet(winc, (udp ? moduleId-WincSocketUdpModuleBase : moduleId));
-	return (socket!=NULL && socket->udp==udp ? socket : NULL);
+	if (winc->sockets==NULL)
+		return NULL;
+	for(uint8_t i=0; i<WincSocketsMax; ++i) {
+		WincSocket *socket=&winc->sockets->sockets[i];
+		if (socket->sessionId!=0 && socket->moduleId==moduleId)
+			return socket;
+	}
+	return NULL;
 }
 
-uint8_t wincSocketGetModuleId(const Winc *winc, const WincSocket *socket) {
-	uint8_t index=socket-winc->sockets->sockets;
-	return (socket->udp ? index+WincSocketUdpModuleBase : index);
+uint8_t wincSocketPickModuleId(const Winc *winc, bool udp) {
+	// TCP ids are picked from the top down, as the module seems to pick ids for accepted connections from the bottom up
+	for(uint8_t i=0; i<(udp ? WincSocketUdpModuleCount : WincSocketTcpModuleCount); ++i) {
+		uint8_t id=(udp ? WincSocketUdpModuleBase+i : WincSocketTcpModuleCount-1-i);
+		if (wincSocketGetByModuleId(winc, id)==NULL)
+			return id;
+	}
+	return WincSocketInvalid; // cannot happen as we have fewer sockets than the module
+}
+
+WincSocket *wincSocketNew(Winc *winc, uint8_t kind, uint8_t moduleId, uint8_t deviceNumberBase) {
+	WincSockets *sockets=winc->sockets;
+
+	// Find a free socket
+	uint8_t index;
+	for(index=0; index<WincSocketsMax; ++index)
+		if (sockets->sockets[index].sessionId==0)
+			break;
+	if (index==WincSocketsMax) {
+		kernelLog(LogTypeInfo, kstrP("winc: could not open socket - all %u in use\n"), WincSocketsMax);
+		return NULL;
+	}
+	WincSocket *socket=&sockets->sockets[index];
+
+	// Add device file
+	char path[12];
+	wincSocketMakePath(path, deviceNumberBase+index, kind==WincSocketKindUdp);
+	if (!kernelFsAddCharacterDeviceFile(kstrC(path), &wincSocketFsFunctor, socket, true, true)) {
+		kernelLog(LogTypeWarning, kstrP("winc: could not open socket - could not add device file %s\n"), path);
+		return NULL;
+	}
+
+	// Initialise socket (picking module id before setting the session id, so this socket is not seen as using one)
+	if (moduleId==WincSocketInvalid)
+		moduleId=wincSocketPickModuleId(winc, kind==WincSocketKindUdp);
+	memset(socket, 0, sizeof(WincSocket));
+	socket->winc=winc;
+	socket->deviceNumber=deviceNumberBase+index;
+	socket->kind=kind;
+	socket->moduleId=moduleId;
+	socket->listener=WincSocketInvalid;
+	if (++sockets->nextSessionId==0)
+		++sockets->nextSessionId;
+	socket->sessionId=sockets->nextSessionId;
+
+	return socket;
+}
+
+WincSocket *wincSocketListenerFindAccepted(const Winc *winc, uint8_t listenerIndex) {
+	for(uint8_t i=0; i<WincSocketsMax; ++i) {
+		WincSocket *socket=&winc->sockets->sockets[i];
+		if (socket->sessionId!=0 && socket->listener==listenerIndex)
+			return socket;
+	}
+	return NULL;
 }
 
 bool wincSocketsAlloc(Winc *winc) {
@@ -1020,10 +1166,22 @@ uint32_t wincSocketFsFunctor(KernelFsDeviceFunctorType type, void *userData, uin
 			return true;
 		break;
 		case KernelFsDeviceFunctorTypeCharacterCanRead:
+			// Listener: an accepted connection waiting to be taken
+			if (socket->kind==WincSocketKindListener)
+				return (wincSocketListenerFindAccepted(winc, index)!=NULL || socket->state==WincSocketStateClosed);
 			// Data waiting, or closed (in which case a read gives end of file)
 			return (socket->cachePos<socket->cacheLen || socket->rxRemaining>0 || socket->state==WincSocketStateClosed);
 		break;
 		case KernelFsDeviceFunctorTypeCharacterRead: {
+			// Listener: give device number of an accepted connection (which the reader then owns)
+			if (socket->kind==WincSocketKindListener) {
+				WincSocket *accepted=wincSocketListenerFindAccepted(winc, index);
+				if (accepted==NULL)
+					return -1;
+				accepted->listener=WincSocketInvalid;
+				return accepted->deviceNumber;
+			}
+
 			// Refill cache if needed
 			if (socket->cachePos>=socket->cacheLen) {
 				if (socket->rxRemaining==0)
@@ -1047,23 +1205,27 @@ uint32_t wincSocketFsFunctor(KernelFsDeviceFunctorType type, void *userData, uin
 			return socket->cache[socket->cachePos++];
 		} break;
 		case KernelFsDeviceFunctorTypeCharacterCanWrite:
-			// Connected, or closed (in which case writes fail rather than waiting forever)
-			return (socket->state==WincSocketStateConnected || socket->state==WincSocketStateClosed);
+			// Connected and not too many sends waiting for replies, or closed (in which case writes fail rather than waiting forever)
+			// (if any socket's received data is being held then the module cannot reply to sends until it is read, so do not wait for those replies)
+			if (socket->kind==WincSocketKindListener)
+				return true;
+			return ((socket->state==WincSocketStateConnected && (socket->sendsPending<WincSendsPendingMax || winc->sockets->rxHeldSocket!=WincSocketInvalid)) || socket->state==WincSocketStateClosed);
 		break;
 		case KernelFsDeviceFunctorTypeCharacterWrite: {
-			if (socket->state!=WincSocketStateConnected || len==0)
+			if (socket->state!=WincSocketStateConnected || socket->kind==WincSocketKindListener || len==0)
 				return 0;
 			if (len>WincSendMax)
 				len=WincSendMax;
 
 			// Send request: header, then data at offset 80 (data must be written at least 2 bytes at a time)
 			uint32_t msgAddr;
-			uint8_t dataOffset=(socket->udp ? WincSendToDataOffset : WincSendDataOffset);
-			if (!wincSendBegin(winc, WincHifGroupIp, (socket->udp ? WincHifOpSocketSendTo : WincHifOpSocketSend)|WincHifOpDataFlag, dataOffset+len, &msgAddr))
+			bool udp=wincSocketIsUdp(socket);
+			uint8_t dataOffset=(udp ? WincSendToDataOffset : WincSendDataOffset);
+			if (!wincSendBegin(winc, WincHifGroupIp, (udp ? WincHifOpSocketSendTo : WincHifOpSocketSend)|WincHifOpDataFlag, dataOffset+len, &msgAddr))
 				return 0;
 			uint32_t payloadAddr=msgAddr+WincHifHeaderSize;
-			uint8_t header[16]={wincSocketGetModuleId(winc, socket), 0, len&0xFF, len>>8, 2, 0, socket->port>>8, socket->port&0xFF, socket->ip[0], socket->ip[1], socket->ip[2], socket->ip[3], socket->sessionId&0xFF, socket->sessionId>>8, 0, 0}; // destination address for sendto (UDP)
-			if (!socket->udp)
+			uint8_t header[16]={socket->moduleId, 0, len&0xFF, len>>8, 2, 0, socket->port>>8, socket->port&0xFF, socket->ip[0], socket->ip[1], socket->ip[2], socket->ip[3], socket->sessionId&0xFF, socket->sessionId>>8, 0, 0}; // destination address for sendto (UDP)
+			if (!udp)
 				memset(header+4, 0, 8);
 			bool result=wincWriteBlock(winc, payloadAddr, header, sizeof(header));
 			if (len>=2)
@@ -1074,6 +1236,7 @@ uint32_t wincSocketFsFunctor(KernelFsDeviceFunctorType type, void *userData, uin
 			}
 			if (!result || !wincSendEnd(winc, msgAddr))
 				return 0;
+			++socket->sendsPending;
 			return len;
 		} break;
 		default:

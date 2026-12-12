@@ -91,6 +91,8 @@ echo "	Creating /usr/bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/httpget.s ./tmp/mockups/usrbinmockup/httpget
 ./bin/aosf-asm ./src/userspace/bin/udp.s ./tmp/mockups/usrbinmockup/udp
 ./bin/aosf-asm ./src/userspace/bin/ping.s ./tmp/mockups/usrbinmockup/ping
+./bin/aosf-asm ./src/userspace/bin/httpd.s ./tmp/mockups/usrbinmockup/httpd
+./bin/aosf-asm ./src/userspace/bin/telnetd.s ./tmp/mockups/usrbinmockup/telnetd
 ./bin/aosf-asm ./src/userspace/bin/hwkeypadmnt.s ./tmp/mockups/usrbinmockup/hwkeypadmnt
 ./bin/aosf-asm ./src/userspace/bin/hwsdmnt.s ./tmp/mockups/usrbinmockup/hwsdmnt
 ./bin/aosf-asm ./src/userspace/bin/time.s ./tmp/mockups/usrbinmockup/time
