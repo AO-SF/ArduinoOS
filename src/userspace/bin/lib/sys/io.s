@@ -8,3 +8,4 @@ const FdModeNone 0
 const FdModeRO 1
 const FdModeWO 2
 const FdModeRW 3
+const FdModeAppend 4 ; or with FdModeWO/FdModeRW when opening: every write then goes at the end of the file, whatever offset is given

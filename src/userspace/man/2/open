@@ -6,7 +6,8 @@ NAME
 SYNOPSIS
       r0 - id=258
       r1 - path
-      r2 - mode (1=read only, 2=write only, 3=read and write)
+      r2 - mode (1=read only, 2=write only, 3=read and write), optionally
+           plus 4 (append) with a writable mode
 
 DESCRIPTION
       Opens the file at the given path and adds it to the calling process'
@@ -20,6 +21,15 @@ DESCRIPTION
       Paths (after joining with the working directory) must fit within 64
       bytes including the null terminator, otherwise they are treated as
       invalid.
+
+      In append mode every write to the file descriptor goes at the end of
+      the file, growing it, whatever offset is passed to write. This lets
+      programs which do not track an offset (e.g. those writing to stdout)
+      write to a regular file. It fails if the file is open more than once.
+      Character devices (e.g. /dev/ttyS0) are written as normal.
+
+      Writes to character devices which fill up part way through (e.g. a
+      pipe) wait for space until everything has been written.
 
 RETURN VALUE
       On success the new local file descriptor (1-8) is returned.

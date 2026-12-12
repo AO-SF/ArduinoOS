@@ -65,6 +65,7 @@ struct ProcManProcessProcData {
 	// this table stores the actual 'global' fds in use by the process (the fds the process sees in userspace are actually the indexes into this table)
 	// as localfd=0 is invalid we need one less entry than it would seem
 	KernelFsFd fds[ProcManMaxFds-1];
+	uint8_t appendFds; // bit localFd-1 is set if that fd was opened with ProcManOpenModeAppendFlag
 
 	uint8_t argc; // argument count (argv is stored with pwd and path in 'pre-space' in ram file)
 
@@ -89,11 +90,8 @@ typedef struct {
 
 typedef struct {
 	KernelFsFd globalFd;
-} ProcManProcessStateWaitingWriteData;
-
-typedef struct {
-	KernelFsFd globalFd;
-} ProcManProcessStateWaitingWrite32Data;
+	uint16_t written; // bytes written so far - writes to character devices (e.g. pipes) wait for space until everything has been written
+} ProcManProcessStateWaitingWriteData; // used for both write and write32
 
 typedef struct {
 	uint16_t instructionCounter; // reset regularly
@@ -104,8 +102,7 @@ typedef struct {
 		ProcManProcessStateWaitingWaitpidData waitingWaitpid;
 		ProcManProcessStateWaitingReadData waitingRead;
 		ProcManProcessStateWaitingRead32Data waitingRead32;
-		ProcManProcessStateWaitingWriteData waitingWrite;
-		ProcManProcessStateWaitingWrite32Data waitingWrite32;
+		ProcManProcessStateWaitingWriteData waitingWrite; // also used by ProcManProcessStateWaitingWrite32
 	} stateData;
 #ifndef ARDUINO
 	ProfileCounter profilingCounts[BytecodeMemoryProgmemSize];
@@ -113,6 +110,7 @@ typedef struct {
 } ProcManProcess;
 STATICASSERT(ProcManProcessStateNB<=16); // state is stored in 4 bits
 STATICASSERT(BytecodeSignalIdNB<=4); // pendingSignals is 4 bits
+STATICASSERT(ProcManMaxFds-1<=8); // appendFds has one bit per local fd
 
 typedef struct {
 	ProcManProcess processes[ProcManPidMax];
@@ -207,9 +205,10 @@ bool procManProcessReadCommon(ProcManProcess *process, ProcManProcessProcData *p
 
 bool procManProcessWrite(ProcManProcess *process, ProcManProcessProcData *procData);
 bool procManProcessWrite32(ProcManProcess *process, ProcManProcessProcData *procData);
-bool procManProcessWriteCommon(ProcManProcess *process, ProcManProcessProcData *procData, KernelFsFileOffset offset);
+bool procManProcessWriteCommon(ProcManProcess *process, ProcManProcessProcData *procData, KernelFsFileOffset offset, ProcManProcessState waitState); // if a character device fills up part way through, enters waitState (with progress stored in stateData.waitingWrite) to carry on later
 
-ProcManLocalFd procManProcessOpenFile(ProcManProcess *process, ProcManProcessProcData *procData, const char *path, KernelFsFdMode mode); // attempts to open given path, if successful adds to the fd table
+bool procManOpenModeIsValid(BytecodeWord mode); // checks a mode as passed to the open/openat syscalls (a KernelFsFdMode, optionally with ProcManOpenModeAppendFlag)
+ProcManLocalFd procManProcessOpenFile(ProcManProcess *process, ProcManProcessProcData *procData, const char *path, uint8_t mode); // attempts to open given path, if successful adds to the fd table. mode can include ProcManOpenModeAppendFlag
 void procManProcessCloseFile(ProcManProcess *process, ProcManProcessProcData *procData, ProcManLocalFd localFd);
 KernelFsFd procManProcessGetGlobalFdFromLocal(ProcManProcess *process, ProcManProcessProcData *procData, ProcManLocalFd localFd);
 KernelFsFd procManProcessGetGlobalFdFromLocalWithPid(ProcManPid pid, ProcManLocalFd localFd); // note: information may be out of date if called from within procManProcessTick with pid of the currently running process
@@ -350,6 +349,7 @@ ProcManPid procManProcessNew(const char *programPath) {
 		procData.signalHandlers[i]=ProcManSignalHandlerInvalid;
 	for(ProcManLocalFd localFd=1; localFd<ProcManMaxFds; ++localFd)
 		procData.fds[localFd-1]=ProcManLocalFdInvalid;
+	procData.appendFds=0;
 	procData.envVarDataLen=envVarDataLen;
 	procData.ramLen=0;
 
@@ -516,9 +516,11 @@ void procManProcessTick(ProcManPid pid) {
 				break;
 				case ProcManProcessStateWaitingRead:
 				case ProcManProcessStateWaitingRead32:
+					procData.regs[0]=0; // indicate read failed
+				break;
 				case ProcManProcessStateWaitingWrite:
 				case ProcManProcessStateWaitingWrite32:
-					procData.regs[0]=0; // indicate read/write failed
+					procData.regs[0]=process->stateData.waitingWrite.written; // indicate how much was written before being interrupted
 				break;
 			}
 			process->state=ProcManProcessStateActive;
@@ -616,7 +618,7 @@ void procManProcessTick(ProcManPid pid) {
 		} break;
 		case ProcManProcessStateWaitingWrite32: {
 			// Is data now available?
-			if (kernelFsFileCanWrite(process->stateData.waitingWrite32.globalFd)) {
+			if (kernelFsFileCanWrite(process->stateData.waitingWrite.globalFd)) {
 				// It is - load process data so we can update the state and write the data
 				if (!procManProcessLoadProcData(process, &procData)) {
 					kernelLog(LogTypeWarning, kstrP("process %u tick (write32 available) - could not load proc data, killing\n"), pid);
@@ -642,6 +644,15 @@ void procManProcessTick(ProcManPid pid) {
 	}
 
 	procDataLoaded=true;
+
+	// Resuming a blocked syscall may have had to block again (e.g. a write to a pipe which filled up part way through), in which case the process must not run any further yet
+	if (process->state!=ProcManProcessStateActive) {
+		if (!procManProcessStoreProcData(process, &procData)) {
+			kernelLog(LogTypeWarning, kstrP("process %u tick - could not store proc data after blocking again, killing\n"), pid);
+			goto kill;
+		}
+		return;
+	}
 
 	// Deliver any pending signals (calling their handlers)
 	if (process->pendingSignals!=0 && !procManProcessDeliverSignals(process, &procData))
@@ -1805,10 +1816,12 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				// Writing would block - so enter waiting state until space becomes available.
 				process->state=ProcManProcessStateWaitingWrite;
 				process->stateData.waitingWrite.globalFd=globalFd;
+				process->stateData.waitingWrite.written=0;
 				return true;
 			}
 
-			// Otherwise write as normal (stopping before we would block)
+			// Otherwise write as normal (waiting if we would block part way through)
+			process->stateData.waitingWrite.written=0;
 			if (!procManProcessWrite(process, procData)) {
 				kernelLog(LogTypeWarning, kstrP("failed during write syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
@@ -1821,7 +1834,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeWord mode=procData->regs[2]; // we use BytecodeWord type here instead of KernelFsFdMode in case value does not fit in 8 bits
 
 			// Check if mode is valid
-			if (mode==KernelFsFdModeNone || mode>=KernelFsFdModeMax) {
+			if (!procManOpenModeIsValid(mode)) {
 				procData->regs[0]=ProcManLocalFdInvalid;
 				return true;
 			}
@@ -1847,7 +1860,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			procData->regs[0]=ProcManLocalFdInvalid;
 
 			// Check if mode is valid
-			if (mode==KernelFsFdModeNone || mode>=KernelFsFdModeMax)
+			if (!procManOpenModeIsValid(mode))
 				return true;
 
 			// Read path, relative to the given directory unless absolute
@@ -2098,11 +2111,13 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (!kernelFsFileCanWrite(globalFd)) {
 				// Writing would block - so enter waiting state until space becomes available.
 				process->state=ProcManProcessStateWaitingWrite32;
-				process->stateData.waitingWrite32.globalFd=globalFd;
+				process->stateData.waitingWrite.globalFd=globalFd;
+				process->stateData.waitingWrite.written=0;
 				return true;
 			}
 
-			// Otherwise write as normal (stopping before we would block)
+			// Otherwise write as normal (waiting if we would block part way through)
+			process->stateData.waitingWrite.written=0;
 			if (!procManProcessWrite32(process, procData)) {
 				kernelLog(LogTypeWarning, kstrP("failed during write32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
@@ -3812,7 +3827,7 @@ bool procManProcessWrite(ProcManProcess *process, ProcManProcessProcData *procDa
 	assert(procData!=NULL);
 
 	uint16_t offset=procData->regs[2];
-	return procManProcessWriteCommon(process, procData, offset);
+	return procManProcessWriteCommon(process, procData, offset, ProcManProcessStateWaitingWrite);
 }
 
 bool procManProcessWrite32(ProcManProcess *process, ProcManProcessProcData *procData) {
@@ -3824,10 +3839,10 @@ bool procManProcessWrite32(ProcManProcess *process, ProcManProcessProcData *proc
 	if (!procManProcessMemoryReadDoubleWord(process, procData, offsetPtr, &offset))
 		return false;
 
-	return procManProcessWriteCommon(process, procData, offset);
+	return procManProcessWriteCommon(process, procData, offset, ProcManProcessStateWaitingWrite32);
 }
 
-bool procManProcessWriteCommon(ProcManProcess *process, ProcManProcessProcData *procData, KernelFsFileOffset offset) {
+bool procManProcessWriteCommon(ProcManProcess *process, ProcManProcessProcData *procData, KernelFsFileOffset offset, ProcManProcessState waitState) {
 	assert(process!=NULL);
 	assert(procData!=NULL);
 
@@ -3841,8 +3856,8 @@ bool procManProcessWriteCommon(ProcManProcess *process, ProcManProcessProcData *
 	if (globalFd==KernelFsFdInvalid)
 		return false;
 
-	// Write up to a block at a time
-	KernelFsFileOffset i=0;
+	// Write up to a block at a time (carrying on from where we got to if we had to wait for space)
+	KernelFsFileOffset i=process->stateData.waitingWrite.written;
 	while(i<len) {
 		KernelFsFileOffset chunkSize=len-i;
 		if (chunkSize>256)
@@ -3850,10 +3865,22 @@ bool procManProcessWriteCommon(ProcManProcess *process, ProcManProcessProcData *
 
 		if (!procManProcessMemoryReadBlock(process, procData, bufAddr+i, (uint8_t *)procManScratchBuf256, chunkSize, true))
 			return false;
-		KernelFsFileOffset written=kernelFsFileWriteOffset(globalFd, offset+i, (const uint8_t *)procManScratchBuf256, chunkSize);
+		KernelFsFileOffset written;
+		if (procData->appendFds & (1u<<(localFd-1)))
+			written=kernelFsFileAppend(globalFd, (const uint8_t *)procManScratchBuf256, chunkSize);
+		else
+			written=kernelFsFileWriteOffset(globalFd, offset+i, (const uint8_t *)procManScratchBuf256, chunkSize);
 		i+=written;
 		if (written<chunkSize)
 			break;
+	}
+
+	// Stopped early because a character device (e.g. a pipe) is full? If so wait for space then carry on, so that the whole write completes (otherwise e.g. lines written into a pipe could be cut short).
+	if (i<len && !kernelFsFileCanWrite(globalFd)) {
+		process->state=waitState;
+		process->stateData.waitingWrite.globalFd=globalFd;
+		process->stateData.waitingWrite.written=i;
+		return true;
 	}
 
 	// Update r0 to indicate number of bytes written
@@ -3862,13 +3889,24 @@ bool procManProcessWriteCommon(ProcManProcess *process, ProcManProcessProcData *
 	return true;
 }
 
-ProcManLocalFd procManProcessOpenFile(ProcManProcess *process, ProcManProcessProcData *procData, const char *path, KernelFsFdMode mode) {
+bool procManOpenModeIsValid(BytecodeWord mode) {
+	KernelFsFdMode baseMode=(mode & ~ProcManOpenModeAppendFlag);
+	if (baseMode==KernelFsFdModeNone || baseMode>=KernelFsFdModeMax)
+		return false;
+	if ((mode & ProcManOpenModeAppendFlag) && !(baseMode & KernelFsFdModeWO))
+		return false; // append only makes sense when writing
+	return true;
+}
+
+ProcManLocalFd procManProcessOpenFile(ProcManProcess *process, ProcManProcessProcData *procData, const char *path, uint8_t modeAndFlags) {
 	assert(process!=NULL);
 	assert(procData!=NULL);
 	assert(path!=NULL);
 
+	KernelFsFdMode mode=(modeAndFlags & ~ProcManOpenModeAppendFlag);
+
 	// Ensure mode is sensible
-	if (mode==KernelFsFdModeNone || mode>=KernelFsFdModeMax) {
+	if (!procManOpenModeIsValid(modeAndFlags)) {
 		kernelLog(LogTypeWarning, kstrP("failed to open file: path '%s', bad mode %u, process %u (%s)\n"), path, mode, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 		return ProcManLocalFdInvalid;
 	}
@@ -3890,6 +3928,13 @@ ProcManLocalFd procManProcessOpenFile(ProcManProcess *process, ProcManProcessPro
 		kernelLog(LogTypeWarning, kstrP("failed to open file: path '%s', mode %c%c, open failed, process %u (%s)\n"), path, ((mode & KernelFsFdModeRO) ? 'R' : '-'), ((mode & KernelFsFdModeWO) ? 'W' : '-'), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 		return ProcManLocalFdInvalid;
 	}
+
+	// Note whether writes should append
+	uint8_t appendBit=(1u<<(localFd-1));
+	if (modeAndFlags & ProcManOpenModeAppendFlag)
+		procData->appendFds|=appendBit;
+	else
+		procData->appendFds&=~appendBit;
 
 	// Write to log.
 	kernelLog(LogTypeInfo, kstrP("opened userspace file: path '%s', mode %c%c, local fd %u, global fd %u, process %u (%s)\n"), path, ((mode & KernelFsFdModeRO) ? 'R' : '-'), ((mode & KernelFsFdModeWO) ? 'W' : '-'), localFd, procData->fds[localFd-1], procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
@@ -3922,6 +3967,7 @@ void procManProcessCloseFile(ProcManProcess *process, ProcManProcessProcData *pr
 	if (kstrIsNull(pathKStr)) {
 		kernelLog(LogTypeWarning, kstrP("could not close file, global fd %u not open (local fd %u), process %u (%s)\n"), procData->fds[localFd-1], localFd, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 		procData->fds[localFd-1]=KernelFsFdInvalid; // might as well remove for safety
+		procData->appendFds&=~(1u<<(localFd-1));
 		return;
 	}
 
@@ -3951,6 +3997,7 @@ void procManProcessCloseFile(ProcManProcess *process, ProcManProcessProcData *pr
 
 	// Remove from fd table
 	procData->fds[localFd-1]=KernelFsFdInvalid;
+	procData->appendFds&=~(1u<<(localFd-1));
 }
 
 KernelFsFd procManProcessGetGlobalFdFromLocal(ProcManProcess *process, ProcManProcessProcData *procData, ProcManLocalFd localFd) {

@@ -30,7 +30,7 @@ After ``make pc``, run ``make test`` to run the regression tests in ``tests/case
 ## Tools and Emulated Kernel
 All compiled tools and the kernel are placed in the ``bin`` directory after compiling. The assembler and disassembler work as one would expect. The emulator takes compiled machine code and runs it on a standard PC - although it is far from a full virtual environment (most syscalls are not implemented, for example).
 
-The kernel boots into a shell (sh.s) via init (init.s). From there standard commands such as ``cd``, ``ls``, ``cat``, ``grep``, ``head`` and ``wc`` can be used, and programs on the file system can be executed. The shell can run commands in the background (``sleep 10 &``) and join two commands with a pipe (``ls /bin | grep sh``). Use ``man`` to read the manual pages, e.g. ``man sh``. Note: The local EEPROM file - which is generated during a build - is stored in the project root so run the kernel from there as ``./bin/kernel`` so it can find it. Logs are written to ``kernel.log``.
+The kernel boots into a shell (sh.s) via init (init.s). From there standard commands such as ``cd``, ``ls``, ``cat``, ``grep``, ``head`` and ``wc`` can be used, and programs on the file system can be executed. The shell can run commands in the background (``sleep 10 &``) join two commands with a pipe (``ls /bin | grep sh``) and redirect input and output to files (``ls /bin > /tmp/list``, ``>>`` to append, ``wc < /tmp/list``). Use ``man`` to read the manual pages, e.g. ``man sh``. Note: The local EEPROM file - which is generated during a build - is stored in the project root so run the kernel from there as ``./bin/kernel`` so it can find it. Logs are written to ``kernel.log``.
 
 The PC kernel accepts the following optional arguments:
 

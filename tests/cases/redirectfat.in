@@ -1,0 +1,12 @@
+mount fat /media/t /media/f
+yes abcdefghi | head -n 60 > /media/f/log.txt
+wc /media/f/LOG.TXT
+echo the end >> /media/f/log.txt
+wc /media/f/log.txt
+grep end < /media/f/log.txt
+ls /media/f/subdir > /media/f/subdir/list
+cat /media/f/subdir/list
+echo short > /media/f/log.txt
+cat /media/f/log.txt
+wc /media/f/log.txt
+unmount /media/f

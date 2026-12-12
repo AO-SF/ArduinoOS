@@ -24,6 +24,7 @@ db pipeErrorStr 'could not open pipe\n', 0
 db execErrorStr 'could not exec: ', 0
 db dirNotFoundErrorStr 'no such directory: ', 0
 db lineTooLongErrorStr 'line too long\n', 0
+db redirectErrorStr 'could not open: ', 0
 db cdStr 'cd', 0
 db exitStr 'exit', 0
 db emptyStr 0
@@ -47,6 +48,10 @@ ab pipeWriteFd 1
 ab pipeLeftPid 1
 
 ab childPid 1
+
+aw redirectInPath 1 ; pointer to file name after '<' in inputBuf (or 0 if none)
+aw redirectOutPath 1 ; pointer to file name after '>' or '>>' in inputBuf (or 0 if none)
+ab redirectAppend 1 ; 1 if '>>' was used
 
 ab suicideHandlerLock 1
 ab interruptHandlerLock 1
@@ -325,8 +330,27 @@ mov r1 pipeRight
 store16 r1 r0
 label shellRunFdInputPipeCheckEnd
 
-; Parse input - remove trailing spaces (e.g. before a removed '&' or comment)
+; Parse input - check for redirections ('<', '>' and '>>') in each command, removing them from the commands
+mov r0 redirectInPath
+mov r1 0
+store16 r0 r1
+mov r0 redirectOutPath
+store16 r0 r1
 mov r0 inputBuf
+call shellParseRedirects
+mov r0 pipeRight
+load16 r0 r0
+cmp r1 r0 r0
+skipeqz r1
+call shellParseRedirects
+
+; Parse input - remove trailing spaces (e.g. before a removed '&', comment or redirection)
+mov r0 inputBuf
+call shellTrimSpaces
+mov r0 pipeRight
+load16 r0 r0
+cmp r1 r0 r0
+skipeqz r1
 call shellTrimSpaces
 
 ; Parse input - split into args
@@ -389,6 +413,10 @@ jmp shellForkExecForkChild
 jmp shellForkExecForkParent
 
 label shellForkExecForkChild
+; Apply any redirections
+call shellApplyRedirectIn
+call shellApplyRedirectOut
+
 ; Call exec
 mov r0 argc
 load8 r0 r0
@@ -603,6 +631,8 @@ mov r1 FdStdout
 cmp r1 r0 r1
 skipeq r1
 jmp shellRunPipeChildError
+; Apply any input redirection (output goes into the pipe)
+call shellApplyRedirectIn
 ; Exec (args already parsed)
 mov r0 argc
 load8 r0 r0
@@ -625,6 +655,8 @@ mov r1 FdStdin
 cmp r1 r0 r1
 skipeq r1
 jmp shellRunPipeChildError
+; Apply any output redirection (input comes from the pipe)
+call shellApplyRedirectOut
 ; Parse args then exec
 mov r0 pipeRight
 load16 r0 r0
@@ -657,6 +689,168 @@ mov r1 pipeWriteFd
 load8 r1 r1
 syscall
 ret
+
+; shellParseRedirects(str=r0) - finds redirections ('<', '>' or '>>' each followed by a file name) in str, null-terminating the command before the first and each file name, and pointing redirectInPath/redirectOutPath at the file names
+label shellParseRedirects
+; Look for the next '<' or '>'
+load8 r1 r0
+cmp r2 r1 r1
+skipneqz r2
+ret
+mov r2 '<'
+cmp r2 r1 r2
+skipneq r2
+jmp shellParseRedirectsFound
+mov r2 '>'
+cmp r2 r1 r2
+skipneq r2
+jmp shellParseRedirectsFound
+inc r0
+jmp shellParseRedirects
+label shellParseRedirectsFound
+; Terminate whatever came before (the command or a previous file name)
+mov r2 0
+store8 r0 r2
+inc r0
+; Decide which file name this is ('<', '>' or '>>')
+mov r3 redirectInPath
+mov r2 '<'
+cmp r2 r1 r2
+skipneq r2
+jmp shellParseRedirectsName
+mov r3 redirectOutPath
+mov r2 redirectAppend
+mov r4 0
+store8 r2 r4
+load8 r1 r0
+mov r4 '>'
+cmp r4 r1 r4
+skipeq r4
+jmp shellParseRedirectsName
+inc r0
+mov r4 1
+store8 r2 r4
+label shellParseRedirectsName
+; Store pointer to file name
+push16 r3
+call shellSkipSpaces
+pop16 r3
+store16 r3 r0
+; Find end of file name (a space, the next redirection or the end of the string)
+label shellParseRedirectsNameLoop
+load8 r1 r0
+cmp r2 r1 r1
+skipneqz r2
+ret
+mov r2 '<'
+cmp r2 r1 r2
+skipneq r2
+jmp shellParseRedirects
+mov r2 '>'
+cmp r2 r1 r2
+skipneq r2
+jmp shellParseRedirects
+mov r2 ' '
+cmp r2 r1 r2
+skipeq r2
+jmp shellParseRedirectsNameNext
+mov r1 0
+store8 r0 r1
+inc r0
+jmp shellParseRedirects
+label shellParseRedirectsNameNext
+inc r0
+jmp shellParseRedirectsNameLoop
+
+; shellApplyRedirectIn - if there was a '<', replaces stdin with the given file (exiting on failure). Only used in children about to exec.
+label shellApplyRedirectIn
+mov r0 redirectInPath
+load16 r0 r0
+cmp r1 r0 r0
+skipneqz r1
+ret
+push16 r0
+mov r0 SyscallIdClose
+mov r1 FdStdin
+syscall
+mov r0 SyscallIdOpen
+pop16 r1
+mov r2 FdModeRO
+mov r3 FdStdin
+jmp shellApplyRedirectOpen
+
+; shellApplyRedirectOut - if there was a '>' or '>>', replaces stdout with the given file, creating it if needed and emptying it first unless appending (exiting on failure). Only used in children about to exec.
+label shellApplyRedirectOut
+mov r0 redirectOutPath
+load16 r0 r0
+cmp r1 r0 r0
+skipneqz r1
+ret
+push16 r0
+; Create or empty file (unless appending to an existing file). Failure is ignored here as e.g. character devices cannot be resized, but open will still catch any real problem.
+mov r1 r0
+mov r0 redirectAppend
+load8 r0 r0
+cmp r0 r0 r0
+skipneqz r0
+jmp shellApplyRedirectOutResize
+mov r0 SyscallIdFileExists
+syscall
+cmp r0 r0 r0
+skipeqz r0
+jmp shellApplyRedirectOutOpen
+mov r0 r6
+dec2 r0
+load16 r1 r0
+label shellApplyRedirectOutResize
+mov r0 SyscallIdResizeFile
+mov r2 0
+syscall
+label shellApplyRedirectOutOpen
+mov r0 SyscallIdGetPath ; save stdout's path so we can reopen it to report an error
+mov r1 FdStdout
+mov r2 absBuf
+syscall
+mov r0 SyscallIdClose
+mov r1 FdStdout
+syscall
+mov r0 SyscallIdOpen
+pop16 r1
+mov r2 FdModeWO
+mov r3 FdModeAppend
+or r2 r2 r3
+mov r3 FdStdout
+
+; open path (r1) with mode r2, checking it became the fd in r3 (open uses the lowest free fd, which is the one just closed)
+label shellApplyRedirectOpen
+push16 r1
+push8 r3
+syscall
+pop8 r3
+pop16 r1
+cmp r4 r0 r3
+skipneq r4
+ret
+; Failed - if stdout was closed, reopen it (path saved in absBuf) to report the error
+push16 r1
+mov r4 FdStdout
+cmp r4 r3 r4
+skipeq r4
+jmp shellApplyRedirectError
+mov r0 SyscallIdOpen
+mov r1 absBuf
+mov r2 FdModeWO
+syscall
+label shellApplyRedirectError
+mov r0 redirectErrorStr
+call puts0
+pop16 r0
+call puts0
+mov r0 '\n'
+call putc0
+mov r0 SyscallIdExit
+mov r1 1
+syscall
 
 label shellCd
 ; If path is missing or empty, use '/home'

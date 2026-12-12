@@ -1,0 +1,27 @@
+echo hello > /tmp/a
+cat /tmp/a
+echo world >> /tmp/a
+cat /tmp/a
+echo again > /tmp/a
+cat /tmp/a
+echo one two three>>/tmp/a
+wc < /tmp/a
+ls /bin | grep sh > /tmp/b
+cat /tmp/b
+grep o < /tmp/a | head -n 1 > /tmp/c
+cat /tmp/c
+cat - < /tmp/c > /tmp/d
+cat /tmp/d
+echo gone > /dev/null
+cat < /tmp/missing
+echo x > /nodir/f
+echo still here
+echo x > 
+rm /tmp/a
+rm /tmp/b
+rm /tmp/c
+rm /tmp/d
+yes abcdefghi | head -n 30 > /tmp/e
+wc /tmp/e
+rm /tmp/e
+ls /tmp

@@ -142,6 +142,8 @@ bool kernelFsFileCanWrite(KernelFsFd fd); // character device files may return f
 
 bool kernelFsFileWriteByte(KernelFsFd fd, KernelFsFileOffset offset, uint8_t value);
 
+KernelFsFileOffset kernelFsFileAppend(KernelFsFd fd, const uint8_t *data, KernelFsFileOffset dataLen); // Grows the file open as fd and writes data at its old end (for character devices this is a plain write). Fails if any other fd has the file open (as it cannot be resized then). Returns number of bytes written
+
 // Direct access: if the file open as fd (which must be open read-write, on a writable device) is stored contiguously in directly addressable RAM
 // (e.g. a file in /tmp while it is backed by /dev/ram), fills in region with its contents (not including any spare space at the end) and returns true.
 // Otherwise returns false and the regular read/write functions must be used.

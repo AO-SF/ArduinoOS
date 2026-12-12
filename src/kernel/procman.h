@@ -14,6 +14,8 @@ typedef uint8_t ProcManLocalFd;
 #define ProcManLocalFdInvalid 0
 #define ProcManMaxFds 9 // maximum value a 'local'/userspace fd can have is one less than this - so 0 to 8 (also 0 is used to represent an invalid fd)
 
+#define ProcManOpenModeAppendFlag 4 // can be or'd with a writable mode in the open/openat syscalls, so that every write to the fd goes at the end of the file (growing it), whatever offset is given
+
 typedef enum {
 	ProcManExitStatusSuccess=0, // 0 and all other unused values can be used when calling exit
 	ProcManExitStatusInterrupted=65531, // waitpid was interrupted by a signal

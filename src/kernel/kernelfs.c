@@ -96,6 +96,7 @@ char kernelFsPathSplitStaticBuf[KernelFsPathMax];
 ////////////////////////////////////////////////////////////////////////////////
 
 bool kernelFsPathIsDevice(const char *path);
+bool kernelFsFileResizeRaw(const char *path, KernelFsFileOffset newSize); // as kernelFsFileResize but without checking whether the file is open
 bool kernelFsPathIsDeviceKStr(KStr path);
 bool kernelFsFileCanOpenMany(const char *path);
 KernelFsDevice *kernelFsGetDeviceFromPath(const char *path);
@@ -843,14 +844,20 @@ bool kernelFsFileFlush(const char *path) {
 bool kernelFsFileResize(const char *path, KernelFsFileOffset newSize) {
 	assert(path!=NULL);
 
+	// Ensure this file is not open
+	if (kernelFsFileIsOpen(path))
+		return false;
+
+	return kernelFsFileResizeRaw(path, newSize);
+}
+
+bool kernelFsFileResizeRaw(const char *path, KernelFsFileOffset newSize) {
+	assert(path!=NULL);
+
 	++kernelFsLayoutGeneration;
 
 	// Invalid path?
 	if (!kernelFsPathIsValid(path))
-		return false;
-
-	// Ensure this file is not open
-	if (kernelFsFileIsOpen(path))
 		return false;
 
 	// Within a FAT volume? (these can have sub-directories so are handled separately)
@@ -1496,6 +1503,41 @@ bool kernelFsFileCanWrite(KernelFsFd fd) {
 
 	// Otherwise all other file types never block
 	return true;
+}
+
+KernelFsFileOffset kernelFsFileAppend(KernelFsFd fd, const uint8_t *data, KernelFsFileOffset dataLen) {
+	assert(fd<KernelFsFdMax);
+	assert(data!=NULL);
+
+	// Invalid fd or bad mode?
+	if (kstrIsNull(kernelFsData.fdt[fd].path) || !(kernelFsGetFileMode(fd) & KernelFsFdModeWO))
+		return 0;
+
+	// Character devices have no end to append at, so simply write
+	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+	if ((kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) && device->common.type==KernelFsDeviceTypeCharacter)
+		return kernelFsFileWriteOffset(fd, 0, data, dataLen);
+
+	// Files cannot be resized while another fd has them open (e.g. a reader could see the file change under it)
+	char path[KernelFsPathMax];
+	kstrStrcpy(path, kernelFsData.fdt[fd].path);
+	for(KernelFsFd i=0; i<KernelFsFdMax; ++i)
+		if (i!=fd && i!=KernelFsFdInvalid && !kstrIsNull(kernelFsData.fdt[i].path) && kstrStrcmp(path, kernelFsData.fdt[i].path)==0)
+			return 0;
+
+	// Grow file then write into the new space
+	KernelFsFileOffset oldLen=kernelFsFileGetLenFd(fd);
+	if (oldLen+dataLen<oldLen)
+		return 0;
+	if (!kernelFsFileResizeRaw(path, oldLen+dataLen))
+		return 0;
+	KernelFsFileOffset written=kernelFsFileWriteOffset(fd, oldLen, data, dataLen);
+
+	// Remove any space we could not fill
+	if (written<dataLen)
+		kernelFsFileResizeRaw(path, oldLen+written);
+
+	return written;
 }
 
 bool kernelFsFileWriteByte(KernelFsFd fd, KernelFsFileOffset offset, uint8_t value) {

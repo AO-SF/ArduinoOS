@@ -7,7 +7,8 @@ SYNOPSIS
       r0 - id=276
       r1 - dirfd
       r2 - path
-      r3 - mode (1=read only, 2=write only, 3=read and write)
+      r3 - mode (1=read only, 2=write only, 3=read and write), optionally
+           plus 4 (append) as for open(2)
 
 DESCRIPTION
       As open(2), except that if path is relative then it is relative to the
