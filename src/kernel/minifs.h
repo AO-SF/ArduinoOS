@@ -62,4 +62,6 @@ uint16_t miniFsFileRead(const MiniFs *fs, const char *filename, uint16_t offset,
 uint16_t miniFsFileReadKStr(const MiniFs *fs, KStr filename, uint16_t offset, uint8_t *data, uint16_t len); // Returns number of bytes read
 uint16_t miniFsFileWrite(MiniFs *fs, const char *filename, uint16_t offset, const uint8_t *data, uint16_t len);
 
+bool miniFsFileGetContentRegionKStr(const MiniFs *fs, KStr filename, uint16_t *offset, uint16_t *len); // gives the offset within the volume and length of the file's content (which is stored contiguously), returns false if no such file
+
 #endif

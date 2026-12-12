@@ -1,0 +1,9 @@
+remount customminifs /dev/eeprom /tmp
+echo still running
+ls /tmp
+size /bin/cat
+sleep 1 &
+#wait 2
+remount customminifs /dev/ram /tmp
+echo back on ram
+ls /tmp

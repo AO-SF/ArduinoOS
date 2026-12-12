@@ -76,6 +76,8 @@ typedef struct {
 
 KernelFsData kernelFsData;
 
+uint16_t kernelFsLayoutGeneration=0; // see kernelFsFileGetDirect
+
 char kernelFsPathSplitStaticBuf[KernelFsPathMax];
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -245,6 +247,8 @@ void kernelFsRemoveDeviceFile(const char *mountPoint) {
 bool kernelFsUpdateBlockDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor, void *userData, KernelFsBlockDeviceFormat format, KernelFsFileOffset size, bool writable) {
 	assert(!kstrIsNull(mountPoint));
 	assert(functor!=NULL);
+
+	++kernelFsLayoutGeneration;
 
 	// Find device
 	KernelFsDevice *device=kernelFsGetDeviceFromPathKStr(mountPoint);
@@ -571,6 +575,8 @@ bool kernelFsFileCreate(const char *path) {
 bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 	assert(path!=NULL);
 
+	++kernelFsLayoutGeneration;
+
 	// Find dirname and basename
 	char *dirname, *basename;
 	kernelFsPathSplitStatic(path, &dirname, &basename);
@@ -624,6 +630,8 @@ bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 
 bool kernelFsFileDelete(const char *path) {
 	assert(path!=NULL);
+
+	++kernelFsLayoutGeneration;
 
 	// Ensure this file is not open
 	if (kernelFsFileIsOpen(path))
@@ -742,6 +750,8 @@ bool kernelFsFileFlush(const char *path) {
 
 bool kernelFsFileResize(const char *path, KernelFsFileOffset newSize) {
 	assert(path!=NULL);
+
+	++kernelFsLayoutGeneration;
 
 	// Invalid path?
 	if (!kernelFsPathIsValid(path))
@@ -952,6 +962,52 @@ KernelFsFileOffset kernelFsFileRead(KernelFsFd fd, uint8_t *data, KernelFsFileOf
 	assert(data!=NULL);
 
 	return kernelFsFileReadOffset(fd, 0, data, dataLen);
+}
+
+bool kernelFsFileGetDirect(KernelFsFd fd, KernelFsDirectRegion *region) {
+	assert(fd<KernelFsFdMax);
+	assert(region!=NULL);
+
+	// Invalid fd or not open read-write?
+	if (kstrIsNull(kernelFsData.fdt[fd].path) || kernelFsGetFileMode(fd)!=KernelFsFdModeRW)
+		return false;
+
+	// Only writable block devices can offer direct access
+	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+	if (device->common.type!=KernelFsDeviceTypeBlock || !device->common.writable)
+		return false;
+
+	// Ask device for its region (and limit it to the device size for safety)
+	KernelFsDirectRegion deviceRegion;
+	if (!device->common.functor(KernelFsDeviceFunctorTypeBlockGetDirect, device->common.userData, (uint8_t *)&deviceRegion, 0, 0))
+		return false;
+	if (deviceRegion.len>device->block.size)
+		deviceRegion.len=device->block.size;
+
+	// Is this fd the device itself?
+	if (kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) {
+		if (device->block.format!=KernelFsBlockDeviceFormatFlatFile)
+			return false;
+		*region=deviceRegion;
+		return true;
+	}
+
+	// Otherwise fd is a child of the device - only MiniFs stores files contiguously
+	if (device->block.format!=KernelFsBlockDeviceFormatCustomMiniFs)
+		return false;
+
+	KStr subPath=kstrO(&kernelFsData.fdt[fd].path, kstrStrlen(device->common.mountPoint)+1); // +1 to skip '/' also
+	MiniFs miniFs;
+	miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, &kernelFsDeviceMiniFsWriteWrapper, device);
+	uint16_t contentOffset, contentLen;
+	bool found=miniFsFileGetContentRegionKStr(&miniFs, subPath, &contentOffset, &contentLen);
+	miniFsUnmount(&miniFs);
+	if (!found || ((uint32_t)contentOffset)+contentLen>deviceRegion.len)
+		return false;
+
+	region->ptr=deviceRegion.ptr+contentOffset;
+	region->len=contentLen;
+	return true;
 }
 
 KernelFsFileOffset kernelFsFileReadOffset(KernelFsFd fd, KernelFsFileOffset offset, uint8_t *data, KernelFsFileOffset dataLen) {
@@ -1762,6 +1818,8 @@ KernelFsDevice *kernelFsAddDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *fu
 	assert(!kstrIsNull(mountPoint));
 	assert(type<KernelFsDeviceTypeNB);
 
+	++kernelFsLayoutGeneration;
+
 	// Ensure this file does not already exist
 	if (kernelFsFileExistsKStr(mountPoint))
 		return NULL;
@@ -1799,6 +1857,8 @@ KernelFsDevice *kernelFsAddDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *fu
 
 void kernelFsRemoveDeviceFileRaw(KernelFsDevice *device) {
 	assert(device!=NULL);
+
+	++kernelFsLayoutGeneration;
 
 	// Does this device file even exist?
 	if (device->common.type==KernelFsDeviceTypeNB)

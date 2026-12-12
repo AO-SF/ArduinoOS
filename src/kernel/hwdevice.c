@@ -555,6 +555,9 @@ uint32_t hwDeviceKeypadFsFunctor(KernelFsDeviceFunctorType type, void *userData,
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
 		break;
+		case KernelFsDeviceFunctorTypeBlockGetDirect:
+			return false;
+		break;
 	}
 
 	assert(false);
@@ -640,6 +643,9 @@ uint32_t hwDeviceSdCardReaderFsFunctor(KernelFsDeviceFunctorType type, void *use
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
 			return hwDeviceSdCardReaderWriteFunctor(addr, data, len, userData);
+		break;
+		case KernelFsDeviceFunctorTypeBlockGetDirect:
+			return false;
 		break;
 	}
 

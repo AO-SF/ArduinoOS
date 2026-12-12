@@ -58,7 +58,13 @@ typedef enum {
 	// Block device functors
 	KernelFsDeviceFunctorTypeBlockRead, // typedef KernelFsFileOffset (KernelFsBlockDeviceReadFunctor)(KernelFsDeviceFunctorTypeBlockRead, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr); - returns -1 on failure. kernelfs guarantees addr+len<=device size for both block read and write
 	KernelFsDeviceFunctorTypeBlockWrite, // typedef KernelFsFileOffset (KernelFsBlockDeviceWriteFunctor)(KernelFsDeviceFunctorTypeBlockWrite, void *userData, const uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
+	KernelFsDeviceFunctorTypeBlockGetDirect, // typedef bool (KernelFsBlockDeviceGetDirectFunctor)(KernelFsDeviceFunctorTypeBlockGetDirect, void *userData, KernelFsDirectRegion *region); - if the device's contents are stored contiguously in directly addressable RAM, fills in region and returns true, otherwise returns false (the default for most devices)
 } KernelFsDeviceFunctorType;
+
+typedef struct {
+	uint8_t *ptr;
+	KernelFsFileOffset len;
+} KernelFsDirectRegion;
 
 typedef uint32_t (KernelFsDeviceFunctor)(KernelFsDeviceFunctorType type, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
 
@@ -133,6 +139,13 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 bool kernelFsFileCanWrite(KernelFsFd fd); // character device files may return false if a write would block, all other files return true (as they never block)
 
 bool kernelFsFileWriteByte(KernelFsFd fd, KernelFsFileOffset offset, uint8_t value);
+
+// Direct access: if the file open as fd (which must be open read-write, on a writable device) is stored contiguously in directly addressable RAM
+// (e.g. a file in /tmp while it is backed by /dev/ram), fills in region with its contents (not including any spare space at the end) and returns true.
+// Otherwise returns false and the regular read/write functions must be used.
+// The region is only valid until kernelFsLayoutGeneration changes (which happens whenever a file is created, deleted or resized, or a device is added, updated or removed).
+bool kernelFsFileGetDirect(KernelFsFd fd, KernelFsDirectRegion *region);
+extern uint16_t kernelFsLayoutGeneration;
 bool kernelFsFileWriteWord(KernelFsFd fd, KernelFsFileOffset offset, uint16_t value);
 bool kernelFsFileWriteDoubleWord(KernelFsFd fd, KernelFsFileOffset offset, uint32_t value);
 

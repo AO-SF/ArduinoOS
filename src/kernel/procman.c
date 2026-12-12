@@ -125,6 +125,17 @@ char procManScratchBufPath1[KernelFsPathMax];
 char procManScratchBufPath2[KernelFsPathMax];
 char procManScratchBuf256[256];
 
+// Cache for direct access to a proc file (see kernelFsFileGetDirect), to avoid the long filesystem call chain on every VM load/store.
+// When /tmp is backed by /dev/ram (the usual case) the proc file is simply a region of kernelRamData. If /tmp has been remounted elsewhere,
+// direct access is unavailable and we fall back to the regular file functions.
+// The cache is keyed on the fd and the filesystem layout generation, so is recomputed whenever any file is created, deleted or resized (which may move files).
+typedef struct {
+	KernelFsDirectRegion region; // region.ptr is NULL if direct access is unavailable
+	uint16_t generation;
+	KernelFsFd fd;
+} ProcManDirectCache;
+ProcManDirectCache procManDirectCache={.fd=KernelFsFdInvalid};
+
 #define ProcManPrefetchDataBufferSize 32
 typedef struct {
 	uint8_t buffer[ProcManPrefetchDataBufferSize];
@@ -176,6 +187,7 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus);
 bool procManProcessDeliverSignals(ProcManProcess *process, ProcManProcessProcData *procData); // calls handlers for any pending signals (clearing them), returns false on failure (process should be killed)
 void procManMakeIdPath(char *buf, KStr prefix, uint8_t id); // writes prefix followed by id in decimal (e.g. '/tmp/proc' and 3 gives '/tmp/proc3'), avoiding format strings in RAM on the Arduino
+const KernelFsDirectRegion *procManProcessGetDirect(const ProcManProcess *process); // returns region covering the whole proc file if direct access is possible, otherwise NULL
 bool procManProcessResizeProcFile(ProcManProcess *process, KernelFsFileOffset newSize); // closes, resizes and re-opens the process' proc file (leaving procFd invalid if re-opening fails), returns false on failure
 bool procManProcessHasDeliverableSignal(const ProcManProcess *process, const ProcManProcessProcData *procData); // true if any pending signal has a registered handler
 
@@ -819,6 +831,12 @@ bool procManProcessLoadProcData(const ProcManProcess *process, ProcManProcessPro
 	assert(process!=NULL);
 	assert(procData!=NULL);
 
+	const KernelFsDirectRegion *direct=procManProcessGetDirect(process);
+	if (direct!=NULL && direct->len>=sizeof(ProcManProcessProcData)) {
+		memcpy(procData, direct->ptr, sizeof(ProcManProcessProcData));
+		return true;
+	}
+
 	return (kernelFsFileReadOffset(process->procFd, 0, (uint8_t *)procData, sizeof(ProcManProcessProcData))==sizeof(ProcManProcessProcData));
 }
 
@@ -826,7 +844,28 @@ bool procManProcessStoreProcData(ProcManProcess *process, ProcManProcessProcData
 	assert(process!=NULL);
 	assert(procData!=NULL);
 
+	const KernelFsDirectRegion *direct=procManProcessGetDirect(process);
+	if (direct!=NULL && direct->len>=sizeof(ProcManProcessProcData)) {
+		memcpy(direct->ptr, procData, sizeof(ProcManProcessProcData));
+		return true;
+	}
+
 	return (kernelFsFileWriteOffset(process->procFd, 0, (const uint8_t *)procData, sizeof(ProcManProcessProcData))==sizeof(ProcManProcessProcData));
+}
+
+const KernelFsDirectRegion *procManProcessGetDirect(const ProcManProcess *process) {
+	if (process->procFd==KernelFsFdInvalid)
+		return NULL;
+
+	// Recompute if cache is for a different file or the filesystem layout has changed since
+	if (procManDirectCache.fd!=process->procFd || procManDirectCache.generation!=kernelFsLayoutGeneration) {
+		procManDirectCache.fd=process->procFd;
+		procManDirectCache.generation=kernelFsLayoutGeneration;
+		if (!kernelFsFileGetDirect(process->procFd, &procManDirectCache.region))
+			procManDirectCache.region.ptr=NULL;
+	}
+
+	return (procManDirectCache.region.ptr!=NULL ? &procManDirectCache.region : NULL);
 }
 
 bool procManProcessLoadProcDataRamLen(const ProcManProcess *process, uint16_t *value) {
@@ -986,7 +1025,13 @@ bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcDa
 		BytecodeWord ramIndex=(addr-BytecodeMemoryRamAddr);
 		if (((uint32_t)ramIndex)+len<=procData->ramLen) {
 			// Standard RAM
-			if (kernelFsFileReadOffset(process->procFd, ProcManProcFileEnvOffset+procData->envVarDataLen+ramIndex, data, len)!=len) {
+			KernelFsFileOffset fileOffset=ProcManProcFileEnvOffset+procData->envVarDataLen+ramIndex;
+			const KernelFsDirectRegion *direct=procManProcessGetDirect(process);
+			if (direct!=NULL && ((uint32_t)fileOffset)+len<=direct->len) {
+				memcpy(data, direct->ptr+fileOffset, len);
+				return true;
+			}
+			if (kernelFsFileReadOffset(process->procFd, fileOffset, data, len)!=len) {
 				if (verbose)
 					kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to read valid address (0x%04X, len %u) but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 				return false;
@@ -996,6 +1041,11 @@ bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcDa
 			// Specially mapped top 1kb of RAM (which is actually located before general RAM in the proc file)
 			BytecodeWord offset=(addr-ProcManEnvVarsVirtualOffset);
 			if (((uint32_t)offset)+len<=procData->envVarDataLen) {
+				const KernelFsDirectRegion *direct=procManProcessGetDirect(process);
+				if (direct!=NULL && ((uint32_t)ProcManProcFileEnvOffset)+offset+len<=direct->len) {
+					memcpy(data, direct->ptr+ProcManProcFileEnvOffset+offset, len);
+					return true;
+				}
 				if (kernelFsFileReadOffset(process->procFd, ProcManProcFileEnvOffset+offset, data, len)!=len) {
 					if (verbose)
 						kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to read valid address (0x%04X, len %u) but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
@@ -1070,7 +1120,13 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 	BytecodeWord ramIndex=(addr-BytecodeMemoryRamAddr);
 	if (((uint32_t)ramIndex)+len<=procData->ramLen) {
 		// Standard RAM
-		if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+procData->envVarDataLen+ramIndex, data, len)!=len) {
+		KernelFsFileOffset fileOffset=ProcManProcFileEnvOffset+procData->envVarDataLen+ramIndex;
+		const KernelFsDirectRegion *direct=procManProcessGetDirect(process);
+		if (direct!=NULL && ((uint32_t)fileOffset)+len<=direct->len) {
+			memcpy(direct->ptr+fileOffset, data, len);
+			return true;
+		}
+		if (kernelFsFileWriteOffset(process->procFd, fileOffset, data, len)!=len) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to valid RAM address (0x%04X, len %u), but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);
 			return false;
 		}
@@ -1081,6 +1137,11 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 		if (((uint32_t)offset)+len>procData->envVarDataLen) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to invalid address (0x%04X, len %u, but EnvVarData size is only %u), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len, procData->envVarDataLen);
 			return false;
+		}
+		const KernelFsDirectRegion *direct=procManProcessGetDirect(process);
+		if (direct!=NULL && ((uint32_t)ProcManProcFileEnvOffset)+offset+len<=direct->len) {
+			memcpy(direct->ptr+ProcManProcFileEnvOffset+offset, data, len);
+			return true;
 		}
 		if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+offset, data, len)!=len) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to valid RAM address (0x%04X, len %u), but failed, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, len);

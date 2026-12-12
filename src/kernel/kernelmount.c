@@ -417,6 +417,15 @@ uint32_t kernelMountFsFunctor(KernelFsDeviceFunctorType type, void *userData, ui
 		case KernelFsDeviceFunctorTypeBlockWrite:
 			return kernelMountBlockWriteFunctor(addr, data, len, userData);
 		break;
+		case KernelFsDeviceFunctorTypeBlockGetDirect: {
+			// Mounted devices which map directly onto their backing file (e.g. /tmp on /dev/ram) allow direct access if the backing file does
+			assert(((uintptr_t)userData)<KernelFsFdMax);
+			KernelFsFd deviceFd=(KernelFsFd)(uintptr_t)userData;
+			const KernelMountDevice *device=kernelMountGetDeviceFromFd(deviceFd);
+			if (device==NULL || (device->format!=KernelMountFormatMiniFs && device->format!=KernelMountFormatFlatFile))
+				return false;
+			return kernelFsFileGetDirect(deviceFd, (KernelFsDirectRegion *)data);
+		} break;
 	}
 
 	assert(false);

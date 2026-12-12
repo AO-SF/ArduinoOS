@@ -31,7 +31,7 @@
 #ifdef KERNELCUSTOMRAMSIZE
 #define KernelRamSize KERNELCUSTOMRAMSIZE
 #else
-// Size of /tmp (/dev/ram), which holds each process' state and RAM (as /tmp/procN and /tmp/ramN), pipes and temporary files.
+// Size of /tmp (/dev/ram), which holds each process' state and RAM (as /tmp/procN), pipes and temporary files.
 // Note: the Arduino Mega only has 8kb RAM in total. With 2.5kb, simulating a busy system (7 processes) left ~1kb between the heap and stack,
 // which must also fit the 512 byte block cache malloc'd when an SD card is mounted. So measure again (e.g. in simavr) before increasing this.
 #define KernelRamSize (2*1024+512)
@@ -634,6 +634,9 @@ uint32_t kernelProgmemGenericFsFunctor(KernelFsDeviceFunctorType type, void *use
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
 		break;
+		case KernelFsDeviceFunctorTypeBlockGetDirect:
+			return false;
+		break;
 	}
 
 	assert(false);
@@ -672,6 +675,9 @@ uint32_t kernelEepromGenericFsFunctor(KernelFsDeviceFunctorType type, void *user
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
 			return kernelEepromGenericWriteFunctor(addr, data, len, userData);
+		break;
+		case KernelFsDeviceFunctorTypeBlockGetDirect:
+			return false;
 		break;
 	}
 
@@ -874,6 +880,16 @@ uint32_t kernelVirtualDevFileGenericFsFunctor(KernelFsDeviceFunctorType type, vo
 				break;
 			}
 		break;
+		case KernelFsDeviceFunctorTypeBlockGetDirect:
+			// /dev/ram is simply an array in RAM so allows direct access (used by procman to access process memory without going through the full filesystem chain)
+			if (file==KernelVirtualDevFileRam) {
+				KernelFsDirectRegion *region=(KernelFsDirectRegion *)data;
+				region->ptr=kernelRamData;
+				region->len=KernelRamSize;
+				return true;
+			}
+			return false;
+		break;
 	}
 
 	assert(false);
@@ -900,6 +916,9 @@ uint32_t kernelDevDigitalPinFsFunctor(KernelFsDeviceFunctorType type, void *user
 		case KernelFsDeviceFunctorTypeBlockRead:
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
+		break;
+		case KernelFsDeviceFunctorTypeBlockGetDirect:
+			return false;
 		break;
 	}
 
@@ -980,6 +999,9 @@ uint32_t kernelExternalMountGenericFsFunctor(KernelFsDeviceFunctorType type, voi
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
 			return kernelExternalMountGenericWriteFunctor(addr, data, len, userData);
+		break;
+		case KernelFsDeviceFunctorTypeBlockGetDirect:
+			return false;
 		break;
 	}
 
