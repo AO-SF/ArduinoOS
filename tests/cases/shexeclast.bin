@@ -1,0 +1,2 @@
+echo running
+ps > /tmp/out

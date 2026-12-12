@@ -1,0 +1,3 @@
+sh /media/t
+grep /bin/sh /tmp/out > /tmp/sh
+wc /tmp/sh

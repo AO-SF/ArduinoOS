@@ -42,6 +42,7 @@ ab inputFd 1
 aw readOffset 2 ; 32 bit int
 
 ab runInBackground 1
+ab peekByte 1 ; (see shellIsScriptEnd)
 
 aw pipeRight 1 ; pointer to command after '|' in inputBuf (or 0 if no pipe)
 ab pipeReadFd 1
@@ -407,6 +408,11 @@ load16 r0 r0
 cmp r0 r0 r0
 skipeqz r0
 jmp shellRunFdExecPipe
+; The last line of a script (unless in the background) is run in place of the shell, rather than in a child, saving a process (and memory in /tmp) - e.g. for httpd's CGI scripts
+call shellIsScriptEnd
+cmp r0 r0 r0
+skipeqz r0
+jmp shellForkExecForkChild
 call shellForkExec
 jmp shellRunFdInputLoopStart
 label shellRunFdExecPipe
@@ -414,6 +420,35 @@ call shellRunPipe
 
 ; Loop back to read next line
 jmp shellRunFdInputLoopStart
+
+; r0=shellIsScriptEnd() - returns 1 if running a script, not in the background, and there is nothing after the current line
+label shellIsScriptEnd
+mov r0 interactiveMode
+load8 r0 r0
+cmp r0 r0 r0
+skipeqz r0
+jmp shellIsScriptEndFalse
+mov r0 runInBackground
+load8 r0 r0
+cmp r0 r0 r0
+skipeqz r0
+jmp shellIsScriptEndFalse
+; Try to read a byte after the current line
+mov r0 SyscallIdRead32
+mov r1 inputFd
+load8 r1 r1
+mov r2 readOffset
+mov r3 peekByte
+mov r4 1
+syscall
+cmp r0 r0 r0
+skipeqz r0
+jmp shellIsScriptEndFalse
+mov r0 1
+ret
+label shellIsScriptEndFalse
+mov r0 0
+ret
 
 label shellForkExec
 ; Fork
