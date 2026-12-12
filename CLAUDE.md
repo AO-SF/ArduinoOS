@@ -6,7 +6,7 @@ Guidance for working in this repository. Read this before changing code.
 
 ArduinoOS is a small Unix-like operating system for the **Arduino Mega 2560** (8 KB RAM, 4 KB EEPROM, 256 KB flash), which can also be built and run on a normal PC for development.
 
-The kernel does not run native code. User programs are written in a custom assembly language, assembled to a compact **16-bit bytecode**, and interpreted by the kernel's VM (`src/kernel/procman.c`). The kernel provides preemptive multitasking, a virtual filesystem with mountable volumes and device files, pipes, signals and hardware drivers (SD card, keypad, DHT22, GPIO pins).
+The kernel does not run native code. User programs are written in a custom assembly language, assembled to a compact **16-bit bytecode**, and interpreted by the kernel's VM (`src/kernel/procman.c`). The kernel provides preemptive multitasking, a virtual filesystem with mountable volumes and device files, pipes, signals and hardware drivers (SD card, keypad, DHT22, ATWINC1500 WiFi module, GPIO pins).
 
 There is no C library for userspace and no compiler in this repo (a separate compiler lives at <https://github.com/AO-SF/AOSCompiler>). Everything in `/bin`, `/usr/bin` etc. is assembly from `src/userspace/bin/*.s`.
 
@@ -73,7 +73,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 - Spare bits in a KStr are used by kernelfs to store an fd's mode and reference count.
 
 ### Other modules
-`tty.c` (serial terminal, line buffering, ctrl+c), `ktime.c` (monotonic/real time), `hwdevice.c` + `sd.c` + `spi.c` + `pins.c` (hardware), `log.c` (kernel log - stdout on Arduino, `kernel.log` on PC), `ptable.c` (MBR partition tables), `circbuf.c` (byte ring buffer for tty).
+`tty.c` (serial terminal, line buffering, ctrl+c), `ktime.c` (monotonic/real time), `hwdevice.c` + `sd.c` + `winc.c` + `spi.c` + `pins.c` (hardware; `hwreg` registers a device type in one of 4 slots with the pins it uses - note pin numbers are the kernel's own port-based numbers from `pins.h`, not the Arduino `D` numbers, e.g. D22 is 0; `winc.c` is the start of an ATWINC1500 WiFi driver, which so far resets the module, sets up its SPI protocol with CRCs turned off, and reads the chip id), `log.c` (kernel log - stdout on Arduino, `kernel.log` on PC), `ptable.c` (MBR partition tables), `circbuf.c` (byte ring buffer for tty).
 
 ## Constraints and gotchas
 

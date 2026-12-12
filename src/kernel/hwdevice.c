@@ -15,6 +15,7 @@
 #include "sd.h"
 #include "hwdevice.h"
 #include "util.h"
+#include "winc.h"
 
 const char hwDeviceKeypadMapping[16] PROGMEM ={ // this should be accessed as hwDeviceKeypadMapping[row*4+col]
 	'1', '2', '3', 'F',
@@ -54,6 +55,7 @@ typedef struct {
 		HwDeviceKeypadData keypad;
 		HwDeviceSdCardReaderData sdCardReader;
 		HwDeviceDht22Data dht22;
+		Winc winc1500;
 	} d;
 } HwDevice;
 
@@ -99,6 +101,7 @@ void hwDeviceTick(void) {
 		switch(device->type) {
 			case HwDeviceTypeUnused:
 			case HwDeviceTypeSdCardReader:
+			case HwDeviceTypeWinc1500:
 				// Nothing to do
 			break;
 			case HwDeviceTypeKeypad:
@@ -194,6 +197,17 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 			hwDevices[id].d.dht22.humitity=0;
 			hwDevices[id].d.dht22.lastReadTime=0;
 		break;
+		case HwDeviceTypeWinc1500:
+			// Pins are slave select, reset, enable and interrupt (an input from the module, active low)
+			pinSetMode(hwDevices[id].pins[3], PinModeInput);
+			pinWrite(hwDevices[id].pins[3], true); // pull-up
+
+			// Reset module and check we can talk to it
+			if (!wincInit(&hwDevices[id].d.winc1500, hwDevices[id].pins[0], hwDevices[id].pins[1], hwDevices[id].pins[2])) {
+				wincQuit(&hwDevices[id].d.winc1500);
+				goto error;
+			}
+		break;
 	}
 
 	// Write to log
@@ -251,6 +265,9 @@ void hwDeviceDeregister(HwDeviceId id) {
 		break;
 		case HwDeviceTypeDht22:
 			// Nothing to do (power pin is turned off below which disables the device)
+		break;
+		case HwDeviceTypeWinc1500:
+			wincQuit(&hwDevices[id].d.winc1500);
 		break;
 	}
 
@@ -506,8 +523,17 @@ unsigned hwDeviceTypeGetPinCount(HwDeviceType type) {
 		case HwDeviceTypeDht22:
 			return 2; // power + data
 		break;
+		case HwDeviceTypeWinc1500:
+			return 4; // slave select + reset + enable + interrupt (SPI pins are general do not count towards this particular HW device)
+		break;
 	}
 	return 0;
+}
+
+uint32_t hwDeviceWinc1500GetChipId(HwDeviceId id) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
+		return 0;
+	return wincGetChipId(&hwDevices[id].d.winc1500);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

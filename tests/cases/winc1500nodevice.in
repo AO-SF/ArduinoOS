@@ -1,0 +1,4 @@
+hwreg 0 winc1500 0 1 2 3
+hwinfo
+hwreg 0 dht22 0 1
+hwinfo

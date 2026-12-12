@@ -8,6 +8,7 @@ db typeStrUnused 'unused',0
 db typeStrKeypad 'keypad',0
 db typeStrSdCardReader 'SD card reader',0
 db typeStrDht22 'DHT22 Sensor',0
+db typeStrWinc1500 'ATWINC1500 WiFi',0
 db typeStrUnknown 'unknown',0
 
 ; Register simple suicide handler
@@ -53,6 +54,11 @@ cmp r1 r0 r1
 skipneq r1
 jmp printTypeDht22
 
+mov r1 SyscallHwDeviceTypeWinc1500
+cmp r1 r0 r1
+skipneq r1
+jmp printTypeWinc1500
+
 mov r0 typeStrUnknown
 call puts0
 jmp printTypeEnd
@@ -74,6 +80,11 @@ jmp printTypeEnd
 
 label printTypeDht22
 mov r0 typeStrDht22
+call puts0
+jmp printTypeEnd
+
+label printTypeWinc1500
+mov r0 typeStrWinc1500
 call puts0
 jmp printTypeEnd
 

@@ -10,6 +10,8 @@ db badTypeStr 'Bad type\n',0
 db typeStrKeypad 'keypad',0
 db typeStrSdCardReader 'sdcardreader',0
 db typeStrDht22 'dht22',0
+db typeStrWinc1500 'winc1500',0
+db failedStr 'could not register device (see kernel log)\n',0
 
 ab pins HwDevicePinMax
 
@@ -58,6 +60,14 @@ pop16 r0
 skipneqz r1
 jmp typeIsDht22
 
+push16 r0
+mov r1 typeStrWinc1500
+call strcmp
+cmp r1 r0 r0
+pop16 r0
+skipneqz r1
+jmp typeIsWinc1500
+
 jmp badType
 
 label typeIsKeypad
@@ -72,6 +82,11 @@ jmp foundType
 
 label typeIsDht22
 mov r0 SyscallHwDeviceTypeDht22
+push8 r0
+jmp foundType
+
+label typeIsWinc1500
+mov r0 SyscallHwDeviceTypeWinc1500
 push8 r0
 jmp foundType
 
@@ -117,6 +132,9 @@ pop8 r2 ; pop type id off stack
 pop8 r1 ; pop desired id/slot off stack
 mov r3 pins
 syscall
+cmp r0 r0 r0
+skipneqz r0
+jmp failed
 
 ; Exit
 mov r0 0
@@ -124,6 +142,12 @@ call exit
 
 label usage
 mov r0 usageStr
+call puts0
+mov r0 1
+call exit
+
+label failed
+mov r0 failedStr
 call puts0
 mov r0 1
 call exit

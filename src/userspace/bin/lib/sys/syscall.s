@@ -111,6 +111,7 @@ const SyscallHwDeviceTypeUnused 0
 const SyscallHwDeviceTypeKeypad 1
 const SyscallHwDeviceTypeSdCardReader 2
 const SyscallHwDeviceTypeDht22 3
+const SyscallHwDeviceTypeWinc1500 4
 
 ; Mount type/format constants
 const SyscallMountFormatCustomMiniFs 0

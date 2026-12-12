@@ -11,8 +11,9 @@ typedef enum {
 	HwDeviceTypeKeypad, // a 4x4 keypad with 0-9 and A-F
 	HwDeviceTypeSdCardReader,
 	HwDeviceTypeDht22, // DHT22 moisture and humidity sensor
+	HwDeviceTypeWinc1500, // ATWINC1500 WiFi module (SPI)
 } HwDeviceType;
-#define HwDeviceTypeBits 2
+#define HwDeviceTypeBits 3
 
 typedef uint8_t HwDeviceId;
 #define HwDeviceIdMax 4
@@ -41,6 +42,8 @@ uint8_t hwDeviceDht22GetDataPin(HwDeviceId id); // returns PinInvalid on failure
 int16_t hwDeviceDht22GetTemperature(HwDeviceId id);
 int16_t hwDeviceDht22GetHumidity(HwDeviceId id);
 uint32_t hwDeviceDht22GetLastReadTime(HwDeviceId id);
+
+uint32_t hwDeviceWinc1500GetChipId(HwDeviceId id); // returns 0 on failure (bad id)
 
 unsigned hwDeviceTypeGetPinCount(HwDeviceType type); // number of pins that should be contained in the array passed to hwDeviceRegister
 
