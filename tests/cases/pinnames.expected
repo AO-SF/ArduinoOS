@@ -1,0 +1,18 @@
+/bin$ /bin$ /bin$ 0 DHT22 Sensor (D30 A0)
+1 keypad (D31 D32 A2 A15 D2 D40 D3 D26)
+2 unused
+3 unused
+/bin$ could not register device (see kernel log)
+/bin$ bad pin: D54
+/bin$ bad pin: A16
+/bin$ bad pin: Dx
+/bin$ bad pin: D
+/bin$ bad pin: 2x
+/bin$ /bin$ on
+/bin$ on
+/bin$ Bad pin
+/bin$ /bin$ /bin$ 0 unused
+1 unused
+2 unused
+3 unused
+/bin$ 

@@ -1,5 +1,6 @@
 require lib/sys/sys.s
 
+requireend lib/pin/pintostr.s
 requireend lib/std/io/fput.s
 requireend lib/std/io/fputdec.s
 requireend lib/std/proc/exit.s
@@ -10,6 +11,9 @@ db typeStrSdCardReader 'SD card reader',0
 db typeStrDht22 'DHT22 Sensor',0
 db typeStrWinc1500 'ATWINC1500 WiFi',0
 db typeStrUnknown 'unknown',0
+
+ab pins HwDevicePinMax
+ab pinStr 6
 
 ; Register simple suicide handler
 require lib/std/proc/suicidehandler.s
@@ -89,6 +93,59 @@ call puts0
 jmp printTypeEnd
 
 label printTypeEnd
+
+; Print pins (if any), e.g. ' (D22 D23)'
+mov r0 SyscallIdHwDeviceGetPins
+pop8 r1
+push8 r1
+mov r2 pins
+syscall
+cmp r0 r0 r0
+skipneqz r0
+jmp printPinsEnd
+mov r0 ' '
+call putc0
+mov r0 '('
+call putc0
+mov r4 0 ; index into pins
+mov r3 0 ; printed any yet?
+label printPinsLoop
+mov r0 pins
+add r0 r0 r4
+load8 r1 r0
+mov r0 PinInvalid
+cmp r0 r0 r1
+skipneq r0
+jmp printPinsNext
+push8 r4
+push8 r3
+cmp r3 r3 r3
+skipneqz r3
+jmp printPinsNoSpace
+mov r0 ' '
+call putc0
+label printPinsNoSpace
+mov r0 pinStr
+mov r1 pins
+pop8 r3
+pop8 r4
+push8 r4
+add r1 r1 r4
+load8 r1 r1
+call pintostr
+mov r0 pinStr
+call puts0
+pop8 r4
+mov r3 1
+label printPinsNext
+inc r4
+mov r0 HwDevicePinMax
+cmp r0 r4 r0
+skipge r0
+jmp printPinsLoop
+mov r0 ')'
+call putc0
+label printPinsEnd
 
 ; Print newline
 mov r0 '\n'

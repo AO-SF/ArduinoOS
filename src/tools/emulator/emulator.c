@@ -1102,6 +1102,7 @@ bool processRunNextInstruction(Process *process) {
 						case BytecodeSyscallIdHwDeviceWinc1500PingStart:
 						case BytecodeSyscallIdHwDeviceWinc1500PingGetStatus:
 						case BytecodeSyscallIdHwDeviceWinc1500GetRssi:
+						case BytecodeSyscallIdHwDeviceGetPins:
 							// HW devices are unsupported
 							process->regs[0]=0;
 						break;

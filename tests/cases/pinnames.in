@@ -1,0 +1,16 @@
+hwreg 0 dht22 D30 A0
+hwreg 1 keypad d31 D32 A2 A15 D2 D40 D3 4
+hwinfo
+hwreg 2 dht22 D33
+hwreg 2 dht22 D54 D33
+hwreg 2 dht22 A16 D33
+hwreg 2 dht22 Dx D33
+hwreg 2 dht22 D D33
+hwreg 2 dht22 2x D33
+setpin D13 1
+getpin D13
+getpin d13
+getpin Q1
+hwdereg 0
+hwdereg 1
+hwinfo

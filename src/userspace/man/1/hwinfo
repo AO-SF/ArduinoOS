@@ -7,6 +7,6 @@ SYNOPSIS
       hwinfo
 
 DESCRIPTION
-      Prints a line for each hardware device slot with information about it - primarily the current type of device using it (or unused if none).
+      Prints a line for each hardware device slot with information about it - the current type of device using it (or unused if none), followed by the pins it uses, e.g. '1 ATWINC1500 WiFi (D22 D23 D24 D25)'.
 
       See HWREG(1) for more information.

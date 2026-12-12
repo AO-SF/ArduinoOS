@@ -291,6 +291,13 @@ void hwDeviceDeregister(HwDeviceId id) {
 	hwDevices[id].type=HwDeviceTypeUnused;
 }
 
+uint8_t hwDeviceGetPins(HwDeviceId id, uint8_t pins[HwDevicePinsMax]) {
+	uint8_t count=(id<HwDeviceIdMax ? hwDeviceTypeGetPinCount(hwDevices[id].type) : 0);
+	for(uint8_t i=0; i<HwDevicePinsMax; ++i)
+		pins[i]=(i<count ? hwDevices[id].pins[i] : PinInvalid);
+	return count;
+}
+
 HwDeviceType hwDeviceGetType(HwDeviceId id) {
 	if (id>=HwDeviceIdMax)
 		return HwDeviceTypeUnused;

@@ -1,0 +1,23 @@
+#!/bin/bash
+
+# Checks the pin name tables used by userspace (src/userspace/bin/lib/pin/pinnames.s) match the kernel's pin numbers (src/kernel/pins.h).
+#
+# Usage: ./tests/checkpintable (from the repo root)
+
+python3 - <<'PYEOF'
+import re, sys
+h=open('src/kernel/pins.h').read()
+kernel=dict((m[0]+m[1], int(m[2])) for m in re.findall(r'#define Pin([AD])(\d+) (\d+)', h))
+s=open('src/userspace/bin/lib/pin/pinnames.s').read()
+bad=[]
+for prefix, name in (('A', 'Analogue'), ('D', 'Digital')):
+	count=int(re.search(r'const pinNames%sCount (\d+)' % name, s).group(1))
+	table=[int(x) for x in re.search(r'pinNames%sArray ([\d,]+)' % name, s).group(1).split(',')]
+	expected=[kernel.get('%s%d' % (prefix, i)) for i in range(count)]
+	if len(table)!=count or table!=expected or '%s%d' % (prefix, count) in kernel:
+		bad.append(prefix)
+if bad:
+	print('pin tables differ from pins.h: %s' % ' '.join(bad))
+	sys.exit(1)
+print('pin tables ok')
+PYEOF

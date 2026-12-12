@@ -1,5 +1,6 @@
 require lib/sys/sys.s
 
+requireend lib/pin/strtopin.s
 requireend lib/std/io/fput.s
 requireend lib/std/proc/exit.s
 requireend lib/std/str/strcmp.s
@@ -12,6 +13,7 @@ db typeStrSdCardReader 'sdcardreader',0
 db typeStrDht22 'dht22',0
 db typeStrWinc1500 'winc1500',0
 db failedStr 'could not register device (see kernel log)\n',0
+db badPinStr 'bad pin: ',0
 
 ab pins HwDevicePinMax
 
@@ -90,8 +92,18 @@ mov r0 SyscallHwDeviceTypeWinc1500
 push8 r0
 jmp foundType
 
-; Found type - now read pins and store in array
+; Found type - now read pins and store in array (any not given are left invalid, so registering fails rather than using pin 0)
 label foundType
+mov r0 pins
+mov r1 PinInvalid
+mov r2 HwDevicePinMax
+label pinsClearLoop
+store8 r0 r1
+inc r0
+dec r2
+cmp r3 r2 r2
+skipeqz r3
+jmp pinsClearLoop
 mov r1 3 ; arg number
 mov r2 pins ; pointer to current entry in pins array
 label pinLoopStart
@@ -110,12 +122,18 @@ cmp r3 r0 r0
 skipneqz r3
 jmp pinLoopEnd
 
-; Convert to int
+; Convert to pin number (e.g. D26, A2 or a raw number)
 push8 r1
 push16 r2
-call strtoint
+push16 r0
+call strtopin
+pop16 r3
 pop16 r2
 pop8 r1
+mov r4 PinInvalid
+cmp r4 r0 r4
+skipneq r4
+jmp badPin
 
 ; Store in pins array
 store8 r2 r0
@@ -149,6 +167,17 @@ call exit
 label failed
 mov r0 failedStr
 call puts0
+mov r0 1
+call exit
+
+label badPin
+push16 r3
+mov r0 badPinStr
+call puts0
+pop16 r0
+call puts0
+mov r0 '\n'
+call putc0
 mov r0 1
 call exit
 

@@ -2991,6 +2991,18 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			return true;
 		} break;
+		case BytecodeSyscallIdHwDeviceGetPins: {
+			HwDeviceId id=procData->regs[1];
+			BytecodeWord bufAddr=procData->regs[2];
+
+			uint8_t pins[HwDevicePinsMax];
+			procData->regs[0]=hwDeviceGetPins(id, pins);
+			if (!procManProcessMemoryWriteBlock(process, procData, bufAddr, pins, HwDevicePinsMax)) {
+				kernelLog(LogTypeWarning, kstrP("failed during hwdevicegetpins syscall, could not write to %u, process %u (%s), killing\n"), bufAddr, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			return true;
+		} break;
 		case BytecodeSyscallIdHwDeviceGetType: {
 			HwDeviceId id=procData->regs[1];
 

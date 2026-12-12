@@ -22,7 +22,7 @@ DESCRIPTION
       The password is not saved, so the network must be joined again after a restart.
 
 EXAMPLE
-      hwreg 1 winc1500 0 1 2 3
+      hwreg 1 winc1500 D22 D23 D24 D25
       wifi 1 MyNetwork MyPassword
 
 EXIT STATUS

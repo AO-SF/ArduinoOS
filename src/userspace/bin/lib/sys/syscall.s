@@ -93,6 +93,7 @@ const SyscallIdHwDeviceWinc1500PingStart 1809
 const SyscallIdHwDeviceWinc1500PingGetStatus 1810
 const SyscallIdHwDeviceWinc1500GetRssi 1811
 const SyscallIdHwDeviceWinc1500TcpListen 1812
+const SyscallIdHwDeviceGetPins 1813
 
 const SyscallIdInt32Add16 2048
 const SyscallIdInt32Add32 2049

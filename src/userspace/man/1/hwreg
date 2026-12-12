@@ -15,6 +15,18 @@ DESCRIPTION
       * dht22 - for DHT22 temperature and humidity sensors (requires power pin and data pin)
       * winc1500 - for ATWINC1500 WiFi modules such as the Adafruit breakout (requires slave select, reset, enable and interrupt pins, with the module also on the SPI bus). Registering resets the module, checks it responds, then starts its firmware, logging the chip id, firmware version and MAC address (use 'kloglevel info' to see these). Use wifi(1) to join a network. This takes a fraction of a second, during which the system is unresponsive.
 
+      Each pin can be given as:
+      * Dx - digital pin x (0-53), as labelled on the Arduino Mega, e.g. D26
+      * Ax - analogue pin x (0-15), e.g. A2
+      * x - the kernel's own pin number (see src/kernel/pins.h)
+
+      Note the SPI bus uses D50-D53, and D0/D1 are the serial port, so these cannot be used.
+
       Prints an error and exits with status 1 if registration fails (e.g. a pin is already in use, or a device does not respond).
 
       Slot should be in the range 0-3.
+
+EXAMPLES
+      hwreg 0 sdcardreader D27 D26
+      hwreg 1 winc1500 D22 D23 D24 D25
+      hwreg 2 dht22 D28 D29

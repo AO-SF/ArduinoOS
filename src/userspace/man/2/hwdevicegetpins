@@ -1,0 +1,16 @@
+HWDEVICEGETPINS(2) - System Calls
+
+NAME
+      hwdevicegetpins - get the pins used by a HW device
+
+SYNOPSIS
+      r0 - id=1813, r1 - slot, r2 - pointer to 8 byte buffer
+
+DESCRIPTION
+      Writes the kernel pin numbers used by the HW device in the given slot (see hwreg(1)) into the buffer, in the order they were given when registering, with any unused entries set to 127 (invalid).
+
+RETURN VALUE
+      The number of pins the device uses, or 0 if the slot is unused or bad.
+
+SEE ALSO
+      hwreg(1), hwinfo(1)

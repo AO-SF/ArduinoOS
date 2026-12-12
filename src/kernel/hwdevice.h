@@ -25,6 +25,7 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins); //
 void hwDeviceDeregister(HwDeviceId id);
 
 HwDeviceType hwDeviceGetType(HwDeviceId id);
+uint8_t hwDeviceGetPins(HwDeviceId id, uint8_t pins[HwDevicePinsMax]); // fills pins with the device's pins (PinInvalid for unused entries), returning how many it uses (0 if bad id or unused)
 uint8_t hwDeviceGetPinN(HwDeviceId id, unsigned n); // returns PinInvalid on failure (bad id or n too large for device type)
 
 uint8_t hwDeviceKeypadGetRowPin(HwDeviceId id, unsigned n); // n<4
