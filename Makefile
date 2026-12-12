@@ -48,7 +48,9 @@ install:
 	@cp bin/aosf-diskcreator /usr/local/bin
 
 upload:
-	avrdude -Cavrdude.conf -v -patmega2560 -cwiring -P/dev/ttyACM0 -b115200 -D -Uflash:w:./bin/kernel.hex -U eeprom:w:eeprom
+	avrdude -Cavrdude.conf -v -patmega2560 -cwiring -P/dev/ttyACM0 -b115200 -D -Uflash:w:./bin/kernel.hex
+# EEPROM is not verified (-V): with avrdude 7 and the Mega's stk500v2 bootloader the EEPROM reads back scrambled (each 8 byte page at half its address) even though it was written correctly
+	avrdude -Cavrdude.conf -v -patmega2560 -cwiring -P/dev/ttyACM0 -b115200 -D -V -U eeprom:w:eeprom
 
 clean:
 	@cd src/tools/assembler && make --quiet clean
