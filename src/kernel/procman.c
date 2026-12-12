@@ -1224,8 +1224,20 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 			return false;
 		}
 
-		// Update stored ram len and write data
+		// Update stored ram len, zero the new RAM (otherwise it could contain data left in /tmp by another process), then write data
 		procData->ramLen=newRamLen;
+		uint8_t zeros[16];
+		memset(zeros, 0, sizeof(zeros));
+		for(KernelFsFileOffset zeroIndex=oldRamLen; zeroIndex<newRamLen; ) {
+			KernelFsFileOffset zeroLen=newRamLen-zeroIndex;
+			if (zeroLen>sizeof(zeros))
+				zeroLen=sizeof(zeros);
+			if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+procData->envVarDataLen+zeroIndex, zeros, zeroLen)!=zeroLen) {
+				kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u) had to resize, but could not clear new RAM, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len);
+				return false;
+			}
+			zeroIndex+=zeroLen;
+		}
 		if (kernelFsFileWriteOffset(process->procFd, ProcManProcFileEnvOffset+procData->envVarDataLen+ramIndex, data, len)!=len) {
 			kernelLog(LogTypeWarning, kstrP("process %u (%s) tried to write to RAM (0x%04X, offset %u, len %u) had to resize (%"PRIu32" vs %"PRIu32"), but could not write, killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process), addr, ramIndex, len, (uint32_t)newRamLen, (uint32_t)oldRamLen);
 			return false;
