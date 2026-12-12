@@ -1,0 +1,16 @@
+wc /media/t
+wc /media/t /media/t
+ls /bin | wc
+head -n 2 /media/t
+head /media/t
+
+yes | head -n 3
+grep line /media/t
+grep end /media/t
+ls /bin | grep sh
+grep
+grep zzz /media/t
+grep x /nosuch
+cat /media/t | grep second
+head -n 1 /media/t | wc
+ls /tmp

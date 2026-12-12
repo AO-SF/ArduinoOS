@@ -1,0 +1,12 @@
+WC(1) - User Commands
+
+NAME
+      wc - count lines, words and bytes
+
+SYNOPSIS
+      wc [FILE1 [FILE2 ...]]
+
+DESCRIPTION
+      For each file print the number of newlines, words and bytes, then its path. Counts wrap at 65535.
+
+      With no files, or for a dash '-', reads stdin (e.g. 'ls | wc').

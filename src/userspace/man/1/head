@@ -1,0 +1,10 @@
+HEAD(1) - User Commands
+
+NAME
+      head - print first lines of a file
+
+SYNOPSIS
+      head [-n COUNT] [FILE]
+
+DESCRIPTION
+      Print the first COUNT (default 10) lines of FILE, or stdin if none or '-'.

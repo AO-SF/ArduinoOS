@@ -1,0 +1,12 @@
+GREP(1) - User Commands
+
+NAME
+      grep - print lines containing a string
+
+SYNOPSIS
+      grep PATTERN [FILE1 [FILE2 ...]]
+
+DESCRIPTION
+      Print lines of the given files (or stdin if none, or for '-') which contain PATTERN, a plain case-sensitive string. Lines over 127 characters are truncated.
+
+      Exits with 0 if any line matched, 1 if none did, or 2 on error.
