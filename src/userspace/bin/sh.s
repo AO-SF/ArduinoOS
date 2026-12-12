@@ -12,6 +12,7 @@ requireend lib/std/proc/openpath.s
 requireend lib/std/proc/runpath.s
 requireend lib/std/proc/thread.s
 requireend lib/std/proc/waitpid.s
+requireend lib/std/str/strlen.s
 requireend lib/std/str/strchr.s
 requireend lib/std/str/strrchr.s
 requireend lib/std/str/strcmp.s
@@ -22,6 +23,7 @@ db forkErrorStr 'could not fork\n', 0
 db pipeErrorStr 'could not open pipe\n', 0
 db execErrorStr 'could not exec: ', 0
 db dirNotFoundErrorStr 'no such directory: ', 0
+db lineTooLongErrorStr 'line too long\n', 0
 db cdStr 'cd', 0
 db exitStr 'exit', 0
 db emptyStr 0
@@ -150,6 +152,29 @@ label exiterror
 mov r0 1
 call exit
 
+; r0=shellInputIsPartialLine() - returns 1 if inputBuf was filled by fgets32 without reaching a newline, 0 otherwise
+label shellInputIsPartialLine
+mov r0 inputBuf
+call strlen
+mov r1 inputBufLen
+dec r1
+cmp r1 r0 r1
+skipeq r1
+jmp shellInputIsPartialLineFalse
+mov r1 inputBuf
+add r1 r1 r0
+dec r1
+load8 r1 r1
+mov r2 '\n'
+cmp r2 r1 r2
+skipneq r2
+jmp shellInputIsPartialLineFalse
+mov r0 1
+ret
+label shellInputIsPartialLineFalse
+mov r0 0
+ret
+
 label shellRunFd
 mov r0 readOffset
 mov r1 0
@@ -194,6 +219,38 @@ jmp shellRunFdInputNoEof
 mov r0 1 ; continue onto next input file
 ret
 label shellRunFdInputNoEof
+
+; Line too long? (buffer filled without reaching a newline)
+call shellInputIsPartialLine
+cmp r0 r0 r0
+skipneqz r0
+jmp shellRunFdInputLenOk
+
+; Discard rest of line (until newline or EOF) and print error
+label shellRunFdInputDiscard
+mov r0 inputFd
+load8 r0 r0
+mov r1 readOffset
+mov r2 inputBuf
+mov r3 inputBufLen
+call fgets32
+push16 r0
+mov r1 r0
+mov r0 readOffset
+call int32add16
+pop16 r0
+cmp r1 r0 r0
+skipneqz r1
+jmp shellRunFdInputTooLong ; EOF
+call shellInputIsPartialLine
+cmp r0 r0 r0
+skipeqz r0
+jmp shellRunFdInputDiscard
+label shellRunFdInputTooLong
+mov r0 lineTooLongErrorStr
+call puts0
+jmp shellRunFdInputLoopStart
+label shellRunFdInputLenOk
 
 ; Parse input - clear argc
 mov r0 argc

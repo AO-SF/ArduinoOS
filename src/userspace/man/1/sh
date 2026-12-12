@@ -11,4 +11,4 @@ DESCRIPTION
 
       Two commands can be joined with a pipe, e.g. 'ls /bin | cat -', so that the first command's output becomes the second's input (only a single '|' per line is supported). The second command sees end of file once the first exits, and if the second exits first, writes by the first fail. Pressing ctrl+c stops both commands.
 
-      Text after a '#' is ignored, as are trailing spaces.
+      Text after a '#' is ignored, as are trailing spaces. Lines longer than 127 characters are rejected.
