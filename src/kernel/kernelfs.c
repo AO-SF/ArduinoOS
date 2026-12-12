@@ -78,6 +78,17 @@ KernelFsData kernelFsData;
 
 uint16_t kernelFsLayoutGeneration=0; // see kernelFsFileGetDirect
 
+// Small cache of direct regions for recently accessed files (see kernelFsFileGetDirect), used to speed up reads/writes of files such as pipe backing files in /tmp.
+// Entries are keyed on fd and kernelFsLayoutGeneration (which also changes whenever a new fd is opened, as fds are reused).
+typedef struct {
+	KernelFsDirectRegion region; // region.ptr is NULL if direct access is unavailable for this fd
+	uint16_t generation;
+	KernelFsFd fd;
+} KernelFsDirectCacheEntry;
+#define KernelFsDirectCacheSize 2
+KernelFsDirectCacheEntry kernelFsDirectCache[KernelFsDirectCacheSize];
+uint8_t kernelFsDirectCacheNext=0;
+
 char kernelFsPathSplitStaticBuf[KernelFsPathMax];
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -92,6 +103,8 @@ KernelFsDevice *kernelFsGetDeviceFromPathKStr(KStr path);
 KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subPath); // if a device is found and subPath is non-NULL, then *subPath is set to point into path after the device's mount point
 KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(const KStr *path, KStr *subPath); // if a device is found and subPath is non-NULL, then *subPath is set to point into path after the device's mount point (so *path must outlive *subPath)
 KernelFsDeviceIndex kernelFsGetDeviceIndexFromDevice(const KernelFsDevice *device);
+bool kernelFsFileGetDirectRaw(KernelFsFd fd, KernelFsDirectRegion *region); // like kernelFsFileGetDirect but without checking the fd's mode
+const KernelFsDirectRegion *kernelFsFileGetDirectCached(KernelFsFd fd); // returns NULL if direct access unavailable
 KernelFsDevice *kernelFsGetFatDeviceFromPath(const char *path, char **subPath); // if path is within (but not the mount point of) a FAT volume, returns the device and sets *subPath to the path within the volume, otherwise returns NULL
 bool kernelFsFatGetChildN(KernelFsDevice *device, KStr subPath, unsigned childNum, char childPath[KernelFsPathMax]); // childPath should initially hold the directory path, the child's name is appended (children whose full path would be too long are skipped)
 
@@ -145,6 +158,10 @@ uint32_t kernelFsFatWriteWrapper(uint32_t addr, const uint8_t *data, uint32_t le
 ////////////////////////////////////////////////////////////////////////////////
 
 void kernelFsInit(void) {
+	// Clear direct access cache
+	for(uint8_t i=0; i<KernelFsDirectCacheSize; ++i)
+		kernelFsDirectCache[i].fd=KernelFsFdInvalid;
+
 	// Clear file descriptor table
 	for(KernelFsFd i=0; i<KernelFsFdMax; ++i) {
 		kernelFsData.fdt[i].path=kstrNull();
@@ -933,6 +950,7 @@ KernelFsFd kernelFsFileOpen(const char *path, KernelFsFdMode mode) {
 		return KernelFsFdInvalid;
 	}
 
+	++kernelFsLayoutGeneration; // fds are reused, so invalidate any direct access caches keyed on them
 	kernelFsData.fdt[newFd].deviceIndex=kernelFsGetDeviceIndexFromDevice(device);
 	if (kstrStrcmp(path, device->common.mountPoint)==0)
 		kernelFsData.fdt[newFd].deviceIndex|=KernelFsFdtDeviceIndexIsDeviceFlag;
@@ -1037,8 +1055,37 @@ bool kernelFsFileGetDirect(KernelFsFd fd, KernelFsDirectRegion *region) {
 	assert(fd<KernelFsFdMax);
 	assert(region!=NULL);
 
-	// Invalid fd or not open read-write?
-	if (kstrIsNull(kernelFsData.fdt[fd].path) || kernelFsGetFileMode(fd)!=KernelFsFdModeRW)
+	// Not open read-write?
+	if (kernelFsGetFileMode(fd)!=KernelFsFdModeRW)
+		return false;
+
+	return kernelFsFileGetDirectRaw(fd, region);
+}
+
+const KernelFsDirectRegion *kernelFsFileGetDirectCached(KernelFsFd fd) {
+	// Check cache
+	for(uint8_t i=0; i<KernelFsDirectCacheSize; ++i) {
+		KernelFsDirectCacheEntry *entry=&kernelFsDirectCache[i];
+		if (entry->fd==fd && entry->generation==kernelFsLayoutGeneration)
+			return (entry->region.ptr!=NULL ? &entry->region : NULL);
+	}
+
+	// Miss - compute and replace oldest entry
+	KernelFsDirectCacheEntry *entry=&kernelFsDirectCache[kernelFsDirectCacheNext];
+	kernelFsDirectCacheNext=(kernelFsDirectCacheNext+1)%KernelFsDirectCacheSize;
+	entry->fd=fd;
+	entry->generation=kernelFsLayoutGeneration;
+	if (!kernelFsFileGetDirectRaw(fd, &entry->region))
+		entry->region.ptr=NULL;
+	return (entry->region.ptr!=NULL ? &entry->region : NULL);
+}
+
+bool kernelFsFileGetDirectRaw(KernelFsFd fd, KernelFsDirectRegion *region) {
+	assert(fd<KernelFsFdMax);
+	assert(region!=NULL);
+
+	// Invalid fd?
+	if (kstrIsNull(kernelFsData.fdt[fd].path))
 		return false;
 
 	// Only writable block devices can offer direct access
@@ -1151,6 +1198,18 @@ KernelFsFileOffset kernelFsFileReadOffset(KernelFsFd fd, KernelFsFileOffset offs
 							return 0;
 						if (dataLen>=UINT16_MAX)
 							dataLen=UINT16_MAX;
+
+						// Fast path for files stored directly in RAM
+						const KernelFsDirectRegion *direct=kernelFsFileGetDirectCached(fd);
+						if (direct!=NULL) {
+							if (offset>=direct->len)
+								return 0;
+							if (dataLen>direct->len-offset)
+								dataLen=direct->len-offset;
+							memcpy(data, direct->ptr+offset, dataLen);
+							return dataLen;
+						}
+
 						MiniFs miniFs;
 						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (device->common.writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), device);
 						uint16_t read=miniFsFileReadKStr(&miniFs, subPath, offset, data, dataLen);
@@ -1328,6 +1387,19 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 			return res;
 		}
 
+		// Fast path for files stored directly in RAM (e.g. in /tmp), avoiding the path manipulation below
+		if (device->common.type==KernelFsDeviceTypeBlock && device->block.format==KernelFsBlockDeviceFormatCustomMiniFs) {
+			const KernelFsDirectRegion *direct=kernelFsFileGetDirectCached(fd);
+			if (direct!=NULL) {
+				if (offset>=direct->len)
+					return 0;
+				if (dataLen>direct->len-offset)
+					dataLen=direct->len-offset;
+				memcpy(direct->ptr+offset, data, dataLen);
+				return dataLen;
+			}
+		}
+
 		char *dirname, *basename;
 		kernelFsPathSplitStaticKStr(kernelFsGetFilePath(fd), &dirname, &basename);
 
@@ -1341,6 +1413,8 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 							return false;
 						if (dataLen>=UINT16_MAX)
 							dataLen=UINT16_MAX;
+
+
 						MiniFs miniFs;
 						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, &kernelFsDeviceMiniFsWriteWrapper, device);
 						KernelFsFileOffset res=miniFsFileWrite(&miniFs, basename, offset, data, dataLen);
@@ -1564,6 +1638,11 @@ bool kernelFsPathIsValid(const char *path) {
 	return true;
 }
 
+static bool kernelFsPathIsDotDotComponent(const char *c) {
+	// True if c points to '/..' followed by the end of the string or another slash
+	return (c[0]=='/' && c[1]=='.' && c[2]=='.' && (c[3]=='\0' || c[3]=='/'));
+}
+
 void kernelFsPathNormalise(char *path) {
 	assert(path!=NULL);
 
@@ -1576,51 +1655,68 @@ void kernelFsPathNormalise(char *path) {
 		char *c;
 		change=false;
 
-		// Replace '/x/../' with '/', unless x is also ..
-		c=path;
-		while((c=strstr(c, "/.."))!=NULL) {
-			// Check for either '..' at end of string, or full '/../' part
-			if (strcmp(c, "/..")!=0 && strncmp(c, "/../", 4)!=0) {
-				++c; // e.g. '/..x' - not a parent dir component, skip past it
-				continue;
-			}
+		// Note: we compare characters directly rather than using string literals (which would use RAM on the Arduino)
 
-			// Look for last slash before this
-			char *d;
-			for(d=c-1; d>=path; --d) {
-				if (*d=='/')
-					break;
-			}
-
-			// Cannot simplify double instance ('/../../')
-			if (d>=path && strncmp(d, "/../", 4)!=0) {
+		// Replace '/./' with '/', and remove a trailing '/.'
+		for(c=path; *c!='\0'; ++c)
+			if (c[0]=='/' && c[1]=='.' && (c[2]=='/' || c[2]=='\0')) {
 				change=true;
-
-				d+=(strcmp(c, "/..")==0); // keep initial slash in the case where the final '..' is at the end of the string (without a final '/') - otherwise e.g. '/bin/..' would normalise to an empty string rather than '/'
-				memmove(d, c+3, strlen(c+3)+1);
+				if (c[2]=='\0')
+					c[c==path ? 1 : 0]='\0'; // keep the slash if this is the root ('/.' -> '/')
+				else
+					memmove(c, c+2, strlen(c+2)+1);
+				break;
 			}
-
-			++c;
-		}
-
-		// Replace '/./' with '/'
-		c=strstr(path, "/./");
-		if (c!=NULL) {
-			change=true;
-			memmove(c, c+2, strlen(c+2)+1);
-		}
 
 		// Replace '//' with '/'
-		c=strstr(path, "//");
-		if (c!=NULL) {
-			change=true;
-			memmove(c, c+1, strlen(c+1)+1);
+		for(c=path; *c!='\0'; ++c)
+			if (c[0]=='/' && c[1]=='/') {
+				change=true;
+				memmove(c, c+1, strlen(c+1)+1);
+				break;
+			}
+
+		// Replace '/x/../' with '/', unless x is also .. (only once the above are done, so that x is a real component - e.g. '/a/./..' must become '/' not '/a')
+		if (!change) {
+			for(c=path; *c!='\0'; ++c) {
+				// Look for '..' component - either '/..' at end of string, or full '/../' part
+				if (!kernelFsPathIsDotDotComponent(c))
+					continue;
+
+				// At the root? The parent of the root is itself, so simply remove this component (e.g. '/../bin' -> '/bin')
+				if (c==path) {
+					change=true;
+					memmove(c, c+3, strlen(c+3)+1);
+					if (path[0]=='\0') {
+						path[0]='/';
+						path[1]='\0';
+					}
+					break;
+				}
+
+				// Look for last slash before this
+				char *d;
+				for(d=c-1; d>=path; --d) {
+					if (*d=='/')
+						break;
+				}
+
+				// Remove previous component along with this one
+				// (this is not possible for relative paths where there is no previous slash, e.g. 'a/..', or where the previous component is also '..', e.g. '../..')
+				if (d<path || kernelFsPathIsDotDotComponent(d))
+					continue;
+				change=true;
+				d+=(c[3]=='\0'); // keep initial slash in the case where the final '..' is at the end of the string (without a final '/') - otherwise e.g. '/bin/..' would normalise to an empty string rather than '/'
+				memmove(d, c+3, strlen(c+3)+1);
+				break;
+			}
 		}
 	} while(change);
 
 	// Trim trailing slash (except for root)
-	if (strcmp(path, "/")!=0 && path[strlen(path)-1]=='/')
-		path[strlen(path)-1]='\0';
+	size_t pathLen=strlen(path);
+	if (pathLen>1 && path[pathLen-1]=='/')
+		path[pathLen-1]='\0';
 }
 
 void kernelFsPathSplit(char *path, char **dirnamePtr, char **basenamePtr) {
@@ -1655,18 +1751,6 @@ void kernelFsPathSplitStaticKStr(KStr kstr, char **dirnamePtr, char **basenamePt
 	kernelFsPathSplit(kernelFsPathSplitStaticBuf, dirnamePtr, basenamePtr);
 }
 
-static const char *kernelFsFdModeToStringBadMode="??";
-static const char *kernelFsFdModeToStringArray[]={
-	[KernelFsFdModeNone]="NO",
-	[KernelFsFdModeRO]="RO",
-	[KernelFsFdModeWO]="WO",
-	[KernelFsFdModeRW]="RW",
-};
-const char *kernelFsFdModeToString(KernelFsFdMode mode) {
-	if (mode>=KernelFsFdModeMax)
-		return kernelFsFdModeToStringBadMode;
-	return kernelFsFdModeToStringArray[mode];
-}
 
 uint16_t kernelFsFdMiniFsReadWrapper(uint16_t addr, uint8_t *data, uint16_t len, void *userData) {
 	assert(data!=NULL);

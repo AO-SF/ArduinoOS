@@ -127,8 +127,6 @@ uint32_t fatGetFileDirEntryOffsetFromPathKStr(const Fat *fs, KStr path); // retu
 uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t offset, uint8_t *data, uint16_t len, bool write); // Returns number of bytes read/written (writes do not extend the file)
 bool fatFileResizeFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t newSize);
 
-const char *fatTypeToString(FatType type);
-const char *fatClusterTypeToString(FatClusterType type);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Public functions
@@ -227,8 +225,11 @@ bool fatMountSafe(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 		case FatTypeFAT16:
 		break;
 		case FatTypeFAT32: // not yet supported (e.g. root directory location and 32 bit cluster numbers), use FAT16 instead (volumes up to 2gb)
+			kernelLog(LogTypeWarning, kstrP("fatMount: unsupported type: FAT32\n"));
+			goto error;
+		break;
 		case FatTypeExFAT:
-			kernelLog(LogTypeWarning, kstrP("fatMount: unsupported type: %s\n"), fatTypeToString(fatGetFatType(fs)));
+			kernelLog(LogTypeWarning, kstrP("fatMount: unsupported type: exFAT\n"));
 			goto error;
 		break;
 	}
@@ -287,7 +288,7 @@ void fatDebug(const Fat *fs) {
 	// Print/log file system info
 	kernelLog(LogTypeInfo, kstrP("	bpbBytsPerSec=%u, bpbRootEntCnt=%u, bpbFatSz=%"PRIu32"\n"), bpbBytsPerSec, bpbRootEntCnt, bpbFatSz);
 	kernelLog(LogTypeInfo, kstrP("	bpbTotSec=%"PRIu32", bpbResvdSecCnt=%u, bpbNumFats=%u, bpbSecPerClus=%u\n"), bpbTotSec, bpbResvdSecCnt, bpbNumFats, bpbSecPerClus);
-	kernelLog(LogTypeInfo, kstrP("	type=%s, rootDirSizeSectors=%u, dataSectors=%"PRIu32", totalClusters=%"PRIu32"\n"), fatTypeToString(fatType), rootDirSizeSectors, dataSectors, totalClusters);
+	kernelLog(LogTypeInfo, kstrP("	type=%u (0=FAT12, 1=FAT16, 2=FAT32, 3=exFAT), rootDirSizeSectors=%u, dataSectors=%"PRIu32", totalClusters=%"PRIu32"\n"), fatType, rootDirSizeSectors, dataSectors, totalClusters);
 	kernelLog(LogTypeInfo, kstrP("	fatOffset=%"PRIu32" (0x%08"PRIX32"), rootDirOffset=%"PRIu32" (0x%08"PRIX32")\n"), fatOffset, fatOffset, rootDirOffset, rootDirOffset);
 
 	// Inspect root directory
@@ -1340,7 +1341,7 @@ uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset,
 			case FatClusterTypeFree:
 			case FatClusterTypeReserved:
 				// These shouldn't be in a file chain
-				kernelLog(LogTypeWarning, kstrP("fatFileAccess: unexpected cluster type %u=%s in chain (dirEntryOffset=%"PRIu32", cluster=%"PRIu32")\n"), clusterType, fatClusterTypeToString(clusterType), dirEntryOffset, cluster);
+				kernelLog(LogTypeWarning, kstrP("fatFileAccess: unexpected cluster type %u in chain (dirEntryOffset=%"PRIu32", cluster=%"PRIu32")\n"), clusterType, dirEntryOffset, cluster);
 				return totalReadCount;
 			break;
 			case FatClusterTypeData:
@@ -1430,25 +1431,4 @@ bool fatFileResizeFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uin
 	}
 
 	return true;
-}
-
-static const char *fatTypeToStringArray[]={
-	[FatTypeFAT12]="FAT12",
-	[FatTypeFAT16]="FAT16",
-	[FatTypeFAT32]="FAT32",
-	[FatTypeExFAT]="exFAT",
-};
-const char *fatTypeToString(FatType type) {
-	return fatTypeToStringArray[type];
-}
-
-static const char *fatClusterTypeToStringArray[]={
-	[FatClusterTypeError]="Error",
-	[FatClusterTypeFree]="Free",
-	[FatClusterTypeData]="Data",
-	[FatClusterTypeReserved]="Reserved",
-	[FatClusterTypeEndOfChain]="EndOfChain",
-};
-const char *fatClusterTypeToString(FatClusterType type) {
-	return fatClusterTypeToStringArray[type];
 }

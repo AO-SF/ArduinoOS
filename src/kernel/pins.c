@@ -1,5 +1,6 @@
 #ifdef ARDUINO
 #include <avr/io.h>
+#include <avr/pgmspace.h>
 #endif
 #include <stdlib.h>
 
@@ -26,9 +27,12 @@ uint8_t pinsUsedArray[PinNB/8]={
 
 #ifdef ARDUINO
 #define PinsGroupMax 12
-volatile uint8_t *pinsArrayPin[PinsGroupMax]={&PINA, &PINB, &PINC, &PIND, &PINE, &PINF, &PING, &PINH, NULL, &PINJ, &PINK, &PINL};
-volatile uint8_t *pinsArrayDdr[PinsGroupMax]={&DDRA, &DDRB, &DDRC, &DDRD, &DDRE, &DDRF, &DDRG, &DDRH, NULL, &DDRJ, &DDRK, &DDRL};
-volatile uint8_t *pinsArrayPort[PinsGroupMax]={&PORTA, &PORTB, &PORTC, &PORTD, &PORTE, &PORTF, &PORTG, &PORTH, NULL, &PORTJ, &PORTK, &PORTL};
+// These tables are stored in flash to save RAM - read them with pinsGetReg
+volatile uint8_t * const pinsArrayPin[PinsGroupMax] PROGMEM={&PINA, &PINB, &PINC, &PIND, &PINE, &PINF, &PING, &PINH, NULL, &PINJ, &PINK, &PINL};
+volatile uint8_t * const pinsArrayDdr[PinsGroupMax] PROGMEM={&DDRA, &DDRB, &DDRC, &DDRD, &DDRE, &DDRF, &DDRG, &DDRH, NULL, &DDRJ, &DDRK, &DDRL};
+volatile uint8_t * const pinsArrayPort[PinsGroupMax] PROGMEM={&PORTA, &PORTB, &PORTC, &PORTD, &PORTE, &PORTF, &PORTG, &PORTH, NULL, &PORTJ, &PORTK, &PORTL};
+// Note: PROGMEM data may be placed above 64kb so we must use far reads
+#define pinsGetReg(array, pinNum) ((volatile uint8_t *)pgm_read_word_far(pgm_get_far_address(array)+2*PinNumGetGroup(pinNum)))
 
 #define PinNumGetGroup(pinNum) ((pinNum)>>3)
 #define PinNumGetShift(pinNum) ((pinNum)&7)
@@ -86,10 +90,10 @@ void pinSetMode(uint8_t pinNum, PinMode mode) {
 #ifdef ARDUINO
 	switch(mode) {
 		case PinModeInput:
-			*pinsArrayDdr[PinNumGetGroup(pinNum)]&=~(1u<<PinNumGetShift(pinNum));
+			*pinsGetReg(pinsArrayDdr, pinNum)&=~(1u<<PinNumGetShift(pinNum));
 		break;
 		case PinModeOutput:
-			*pinsArrayDdr[PinNumGetGroup(pinNum)]|=(1u<<PinNumGetShift(pinNum));
+			*pinsGetReg(pinsArrayDdr, pinNum)|=(1u<<PinNumGetShift(pinNum));
 		break;
 	}
 #endif
@@ -102,7 +106,7 @@ bool pinRead(uint8_t pinNum) {
 		return false;
 	}
 #ifdef ARDUINO
-	return ((*pinsArrayPin[PinNumGetGroup(pinNum)])&(1u<<PinNumGetShift(pinNum)))!=0;
+	return ((*pinsGetReg(pinsArrayPin, pinNum))&(1u<<PinNumGetShift(pinNum)))!=0;
 #else
 	return pinStates[pinNum];
 #endif
@@ -115,9 +119,9 @@ bool pinWrite(uint8_t pinNum, bool value) {
 	}
 #ifdef ARDUINO
 	if (value!=0)
-		*pinsArrayPort[PinNumGetGroup(pinNum)]|=(1u<<PinNumGetShift(pinNum));
+		*pinsGetReg(pinsArrayPort, pinNum)|=(1u<<PinNumGetShift(pinNum));
 	else
-		*pinsArrayPort[PinNumGetGroup(pinNum)]&=~(1u<<PinNumGetShift(pinNum));
+		*pinsGetReg(pinsArrayPort, pinNum)&=~(1u<<PinNumGetShift(pinNum));
 #else
 	pinStates[pinNum]=(value!=0);
 #endif

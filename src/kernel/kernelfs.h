@@ -144,7 +144,7 @@ bool kernelFsFileWriteByte(KernelFsFd fd, KernelFsFileOffset offset, uint8_t val
 // Direct access: if the file open as fd (which must be open read-write, on a writable device) is stored contiguously in directly addressable RAM
 // (e.g. a file in /tmp while it is backed by /dev/ram), fills in region with its contents (not including any spare space at the end) and returns true.
 // Otherwise returns false and the regular read/write functions must be used.
-// The region is only valid until kernelFsLayoutGeneration changes (which happens whenever a file is created, deleted or resized, or a device is added, updated or removed).
+// The region is only valid until kernelFsLayoutGeneration changes (which happens whenever a file is created, deleted or resized, a device is added, updated or removed, or a new fd is opened).
 bool kernelFsFileGetDirect(KernelFsFd fd, KernelFsDirectRegion *region);
 extern uint16_t kernelFsLayoutGeneration;
 bool kernelFsFileWriteWord(KernelFsFd fd, KernelFsFileOffset offset, uint16_t value);
@@ -159,7 +159,7 @@ bool kernelFsDirectoryGetChild(KernelFsFd fd, unsigned childNum, char childPath[
 
 bool kernelFsPathIsValid(const char *path); // All paths are absolute so must start with '/'.
 
-void kernelFsPathNormalise(char *path); // Simplifies a path in-place by substitutions such as '//'->'/'.
+void kernelFsPathNormalise(char *path); // Simplifies a path in-place by substitutions such as '//'->'/', '/x/../'->'/', '/./'->'/' and '/..'->'/' (relative paths are also accepted, though leading '..' components are kept).
 
 void kernelFsPathSplit(char *path, char **dirnamePtr, char **basenamePtr); // Modifies given path, which must be kept around as long as dirname and basename are needed
 void kernelFsPathSplitStatic(const char *path, char **dirnamePtr, char **basenamePtr); // like kernelFsPathSplit but makes a copy of the given path (to a global buffer, and thus not re-entrant)
@@ -169,7 +169,6 @@ void kernelFsPathSplitStaticKStr(KStr kstr, char **dirnamePtr, char **basenamePt
 // Misc functions
 ////////////////////////////////////////////////////////////////////////////////
 
-const char *kernelFsFdModeToString(KernelFsFdMode mode);
 
 // These two functions can be passed to the miniFsMount functions to allow reading/writing a MiniFs volume in an open file,
 // with the fd passed as the userData field (cast via uintptr_t)

@@ -3880,19 +3880,19 @@ ProcManLocalFd procManProcessOpenFile(ProcManProcess *process, ProcManProcessPro
 			break;
 
 	if (localFd==ProcManMaxFds) {
-		kernelLog(LogTypeWarning, kstrP("failed to open file: path '%s', mode %s, fds table full, process %u (%s)\n"), path, kernelFsFdModeToString(mode), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+		kernelLog(LogTypeWarning, kstrP("failed to open file: path '%s', mode %c%c, fds table full, process %u (%s)\n"), path, ((mode & KernelFsFdModeRO) ? 'R' : '-'), ((mode & KernelFsFdModeWO) ? 'W' : '-'), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 		return ProcManLocalFdInvalid;
 	}
 
 	// Attempt to open file (and if successful add to fds table)
 	procData->fds[localFd-1]=kernelFsFileOpen(path, mode);
 	if (procData->fds[localFd-1]==KernelFsFdInvalid) {
-		kernelLog(LogTypeWarning, kstrP("failed to open file: path '%s', mode %s, open failed, process %u (%s)\n"), path, kernelFsFdModeToString(mode), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+		kernelLog(LogTypeWarning, kstrP("failed to open file: path '%s', mode %c%c, open failed, process %u (%s)\n"), path, ((mode & KernelFsFdModeRO) ? 'R' : '-'), ((mode & KernelFsFdModeWO) ? 'W' : '-'), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 		return ProcManLocalFdInvalid;
 	}
 
 	// Write to log.
-	kernelLog(LogTypeInfo, kstrP("opened userspace file: path '%s', mode %s, local fd %u, global fd %u, process %u (%s)\n"), path, kernelFsFdModeToString(mode), localFd, procData->fds[localFd-1], procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+	kernelLog(LogTypeInfo, kstrP("opened userspace file: path '%s', mode %c%c, local fd %u, global fd %u, process %u (%s)\n"), path, ((mode & KernelFsFdModeRO) ? 'R' : '-'), ((mode & KernelFsFdModeWO) ? 'W' : '-'), localFd, procData->fds[localFd-1], procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 
 	return localFd;
 }

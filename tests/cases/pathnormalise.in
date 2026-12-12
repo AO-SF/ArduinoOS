@@ -1,0 +1,9 @@
+cd /bin/..
+cd /usr/../bin/./
+cd //usr//bin/
+cd /usr/bin/../../etc
+cd ../bin/.
+cd /
+cd ..
+cd /bin/../..
+cd /usr/./bin/./..
