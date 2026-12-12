@@ -1,0 +1,2 @@
+mount fat /media/d /media/f
+/media/t /media/f/BIG.TXT

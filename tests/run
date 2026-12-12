@@ -66,7 +66,7 @@ for name in "${names[@]}"; do
 	mkdir -p "$dir"
 	cp "$ROOT/eeprom" "$dir/eeprom"
 
-	# Optional program (or raw file) to mount at /media/t
+	# Optional program (or raw file) to mount at /media/t (plus optional writable image at /media/d for programs)
 	mountArgs=()
 	if [ -f "$CASES/$name.s" ]; then
 		if ! "$ROOT/bin/aosf-asm" -I"$ROOT/src/userspace/bin" "$CASES/$name.s" "$dir/t.bin" > "$dir/asm.log" 2>&1 || [ ! -f "$dir/t.bin" ]; then
@@ -76,6 +76,12 @@ for name in "${names[@]}"; do
 			continue
 		fi
 		mountArgs=(--mountfile /media/t "$dir/t.bin")
+		# A program can also have a writable image, mounted at /media/d
+		if [ -f "$CASES/$name.rwbin" ]; then
+			cp "$CASES/$name.rwbin" "$dir/d.bin"
+			chmod u+w "$dir/d.bin"
+			mountArgs+=(--mountfilerw /media/d "$dir/d.bin")
+		fi
 	elif [ -f "$CASES/$name.bin" ]; then
 		cp "$CASES/$name.bin" "$dir/t.bin"
 		mountArgs=(--mountfile /media/t "$dir/t.bin")

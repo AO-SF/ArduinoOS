@@ -1364,6 +1364,7 @@ uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset,
 
 				clusterLoopOffset+=readCount;
 			}
+			readOffset=0; // any following clusters are accessed from their start
 		} else
 			readOffset-=clusterSize; // we are not interested in this cluster but update readOffset for next iteration
 

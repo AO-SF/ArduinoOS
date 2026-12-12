@@ -86,7 +86,7 @@ bool kernelFsAddBlockDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor,
 void kernelFsRemoveDeviceFile(const char *mountPoint); // note: unlike kernelFsFileDelete this does not require virtual directory to be empty
 
 // The below function acts as calling kernelFsAddBlockDeviceFile and kernelFsAddBlockDeviceFile with the same mountPoint
-bool kernelFsUpdateBlockDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor, void *userData, KernelFsBlockDeviceFormat format, KernelFsFileOffset size, bool writable);
+bool kernelFsUpdateBlockDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor, void *userData, KernelFsBlockDeviceFormat format, KernelFsFileOffset size, bool writable); // mountPoint is only used to find the device (unlike the Add functions, ownership is not taken)
 
 void *kernelFsDeviceFileGetUserData(const char *mountPoint);
 KernelFsDeviceFunctor *kernelFsDeviceFileGetFunctor(const char *mountPoint); // returns NULL if there is no device at the given mount point

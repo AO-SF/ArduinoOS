@@ -99,6 +99,14 @@ KernelFsFileOffset kernelDevDigitalPinWriteFunctor(const uint8_t *data, KernelFs
 bool kernelDevDigitalPinCanWriteFunctor(void *userData);
 
 #ifndef ARDUINO
+// Host files exposed via --mountfile/--mountfilerw, kept open while the kernel runs (opening them for every access is very slow)
+#define KernelExternalMountMax 8
+typedef struct {
+	const char *hostSrcPath; // points into argv
+	FILE *file;
+} KernelExternalMount;
+KernelExternalMount kernelExternalMounts[KernelExternalMountMax];
+
 uint32_t kernelExternalMountGenericFsFunctor(KernelFsDeviceFunctorType type, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
 KernelFsFileOffset kernelExternalMountGenericReadFunctor(KernelFsFileOffset addr, uint8_t *data, KernelFsFileOffset len, void *userData);
 KernelFsFileOffset kernelExternalMountGenericWriteFunctor(KernelFsFileOffset addr, const uint8_t *data, KernelFsFileOffset len, void *userData);
@@ -182,21 +190,31 @@ int main(int argc, char **argv) {
 	for(size_t i=0; i<externalMountEntryCount; ++i) {
 		KernelExternalMountEntry *entry=&externalMountEntries[i];
 
-		// Determine file's size
-		FILE *file=fopen(entry->hostSrcPath, "r");
+		if (i>=KernelExternalMountMax) {
+			kernelLog(LogTypeWarning, kstrP("could not mount external file '%s' to '%s' (too many external mounts)\n"), entry->hostSrcPath, entry->virtualDestPath);
+			continue;
+		}
+
+		// Open file and determine its size
+		FILE *file=fopen(entry->hostSrcPath, (entry->writable ? "r+b" : "rb"));
 		if (file==NULL) {
-			kernelLog(LogTypeWarning, kstrP("could not mount external file '%s' to '%s' (could not open src file to determine size)\n"), entry->hostSrcPath, entry->virtualDestPath);
+			kernelLog(LogTypeWarning, kstrP("could not mount external file '%s' to '%s' (could not open src file)\n"), entry->hostSrcPath, entry->virtualDestPath);
 			continue;
 		}
 		fseek(file, 0L, SEEK_END);
 		KernelFsFileOffset fileSize=ftell(file);
-		fclose(file);
+
+		kernelExternalMounts[i].hostSrcPath=entry->hostSrcPath;
+		kernelExternalMounts[i].file=file;
 
 		// Add block device
-		if (kernelFsAddBlockDeviceFile(kstrC(entry->virtualDestPath), &kernelExternalMountGenericFsFunctor, (void *)entry->hostSrcPath, KernelFsBlockDeviceFormatFlatFile, fileSize, entry->writable))
-			kernelLog(LogTypeInfo, kstrP("mounted external file '%s' to '%s' (size %u)\n"), entry->hostSrcPath, entry->virtualDestPath, fileSize);
-		else
+		if (kernelFsAddBlockDeviceFile(kstrC(entry->virtualDestPath), &kernelExternalMountGenericFsFunctor, (void *)&kernelExternalMounts[i], KernelFsBlockDeviceFormatFlatFile, fileSize, entry->writable))
+			kernelLog(LogTypeInfo, kstrP("mounted external file '%s' to '%s' (size %"PRIu32")\n"), entry->hostSrcPath, entry->virtualDestPath, fileSize);
+		else {
 			kernelLog(LogTypeWarning, kstrP("could not mount external file '%s' to '%s' (could not create virtual block device)\n"), entry->hostSrcPath, entry->virtualDestPath);
+			fclose(file);
+			kernelExternalMounts[i].file=NULL;
+		}
 	}
 
 	free(externalMountEntries); // we can free this now because the strings themselves are stored in argv
@@ -600,6 +618,13 @@ void kernelShutdownFinal(void) {
 #ifndef ARDUINO
 	kernelLog(LogTypeInfo, kstrP("closing pseudo EEPROM storage file (PC wrapper)\n"));
 	fclose(kernelFakeEepromFile);
+
+	// Close any externally mounted host files
+	for(unsigned i=0; i<KernelExternalMountMax; ++i)
+		if (kernelExternalMounts[i].file!=NULL) {
+			fclose(kernelExternalMounts[i].file);
+			kernelExternalMounts[i].file=NULL;
+		}
 #endif
 
 	// Reset tty stuff
@@ -1016,20 +1041,14 @@ uint32_t kernelExternalMountGenericFsFunctor(KernelFsDeviceFunctorType type, voi
 }
 
 KernelFsFileOffset kernelExternalMountGenericReadFunctor(KernelFsFileOffset addr, uint8_t *data, KernelFsFileOffset len, void *userData) {
-	// Grab source file
-	const char *hostFile=(const char *)userData;
-
-	// Open host source file
-	FILE *file=fopen(hostFile, "r");
-	if (file==NULL) {
-		kernelLog(LogTypeWarning, kstrP("could not open host file in external mount read functor (host file '%s'\n"), hostFile);
-		return 0;
-	}
+	// Grab source file (opened when mounted)
+	const KernelExternalMount *mount=(const KernelExternalMount *)userData;
+	const char *hostFile=mount->hostSrcPath;
+	FILE *file=mount->file;
 
 	// Seek and read requested data
 	if (fseek(file, addr, SEEK_SET)!=0 || ftell(file)!=addr) {
 		kernelLog(LogTypeWarning, kstrP("could not seek to addr %"PRIu32" in external mount read functor (host file '%s'\n"), addr, hostFile);
-		fclose(file);
 		return 0;
 	}
 
@@ -1037,36 +1056,24 @@ KernelFsFileOffset kernelExternalMountGenericReadFunctor(KernelFsFileOffset addr
 	if (result!=len)
 		kernelLog(LogTypeWarning, kstrP("could not read %"PRIu32" bytes at addr %"PRIu32" in external mount read functor (host file '%s', result=%u)\n"), len, addr, hostFile, result);
 
-	// Close file
-	fclose(file);
-
 	return result;
 }
 
 KernelFsFileOffset kernelExternalMountGenericWriteFunctor(KernelFsFileOffset addr, const uint8_t *data, KernelFsFileOffset len, void *userData) {
-	// Grab source file
-	const char *hostFile=(const char *)userData;
-
-	// Open host source file
-	FILE *file=fopen(hostFile, "r+");
-	if (file==NULL) {
-		kernelLog(LogTypeWarning, kstrP("could not open host file in external mount write functor (host file '%s'\n"), hostFile);
-		return 0;
-	}
+	// Grab source file (opened when mounted)
+	const KernelExternalMount *mount=(const KernelExternalMount *)userData;
+	const char *hostFile=mount->hostSrcPath;
+	FILE *file=mount->file;
 
 	// Seek and write requested data
 	if (fseek(file, addr, SEEK_SET)!=0 || ftell(file)!=addr) {
 		kernelLog(LogTypeWarning, kstrP("could not seek to addr %"PRIu32" in external mount write functor (host file '%s'\n"), addr, hostFile);
-		fclose(file);
 		return 0;
 	}
 
 	KernelFsFileOffset result=fwrite(data, 1, len, file);
 	if (result!=len)
 		kernelLog(LogTypeWarning, kstrP("could not write %"PRIu32" bytes at addr %"PRIu32" in external mount write functor (host file '%s', result=%u)\n"), len, addr, hostFile, result);
-
-	// Close file
-	fclose(file);
 
 	return result;
 }

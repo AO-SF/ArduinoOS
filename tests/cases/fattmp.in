@@ -1,0 +1,9 @@
+mount fat /media/t /media/f
+truncate 8192 /media/f/ram
+remount customminifs /media/f/ram /tmp
+echo /tmp now on fat
+ls /tmp
+size /media/f/RAM
+sleep 1
+cd /home
+ls /tmp

@@ -98,7 +98,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 - `NAME.in` - lines typed into the shell (`shutdown` is appended automatically). A line `#wait N` pauses for N seconds instead of being typed.
 - `NAME.s` - optional test program, assembled with `-Isrc/userspace/bin` and mounted at `/media/t`.
-- `NAME.bin` - optional raw file to mount at `/media/t` instead of a program (`NAME.rwbin` to mount it writable, e.g. a FAT image for write tests; the case gets its own copy).
+- `NAME.bin` - optional raw file to mount at `/media/t` instead of a program (`NAME.rwbin` to mount it writable, e.g. a FAT image for write tests; the case gets its own copy). If there is also a `NAME.s`, the `.rwbin` is mounted at `/media/d` instead.
 - `NAME.expected` - expected terminal output (input is not echoed).
 
 A case fails if the output differs, the kernel crashes, a sanitizer reports an error (including memory leaks), or it times out. To create the expected output for a new case, run `tests/run --update NAME` and **check the result by hand** before committing it. Add a test for every bug fix.
