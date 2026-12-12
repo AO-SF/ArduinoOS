@@ -1,9 +1,13 @@
 CFLAGS = -std=gnu11 -Wall -I../../tmp/progmemdata
+
+# Serial (USB) baud rate on the Arduino - the terminal must use the same, e.g. screen /dev/ttyACM0 115200. Override with e.g. make arduino SERIALBAUD=57600
+# (115200 needs double speed mode, U2X, with a 2.1% error at 16MHz, hence the 3% tolerance - as the Arduino core uses)
+SERIALBAUD ?= 115200
 LFLAGS = -lm
 
 pc: CFLAGS += -O2 -DPC -ggdb3
 pc: CPP = clang
-arduino: CFLAGS += -DNDEBUG -Os -flto -fno-tree-switch-conversion -mmcu=atmega2560 -Wno-unused-local-typedefs -DF_CPU=16000000UL -DBAUD=9600 -DARDUINO
+arduino: CFLAGS += -DNDEBUG -Os -flto -fno-tree-switch-conversion -mmcu=atmega2560 -Wno-unused-local-typedefs -DF_CPU=16000000UL -DBAUD=$(SERIALBAUD) -DBAUD_TOL=3 -DARDUINO
 arduino: CPP = avr-gcc
 
 pc: ALL

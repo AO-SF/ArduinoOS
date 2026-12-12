@@ -240,6 +240,7 @@ typedef struct {
 typedef enum {
 	BytecodeSyscallIdIoctlCommandDevTtyS0SetEcho,
 	BytecodeSyscallIdIoctlCommandDevPinSetMode,
+	BytecodeSyscallIdIoctlCommandDevTtyS0SetRaw, // data=1 for raw mode: every byte is read unchanged as soon as it arrives (no line buffering, backspace or CR handling, EOF or echo), except ctrl+c which sends the interrupt signal, only to the process which turned raw mode on. Turned off when the process which set it exits
 } BytecodeSyscallIdIoctlCommand;
 
 typedef enum {

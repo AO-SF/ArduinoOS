@@ -1,0 +1,31 @@
+ed /tmp/f
+a
+hello world
+second line
+third
+.
+,p
+2
+=
+,n
+1s/world/there/
+p
+$d
+,n
+0i
+first
+.
+/second/
+.=
+1,2c
+replaced
+.
+,n
+s/xyz/q/
+H
+foo
+0p
+2,1p
+w
+q
+cat /tmp/f

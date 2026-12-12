@@ -12,6 +12,7 @@ db execStr 'error: could not display manual\n',0
 db basePath '/usr/man/',0
 db extrasBasePath '/media/sd/extras/man/',0
 db slashStr '/',0
+db bSlashStr 'b/',0
 db catPath 'cat',0
 
 aw sectionArg 1
@@ -42,15 +43,21 @@ jmp usage
 mov r1 pageArg
 store16 r1 r0
 
-; Look for the page in the built-in manuals first, then in the extras on the SD card (see man 7 sdcard)
+; Look for the page in the built-in manuals first (section 1 is split over two volumes, /usr/man/1 and /usr/man/1b, as it is too big for one), then in the extras on the SD card (see man 7 sdcard)
 mov r0 basePath
+mov r1 slashStr
+call tryPath
+mov r0 basePath
+mov r1 bSlashStr
 call tryPath
 mov r0 extrasBasePath
+mov r1 slashStr
 call tryPath
 jmp notFound
 
-; tryPath(base=r0) - builds base+section+'/'+page in pathBuf and, if the file exists, displays it (otherwise returns)
+; tryPath(base=r0, sep=r1) - builds base+section+sep+page in pathBuf and, if the file exists, displays it (otherwise returns)
 label tryPath
+push16 r1
 mov r1 r0
 mov r0 pathBuf
 call strcpy
@@ -59,7 +66,7 @@ mov r1 sectionArg
 load16 r1 r1
 call strcat
 mov r0 pathBuf
-mov r1 slashStr
+pop16 r1
 call strcat
 mov r0 pathBuf
 mov r1 pageArg

@@ -19,6 +19,7 @@ rm -rf ./tmp/mockups/homemockup/*
 rm -rf ./tmp/mockups/etcmockup/*
 rm -rf ./tmp/mockups/usrgamesmockup/*
 rm -rf ./tmp/mockups/usrman1mockup/*
+rm -rf ./tmp/mockups/usrman1bmockup/*
 rm -rf ./tmp/mockups/usrman2mockup/*
 rm -rf ./tmp/mockups/usrman3mockup/*
 rm -rf ./tmp/mockups/usrman6mockup/*
@@ -31,6 +32,7 @@ mkdir -p ./tmp/mockups/homemockup
 mkdir -p ./tmp/mockups/etcmockup
 mkdir -p ./tmp/mockups/usrgamesmockup
 mkdir -p ./tmp/mockups/usrman1mockup
+mkdir -p ./tmp/mockups/usrman1bmockup
 mkdir -p ./tmp/mockups/usrman2mockup
 mkdir -p ./tmp/mockups/usrman3mockup
 mkdir -p ./tmp/mockups/usrman6mockup
@@ -76,6 +78,7 @@ echo "	Creating /usr/bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/burn.s ./tmp/mockups/usrbinmockup/burn
 ./bin/aosf-asm ./src/userspace/bin/dht22read.s ./tmp/mockups/usrbinmockup/dht22read
 ./bin/aosf-asm ./src/userspace/bin/dhtlog.s ./tmp/mockups/usrbinmockup/dhtlog
+./bin/aosf-asm ./src/userspace/bin/ed.s ./tmp/mockups/usrbinmockup/ed
 ./bin/aosf-asm ./src/userspace/bin/factor.s ./tmp/mockups/usrbinmockup/factor
 ./bin/aosf-asm ./src/userspace/bin/getpin.s ./tmp/mockups/usrbinmockup/getpin
 ./bin/aosf-asm ./src/userspace/bin/hash.s ./tmp/mockups/usrbinmockup/hash
@@ -160,6 +163,15 @@ then
 	done
 fi
 
+# Section 1 is too big for one MiniFs volume (32kb), so pages from n to z go in a second one, /usr/man/1b (which man also searches)
+for page in ./tmp/mockups/usrman1mockup/[n-z]*
+do
+	if [ -e "$page" ]
+	then
+		mv "$page" ./tmp/mockups/usrman1bmockup/
+	fi
+done
+
 # Build progmem volumes
 echo "	Formatting static PROGMEM data files from userspace files and mockups..."
 
@@ -181,7 +193,7 @@ then
 	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/time" "_lib_std_time" "./tmp/progmemdata"
 	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/sys" "_lib_sys" "./tmp/progmemdata"
 fi
-for section in 1 2 3 6 7
+for section in 1 1b 2 3 6 7
 do
 	# (a section with no built in pages gets no volume)
 	if [ -n "$(ls ./tmp/mockups/usrman${section}mockup)" ]

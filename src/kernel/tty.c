@@ -29,12 +29,14 @@
 #define TtyFlagEcho 1
 #define TtyFlagBlocking 2
 #define TtyFlagBreak 4
+#define TtyFlagRaw 8
 volatile uint8_t ttyFlags;
 
 volatile CircBuf ttyCircBuf;
 #define ttyCircBufSize 129 // allows typing lines of up to 127 characters plus a newline (CircBuf always keeps one slot free, and ttyHandleByte keeps another for the newline). Costs this much RAM.
 volatile uint8_t ttyCircBufBuffer[ttyCircBufSize];
 volatile uint8_t ttyCircBufActivityCount;
+uint8_t ttyRawOwnerPid; // process which turned raw mode on
 
 #ifndef ARDUINO
 static int ttyPendingByte=-1; // PC only: byte read from stdin which did not fit in the buffer, to retry next tick
@@ -145,7 +147,12 @@ void ttyTick(void) {
 #endif
 
 	// Check for break (ctrl+c)
-	if (ttyFlags & TtyFlagBreak) {
+	if ((ttyFlags & TtyFlagBreak) && (ttyFlags & TtyFlagRaw)) {
+		// In raw mode only the process which turned it on is interrupted, so that a full-screen program can handle ctrl+c itself
+		// (otherwise e.g. the shell waiting for it would also be interrupted, and kill it). Without a handler it is still killed.
+		procManProcessSendSignal(ttyRawOwnerPid, BytecodeSignalIdInterrupt);
+		ttyFlags&=~TtyFlagBreak;
+	} else if (ttyFlags & TtyFlagBreak) {
 		// Write to lo
 		kernelLog(LogTypeInfo, kstrP("ctrl+c flagged, sending interrupt to processes with '/dev/ttyS0' open\n"));
 
@@ -184,9 +191,11 @@ int16_t ttyReadFunctor(void) {
 #endif
 			if (circBufPop(&ttyCircBuf, &value)) {
 				ret=value;
-				if (value=='\n')
+				if (ttyFlags & TtyFlagRaw)
+					; // raw mode: bytes are returned unchanged (and are not counted in ttyCircBufActivityCount)
+				else if (value=='\n')
 					--ttyCircBufActivityCount;
-				if (value==4) {
+				else if (value==4) {
 					--ttyCircBufActivityCount;
 					ret=-1;
 				}
@@ -198,6 +207,8 @@ int16_t ttyReadFunctor(void) {
 }
 
 bool ttyCanReadFunctor(void) {
+	if (ttyFlags & TtyFlagRaw)
+		return !circBufIsEmpty(&ttyCircBuf);
 	if (ttyCircBufActivityCount>0)
 		return true;
 	if (ttyGetBlocking())
@@ -245,6 +256,39 @@ void ttySetEcho(bool echo) {
 		ttyFlags&=~TtyFlagEcho;
 }
 
+bool ttyGetRaw(void) {
+	return (ttyFlags & TtyFlagRaw)!=0;
+}
+
+void ttySetRaw(bool raw, uint8_t ownerPid) {
+	if (raw==ttyGetRaw())
+		return;
+
+	// Unread input is kept (e.g. commands typed ahead for the shell while a raw mode program was finishing),
+	// but ttyCircBufActivityCount (only used in line mode) must count the complete lines (newlines and EOFs) in it.
+#ifdef ARDUINO
+	ATOMIC_BLOCK(ATOMIC_FORCEON) {
+#else
+	if (1) {
+#endif
+		uint8_t count=0;
+		for(uint8_t i=ttyCircBuf.head; i!=ttyCircBuf.tail; i=(i+1)%ttyCircBuf.size)
+			if (ttyCircBuf.buffer[i]=='\n' || ttyCircBuf.buffer[i]==4)
+				++count;
+		ttyCircBufActivityCount=count;
+		if (raw)
+			ttyFlags|=TtyFlagRaw;
+		else
+			ttyFlags&=~TtyFlagRaw;
+	}
+	ttyRawOwnerPid=ownerPid;
+}
+
+void ttyProcessExited(uint8_t pid) {
+	if (ttyGetRaw() && pid==ttyRawOwnerPid)
+		ttySetRaw(false, 0);
+}
+
 #ifndef ARDUINO
 void ttySigIntHandler(int sig) {
 	ttyFlags|=TtyFlagBreak;
@@ -252,6 +296,18 @@ void ttySigIntHandler(int sig) {
 #endif
 
 bool ttyHandleByte(uint8_t value) {
+	// Raw mode: queue every byte unchanged and without echo (apart from ctrl+c, which still interrupts)
+	if (ttyFlags & TtyFlagRaw) {
+		if (value==3) {
+			ttyFlags|=TtyFlagBreak;
+			return true;
+		}
+		if (circBufGetFreeSpace(&ttyCircBuf)==0)
+			return false;
+		circBufPush(&ttyCircBuf, value);
+		return true;
+	}
+
 	switch(value) {
 		case 3:
 			// Ctrl+c

@@ -1,0 +1,21 @@
+cp /media/t /tmp/n
+ed /tmp/n
+$a
+three
+.
+1,3s/e/E/g
+,p
+$-1p
+-p
++2p
+.+1,$n
+w
+q
+hexdump /tmp/n
+ed -s /usr/man/1/ls
+3p
+1d
+h
+q
+ed
+ed /bin

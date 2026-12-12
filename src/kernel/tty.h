@@ -23,5 +23,9 @@ bool ttyGetEcho(void); // If true (which is the default) then echos (writes) any
 void ttySetBlocking(bool blocking);
 void ttySetEcho(bool echo);
 
+bool ttyGetRaw(void);
+void ttySetRaw(bool raw, uint8_t ownerPid); // raw mode: every byte (other than ctrl+c) is read unchanged and without echo as soon as it arrives - see BytecodeSyscallIdIoctlCommandDevTtyS0SetRaw
+void ttyProcessExited(uint8_t pid); // turns raw mode off if this process turned it on
+
 
 #endif

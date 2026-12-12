@@ -1,0 +1,57 @@
+ED(1) - User Commands
+
+NAME
+      ed - line editor
+
+SYNOPSIS
+      ed [-s] FILE
+
+DESCRIPTION
+      Edits FILE (creating it if needed) with commands read from stdin, one per line - a subset of the standard Unix ed. On starting it prints the file's size in bytes (or 'new file'), which -s suppresses, as it does w's output. Errors print '?' (see h and H).
+
+      Unlike the standard ed, every change is made to the file straight away, rather than to a copy that w writes out - so there is no undo, and q never discards changes. This lets it edit files of any size (up to 65534 bytes) in a few hundred bytes of memory.
+
+ADDRESSES
+      Commands act on the current line (initially the last line) unless given addresses:
+        N        line N (0 is before the first line, for a and i)
+        .        the current line
+        $        the last line
+        /TEXT/   the next line containing TEXT, wrapping round to the start (plain text, not a regular expression; the closing / may be left off)
+        +N, -N   N lines after or before the current line (just + or - means 1); can also follow another address, e.g. $-1
+        A,B      lines A to B
+        ,        all lines (1,$)
+
+COMMANDS
+      (none)     print the addressed line (or the next line), making it current
+      p          print lines
+      n          print lines, each preceded by its number and a tab
+      a          append text after the addressed line
+      i          insert text before the addressed line
+      c          change (replace) lines with text
+      d          delete lines
+      s/OLD/NEW/ replace the first OLD in each line with NEW (with a g after it, every OLD); plain text, any character can be used instead of /
+      =          print the addressed line's number (or the number of lines)
+      w          flush the file (e.g. to an SD card) and print its size; wq also quits
+      q, Q       quit (the file is already saved)
+      h          print the last error's message
+      H          toggle printing error messages along with '?'
+      P          toggle a '*' prompt
+
+      a, i and c read text lines until a line holding just '.'. The last line read (or changed or printed) becomes the current line.
+
+LIMITS
+      Lines that s or /TEXT/ look at can be up to 127 characters (longer lines give 'line too long'). Not supported: regular expressions, & and \ in replacements, marks, undo, and the e, f, r, j, m, t, g, v, l and u commands.
+
+EXAMPLES
+      ed /etc/startup
+      ,n                     (list the file with line numbers)
+      /wifi/s/OLDPASS/NEWPASS/
+      $a
+      sdmount 0 D26 D28 D29 D30
+      .
+      q
+
+      Commands can come from a file or pipe, e.g. ed -s FILE < SCRIPT.
+
+SEE ALSO
+      cat(1), grep(1), sh(1)

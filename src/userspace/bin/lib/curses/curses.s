@@ -60,7 +60,16 @@ label cursesSetEcho
 mov r3 r0 ; on/off value
 mov r0 SyscallIdIoctl
 mov r1 FdStdout
-mov r2 0 ; set echo command
+mov r2 SyscallIoctlCmdTtyS0SetEcho
+syscall
+ret
+
+; cursesSetRaw(value=r0) - turns terminal raw mode on/off (each key is read as soon as it is pressed, unchanged, without echo - see man 2 ioctl)
+label cursesSetRaw
+mov r3 r0 ; on/off value
+mov r0 SyscallIdIoctl
+mov r1 FdStdout
+mov r2 SyscallIoctlCmdTtyS0SetRaw
 syscall
 ret
 

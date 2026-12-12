@@ -56,7 +56,10 @@ const SyscallIdRegisterSignalHandler 1024
 const SyscallIdShutdown 1280
 const SyscallIdMount 1281
 const SyscallIdUnmount 1282
-const SyscallIdIoctl 1283
+const SyscallIdIoctl 1283 ; (fd=r1, command=r2, data=r3)
+const SyscallIoctlCmdTtyS0SetEcho 0 ; (data=1/0)
+const SyscallIoctlCmdPinSetMode 1 ; (data=PinModeInput/PinModeOutput)
+const SyscallIoctlCmdTtyS0SetRaw 2 ; (data=1/0) - see man 2 ioctl
 const SyscallIdGetLogLevel 1284
 const SyscallIdSetLogLevel 1285
 const SyscallIdPipeOpen 1286

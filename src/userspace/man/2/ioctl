@@ -1,0 +1,39 @@
+IOCTL(2) - System Calls
+
+NAME
+      ioctl - control a device
+
+SYNOPSIS
+      r0 - id=1283
+      r1 - fd
+      r2 - command
+      r3 - data
+
+DESCRIPTION
+      Sends a command to the device open as fd. Commands (constants in
+      lib/sys/syscall.s):
+
+      0 (SyscallIoctlCmdTtyS0SetEcho) - /dev/ttyS0: data=1 turns echoing of
+      typed characters on (the default), 0 turns it off.
+
+      1 (SyscallIoctlCmdPinSetMode) - /dev/pinN: sets the pin's mode to
+      data (PinModeInput or PinModeOutput). Fails for pins in use, e.g. by a
+      HW device.
+
+      2 (SyscallIoctlCmdTtyS0SetRaw) - /dev/ttyS0: data=1 turns raw mode on,
+      0 off. In raw mode every byte typed is read unchanged as soon as it
+      arrives: there is no line buffering, backspace (127) and carriage
+      return are not handled specially, ctrl+d (4) does not mean end of
+      file, and nothing is echoed. Ctrl+c is not read, but sends the interrupt
+      signal - only to the process which turned raw mode on (so it can
+      handle ctrl+c itself; without a handler it is killed as usual). A blocking read waits for at least one byte, then
+      returns what is available. Unread input is kept when the mode changes.
+      Raw mode is turned off when the process which turned it on exits.
+      This is how full-screen programs read keys - see cursesSetRaw in
+      lib/curses/curses.s.
+
+RETURN VALUE
+      Nothing. Bad fds, devices and commands are logged as warnings.
+
+SEE ALSO
+      open(2)

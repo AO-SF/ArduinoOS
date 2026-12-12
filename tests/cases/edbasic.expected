@@ -1,0 +1,28 @@
+/bin$ new file
+hello world
+second line
+third
+second line
+3
+1	hello world
+2	second line
+3	third
+hello there
+1	hello there
+2	second line
+second line
+3
+1	replaced
+2	second line
+?
+no match
+?
+unknown command
+?
+invalid address
+?
+invalid address
+21
+/bin$ replaced
+second line
+/bin$ 

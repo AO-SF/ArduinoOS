@@ -46,9 +46,9 @@ Note: Currently only the Arduino Mega 2560 is supported.
 After running ``make arduino``, the hex file ``./bin/kernel.hex`` is produced, which needs flashing to the Arduino with ``make upload``. Note: if your device is not at ``/dev/ttyACM0`` then the root makefile will need modifying. This will also flash the local EEPROM file to setup things such as the user's home directory.
 
 ### Interfacing
-Kernel logging and stdin/stout uses the Mega's USB serial, baud rate 9600 and a carriage return plus newline ``'\r\n'`` pair for line endings. It accepts either ``\r`` OR ``\n``, but both will result in a double 'return'.
+Kernel logging and stdin/stout uses the Mega's USB serial, baud rate 115200 (set by ``SERIALBAUD`` in ``src/kernel/Makefile``, e.g. ``make arduino SERIALBAUD=57600``) and a carriage return plus newline ``'\r\n'`` pair for line endings. It accepts either ``\r`` OR ``\n``, but both will result in a double 'return'.
 
-Example: ``screen /dev/ttyACM0 9600``
+Example: ``screen /dev/ttyACM0 115200``
 
 Please note that it can take a while to boot (5-20s), and if logging is set to only warnings or worse, nothing will be printed until after booting is complete. If your board appears to be stuck consider changing the logging level to include info entries (see ``kernelBoot`` function in ``kernel.c``). Also, if a process appears to be hanging or is taking a long time to complete, it can be terminated either by pressing ``ctrl+c`` if it is running in the shell (may take several seconds), or by running ``kill PID`` to invoke the kill syscall (use ``ps`` to find PID).
 

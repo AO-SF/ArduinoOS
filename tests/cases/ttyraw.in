@@ -1,0 +1,4 @@
+/media/t
+#wait 1
+ab
+echo shell ok

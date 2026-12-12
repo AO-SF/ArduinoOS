@@ -492,6 +492,9 @@ void procManProcessKill(ProcManPid pid, ProcManExitStatus exitStatus, ProcManPro
 	else
 		kernelLog(LogTypeInfo, kstrP("killed process %u\n"), pid);
 
+	// Turn off terminal raw mode if this process turned it on (otherwise e.g. the shell would be left unusable after a crash)
+	ttyProcessExited(pid);
+
 	// Check if any processes are waiting due to waitpid syscall
 	for(ProcManPid waiterPid=0; waiterPid<ProcManPidMax; ++waiterPid) {
 		ProcManProcess *waiterProcess=procManGetProcessByPid(waiterPid);
@@ -2563,6 +2566,9 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				switch(command) {
 					case BytecodeSyscallIdIoctlCommandDevTtyS0SetEcho:
 						ttySetEcho((data!=0));
+					break;
+					case BytecodeSyscallIdIoctlCommandDevTtyS0SetRaw:
+						ttySetRaw((data!=0), procManGetPidFromProcess(process));
 					break;
 					default:
 						kernelLog(LogTypeWarning, kstrP("invalid ioctl syscall command %u (local fd %u, global fd %u, device '%s'), process %u (%s)\n"), command, localFd, globalFd, procManScratchBufPath0, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
