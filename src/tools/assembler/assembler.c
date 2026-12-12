@@ -1031,6 +1031,18 @@ bool assemblerProgramParseLines(AssemblerProgram *program) {
 							case 't':
 								instruction->d.define.data[instruction->d.define.len++]='\t';
 							break;
+							case 'r':
+								instruction->d.define.data[instruction->d.define.len++]='\r';
+							break;
+							case '0':
+								instruction->d.define.data[instruction->d.define.len++]='\0';
+							break;
+							case '\\':
+								instruction->d.define.data[instruction->d.define.len++]='\\';
+							break;
+							default:
+								printf("warning: unknown escape sequence '\\%c' in string (line %u), ignoring\n", *dataChar, instruction->lineIndex+1);
+							break;
 						}
 					} else {
 						// Append character
