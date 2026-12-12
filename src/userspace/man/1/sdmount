@@ -1,0 +1,21 @@
+SDMOUNT(1) - User Commands
+
+NAME
+      sdmount - register an SD card reader and mount the card at /media/sd
+
+SYNOPSIS
+      sdmount SLOT CS [DI DO CLK]
+
+DESCRIPTION
+      Registers an SD card reader in the given HW device slot, with the given pins (see hwreg(1)), mounts the card at /dev/sd, its first partition at /dev/sd1, and the FAT volume in that at /media/sd - where man(1) looks for the extras (see man 7 sdcard).
+
+      Give just CS for a reader on the hardware SPI bus, or all four pins for a reader with its own bus.
+
+      Cards without a partition table need these steps done by hand instead (see man 7 sdcard). sdmount is a script, so it carries on after a failed step, whose error is printed.
+
+EXAMPLE
+      sdmount 0 D26 D28 D29 D30
+      echo sdmount 0 D26 D28 D29 D30 >> /etc/startup   (to do it at boot)
+
+SEE ALSO
+      hwreg(1), hwsdmnt(1), mount(1), sdcard(7)

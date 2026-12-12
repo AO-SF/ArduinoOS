@@ -3,6 +3,7 @@
 1/hwreg
 1/hwinfo
 1/hwsdmnt
+1/sdmount
 1/mount
 1/unmount
 7/sdcard

@@ -45,7 +45,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 - Comparison is done with `cmp` (which sets a bitmask in the destination register) followed by `skipXX` (which skips the next N instructions if a bit is set).
 - **Process address space (64 KB)**: `0x0000-0x7FFF` is read-only and maps directly onto the executable file ("progmem"); `0x8000` upwards is RAM, which grows on demand as it is written; the top 1 KB (`0xFC00-0xFFFF`, `ProcManEnvVarsVirtualOffset`) is mapped to the env-var area holding argv, pwd and PATH strings. See `images/ArdOsBytecodeMemoryLayoutV2.png`.
 - Exec limits: each argument, and the PATH and pwd env vars, must fit in `KernelFsPathMax` bytes and argv+pwd+PATH together in 255 bytes (`ProcManEnvVarDataLenMax`, since `envVarDataLen` is 8 bits); otherwise exec fails and returns to the caller.
-- `sh SCRIPT ARGS...` runs one script, replacing `$1`-`$9` in each line with its arguments, then exits. The script's last command (unless in the background or piped) is exec'd in place of the shell, saving a process (httpd's CGI scripts need this to fit in /tmp).
+- `/etc/startup` (from `src/userspace/bin/startup.sh`, in the 1 KB EEPROM `/etc` volume) is kept short so lines can be appended with `echo ... >> /etc/startup` - e.g. `sdmount` (a script in `/usr/bin`) and `sh /media/sd/extras/datalog.sh NETWORK PASSWORD`. `sh SCRIPT ARGS...` runs one script, replacing `$1`-`$9` in each line with its arguments, then exits. The script's last command (unless in the background or piped) is exec'd in place of the shell, saving a process (httpd's CGI scripts need this to fit in /tmp).
 - Executables start with the magic bytes `//` (which also decode as a harmless instruction). Files starting with `#!` are run via the named interpreter (e.g. `#!/bin/sh`), which receives the script's absolute path as argv[1] followed by the original arguments.
 
 ### Processes (`procman.c`)
@@ -105,7 +105,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 A case fails if the output differs, the kernel crashes, a sanitizer reports an error (including memory leaks), or it times out. To create the expected output for a new case, run `tests/run --update NAME` and **check the result by hand** before committing it. Add a test for every bug fix.
 
-`make test` also runs `tests/checkpintable` (see above) and `tests/checklogformats`, which checks every `kernelLog`/`kernelFatalError` call's arguments against its `kstrP` format string (with clang, and with avr-gcc if installed, where `int` is 16 bits - use `PRIu32` etc. for 32-bit values). On the Arduino formats are handled by `vfprintf_PF` (`avrlib.c`), which supports only `u i d x X c s p %` with an optional `0` flag, single-digit width and `l` (plus `llu`).
+`make test` also runs `tests/checkpintable` (see above), `tests/checkscriptlines` (no line of a built-in shell script may exceed the 127 characters sh accepts - comments included) and `tests/checklogformats`, which checks every `kernelLog`/`kernelFatalError` call's arguments against its `kstrP` format string (with clang, and with avr-gcc if installed, where `int` is 16 bits - use `PRIu32` etc. for 32-bit values). On the Arduino formats are handled by `vfprintf_PF` (`avrlib.c`), which supports only `u i d x X c s p %` with an optional `0` flag, single-digit width and `l` (plus `llu`).
 
 Arduino-only behaviour (timers, EEPROM, SPI, interrupts) cannot be tested this way.
 

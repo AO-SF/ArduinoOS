@@ -85,6 +85,7 @@ echo "	Creating /usr/bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/man.s ./tmp/mockups/usrbinmockup/man
 ./bin/aosf-asm ./src/userspace/bin/ps.s ./tmp/mockups/usrbinmockup/ps
 ./bin/aosf-asm ./src/userspace/bin/reset.s ./tmp/mockups/usrbinmockup/reset
+cp ./src/userspace/bin/sdmount.sh ./tmp/mockups/usrbinmockup/sdmount
 ./bin/aosf-asm ./src/userspace/bin/setpin.s ./tmp/mockups/usrbinmockup/setpin
 ./bin/aosf-asm ./src/userspace/bin/hwdereg.s ./tmp/mockups/usrbinmockup/hwdereg
 ./bin/aosf-asm ./src/userspace/bin/hwinfo.s ./tmp/mockups/usrbinmockup/hwinfo
@@ -142,7 +143,7 @@ done
 
 # and the example data logger web site and startup script (see man 7 sdcard)
 cp -r ./src/userspace/www ./extras/www
-cp ./src/userspace/bin/startup.example ./extras/startup.example
+cp ./src/userspace/bin/datalog.sh ./extras/datalog.sh
 
 # On the Arduino only the man pages listed in src/userspace/man/builtin are built into flash, the rest are only in the extras
 if [ "$1" == "arduino" ]

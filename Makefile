@@ -37,6 +37,7 @@ pc:
 test:
 	@./tests/checklogformats
 	@./tests/checkpintable
+	@./tests/checkscriptlines
 	@./tests/run
 
 install:

@@ -1,0 +1,4 @@
+echo sdmount 0 D26 D28 D29 D30 >> /etc/startup
+echo sh /media/sd/extras/datalogger.sh MYNET MYPASS >> /etc/startup
+cat /etc/startup
+ls /etc

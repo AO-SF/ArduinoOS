@@ -1,0 +1,10 @@
+#!/bin/bash
+# Checks that no line of a shell script built into the OS is longer than sh accepts (127 characters, see man 1 sh), as such lines are rejected when the script runs
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+status=0
+for f in "$ROOT"/src/userspace/bin/*.sh "$ROOT"/src/userspace/home/* "$ROOT"/src/userspace/www/cgi-bin/*; do
+	[ -f "$f" ] && [ "$(head -c2 "$f")" = "#!" ] || continue
+	if awk -v f="${f#$ROOT/}" 'length($0)>127 { print f ": line " NR " is " length($0) " characters (max 127)"; bad=1 } END { exit bad }' "$f"; then :; else status=1; fi
+done
+[ $status -eq 0 ] && echo "script lines ok"
+exit $status
