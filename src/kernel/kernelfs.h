@@ -105,6 +105,7 @@ bool kernelFsFileIsDir(const char *path);
 bool kernelFsFileIsDirEmpty(const char *path);
 bool kernelFsFileIsCharacter(const char *path);
 KernelFsFileOffset kernelFsFileGetLen(const char *path);
+KernelFsFileOffset kernelFsFileGetLenFd(KernelFsFd fd); // equivalent to kernelFsFileGetLen on the fd's path, but faster for files stored directly in RAM
 
 bool kernelFsFileCreate(const char *path);
 bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size);

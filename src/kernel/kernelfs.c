@@ -511,6 +511,24 @@ bool kernelFsFileIsCharacter(const char *path) {
 	return (device->common.type==KernelFsDeviceTypeCharacter);
 }
 
+KernelFsFileOffset kernelFsFileGetLenFd(KernelFsFd fd) {
+	assert(fd<KernelFsFdMax);
+
+	// Invalid fd?
+	if (kstrIsNull(kernelFsData.fdt[fd].path))
+		return 0;
+
+	// Fast path for files stored directly in RAM
+	const KernelFsDirectRegion *direct=kernelFsFileGetDirectCached(fd);
+	if (direct!=NULL)
+		return direct->len;
+
+	// Otherwise use path
+	char path[KernelFsPathMax];
+	kstrStrcpy(path, kernelFsData.fdt[fd].path);
+	return kernelFsFileGetLen(path);
+}
+
 KernelFsFileOffset kernelFsFileGetLen(const char *path) {
 	assert(path!=NULL);
 
@@ -1845,8 +1863,13 @@ bool kernelFsFileCanOpenMany(const char *path) {
 KernelFsDevice *kernelFsGetDeviceFromPath(const char *path) {
 	assert(path!=NULL);
 
-	KStr pathKStr=kstrAllocStatic((char *)path); // HACK: not const correct but kernelFsGetDeviceFromPathKStr doesn't modify its argument so this is safe
-	return kernelFsGetDeviceFromPathKStr(pathKStr);
+	// Note: we use kstrStrcmp rather than kernelFsGetDeviceFromPathKStr as it is much faster for mount points stored in flash
+	for(KernelFsDeviceIndex i=0; i<KernelFsDevicesMax; ++i) {
+		KernelFsDevice *device=&kernelFsData.devices[i];
+		if (device->common.type!=KernelFsDeviceTypeNB && kstrStrcmp(path, device->common.mountPoint)==0)
+			return device;
+	}
+	return NULL;
 }
 
 KernelFsDevice *kernelFsGetDeviceFromPathKStr(KStr path) {
@@ -1876,14 +1899,13 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subP
 		if (device->common.type==KernelFsDeviceTypeNB)
 			continue;
 
-		// Cannot be better than current best?
-		unsigned deviceMountPointLen=kstrStrlen(device->common.mountPoint);
-		if (deviceMountPointLen<=bestMatchLen || deviceMountPointLen>pathLen)
+		// Mount point must be a prefix of the path (i.e. the whole mount point must match), and longer than the current best
+		// (we avoid computing the mount point's length as this is slow for those stored in flash)
+		unsigned deviceMountPointLen=kstrMatchLen(path, device->common.mountPoint);
+		if (deviceMountPointLen<=bestMatchLen || kstrGetChar(device->common.mountPoint, deviceMountPointLen)!='\0')
 			continue;
 
-		// Mount point must be a prefix of the path, ending at a component boundary (the root directory '/' is a prefix of everything)
-		if (kstrMatchLen(path, device->common.mountPoint)!=deviceMountPointLen)
-			continue;
+		// Mount point must end at a component boundary (the root directory '/' is a prefix of everything)
 		if (deviceMountPointLen>1 && path[deviceMountPointLen]!='\0' && path[deviceMountPointLen]!='/')
 			continue;
 
@@ -1959,14 +1981,12 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(const KStr *path, KStr *s
 		if (device->common.type==KernelFsDeviceTypeNB)
 			continue;
 
-		// Cannot be better than current best?
-		unsigned deviceMountPointLen=kstrStrlen(device->common.mountPoint);
-		if (deviceMountPointLen<=bestMatchLen || deviceMountPointLen>pathLen)
+		// Mount point must be a prefix of the path (i.e. the whole mount point must match), and longer than the current best
+		unsigned deviceMountPointLen=kstrDoubleMatchLen(*path, device->common.mountPoint);
+		if (deviceMountPointLen<=bestMatchLen || kstrGetChar(device->common.mountPoint, deviceMountPointLen)!='\0')
 			continue;
 
-		// Mount point must be a prefix of the path, ending at a component boundary (the root directory '/' is a prefix of everything)
-		if (kstrDoubleMatchLen(*path, device->common.mountPoint)!=deviceMountPointLen)
-			continue;
+		// Mount point must end at a component boundary (the root directory '/' is a prefix of everything)
 		char nextChar=kstrGetChar(*path, deviceMountPointLen);
 		if (deviceMountPointLen>1 && nextChar!='\0' && nextChar!='/')
 			continue;

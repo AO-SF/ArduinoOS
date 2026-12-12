@@ -824,10 +824,7 @@ KernelFsFileOffset kernelMountCircBufGetBufferSize(KernelFsFd deviceFd) {
 }
 
 KernelFsFileOffset kernelMountCircBufGetBackingSize(KernelFsFd deviceFd) {
-	KStr backingFilePath=kernelFsGetFilePath(deviceFd);
-	char backingFilePathC[KernelFsPathMax];
-	kstrStrcpy(backingFilePathC, backingFilePath);
-	return kernelFsFileGetLen(backingFilePathC);
+	return kernelFsFileGetLenFd(deviceFd);
 }
 
 KernelFsFileOffset kernelMountCircBufIncOffset(KernelFsFd deviceFd, KernelFsFileOffset offset) {
