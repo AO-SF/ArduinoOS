@@ -11,7 +11,7 @@ SYNOPSIS
 DESCRIPTION
       Controls the ATWINC1500 WiFi module registered in the given HW device slot (see hwreg, using type winc1500).
 
-      With only a slot, prints the connection state: disconnected (with the reason the last connection failed, if any), connecting, connected while waiting for an IP address, or connected with the IP address.
+      With only a slot, prints the connection state: disconnected (with the reason the last connection failed, if any), connecting, connected while waiting for an IP address, or connected with the IP address and signal strength (in dBm, with a rough description: excellent above -50, good to -60, fair to -70, otherwise weak - a weak signal can make joining and connections unreliable).
 
       With an SSID, joins that network, using WPA/WPA2 if a password is given (8-63 characters, or a 64 digit hex key) or as an open network if not. Waits up to 30 seconds for an IP address, then prints the state as above. A failed attempt is retried (up to 3 attempts), as the module sometimes fails to join (usually reporting a wrong password) when the details are correct - so a wrong password takes around 15 seconds to be reported.
 

@@ -595,6 +595,12 @@ uint16_t hwDeviceWinc1500SocketGetStatus(HwDeviceId id, uint16_t deviceNumber) {
 	return wincSocketGetStatus(&hwDevices[id].d.winc1500, deviceNumber-id*WincSocketsMax);
 }
 
+int8_t hwDeviceWinc1500GetRssi(HwDeviceId id) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
+		return 0;
+	return wincGetRssi(&hwDevices[id].d.winc1500);
+}
+
 bool hwDeviceWinc1500GetIpAddr(HwDeviceId id, uint8_t ip[4]) {
 	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
 		return false;

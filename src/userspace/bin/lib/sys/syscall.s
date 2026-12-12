@@ -91,6 +91,7 @@ const SyscallIdHwDeviceWinc1500SocketGetStatus 1807
 const SyscallIdHwDeviceWinc1500UdpOpen 1808
 const SyscallIdHwDeviceWinc1500PingStart 1809
 const SyscallIdHwDeviceWinc1500PingGetStatus 1810
+const SyscallIdHwDeviceWinc1500GetRssi 1811
 
 const SyscallIdInt32Add16 2048
 const SyscallIdInt32Add32 2049

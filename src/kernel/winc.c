@@ -49,6 +49,9 @@
 #define WincHifOpWifiDisconnect 43
 #define WincHifOpWifiConStateChanged 44 // payload: state (0 disconnected, 1 connected), error code, 2 bytes padding
 #define WincHifOpWifiDhcpConf 50 // payload: IP address, gateway, DNS server, subnet mask, lease time (4 bytes each)
+#define WincHifOpWifiReqCurrentRssi 3 // no payload
+#define WincHifOpWifiRespCurrentRssi 4 // payload: signal strength of the network we are connected to (int8_t, dBm) - only 1 byte long
+#define WincRssiIntervalMs 5000 // how often to ask for the signal strength while online
 #define WincHifOpWifiSysTime 27 // payload: 16 bit year, month, day, hour, minute, second (UTC, from the module's SNTP client, sent once online)
 
 // Socket messages (group 2)
@@ -146,6 +149,7 @@ uint32_t wincSocketFsFunctor(KernelFsDeviceFunctorType type, void *userData, uin
 bool wincSendBegin(Winc *winc, uint8_t group, uint8_t opcode, uint16_t len, uint32_t *addr); // len is of the payload, on success *addr is the buffer address (the payload should be written after the header)
 bool wincSendEnd(Winc *winc, uint32_t addr);
 bool wincReadMacAddress(Winc *winc);
+void wincRequestRssi(Winc *winc); // asks the module for the signal strength (the reply is handled by wincHandleMessage)
 
 static inline uint8_t wincSpiRead(void) { return spiTransmitByte(0x00); } // the module expects zeros to be sent while reading
 
@@ -187,6 +191,8 @@ bool wincInit(Winc *winc, uint8_t slaveSelectPin, uint8_t resetPin, uint8_t enab
 	winc->firmwareVersion=0;
 	memset(winc->macAddress, 0, sizeof(winc->macAddress));
 	winc->sockets=NULL;
+	winc->rssi=0;
+	winc->rssiRequestTime=0;
 
 	// Reset module: deselect, hold in reset while enabling, then release reset
 	pinWrite(slaveSelectPin, true);
@@ -275,6 +281,10 @@ void wincTick(Winc *winc) {
 	// Not running?
 	if (winc->chipId==WincChipIdNone)
 		return;
+
+	// Ask for the signal strength now and then while online
+	if (winc->wifiState==WincWifiStateOnline && (uint16_t)(((uint16_t)ktimeGetMonotonicMs())-winc->rssiRequestTime)>=WincRssiIntervalMs)
+		wincRequestRssi(winc);
 
 	// Send any requests sockets are waiting to make
 	wincSocketsUpdate(winc);
@@ -580,6 +590,11 @@ uint8_t wincGetWifiError(const Winc *winc) {
 	return winc->wifiError;
 }
 
+int8_t wincGetRssi(const Winc *winc) {
+	assert(winc!=NULL);
+	return winc->rssi;
+}
+
 const uint8_t *wincGetIpAddress(const Winc *winc) {
 	assert(winc!=NULL);
 	return winc->ipAddress;
@@ -685,6 +700,13 @@ bool wincReadMacAddress(Winc *winc) {
 	return true;
 }
 
+void wincRequestRssi(Winc *winc) {
+	winc->rssiRequestTime=ktimeGetMonotonicMs();
+	uint32_t addr;
+	if (!wincSendBegin(winc, WincHifGroupWifi, WincHifOpWifiReqCurrentRssi, 0, &addr) || !wincSendEnd(winc, addr))
+		kernelLog(LogTypeWarning, kstrP("winc: could not request signal strength\n"));
+}
+
 bool wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr, uint16_t len) {
 	if (group==WincHifGroupIp)
 		return wincHandleSocketMessage(winc, opcode, addr, len);
@@ -706,14 +728,19 @@ bool wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr,
 		} else {
 			winc->wifiState=WincWifiStateDisconnected;
 			winc->wifiError=data[1];
+			winc->rssi=0;
 			memset(winc->ipAddress, 0, sizeof(winc->ipAddress));
 			if (winc->sockets!=NULL)
 				wincSocketsCloseAll(winc, false); // so that readers see end of file
 			kernelLog(LogTypeInfo, kstrP("winc: disconnected (error %u)\n"), data[1]);
 		}
+	} else if (group==WincHifGroupWifi && opcode==WincHifOpWifiRespCurrentRssi && len>=1 && wincReadBlock(winc, addr, data, 2)) { // (block reads must be at least 2 bytes)
+		if (winc->wifiState==WincWifiStateConnected || winc->wifiState==WincWifiStateOnline)
+			winc->rssi=(int8_t)data[0];
 	} else if (group==WincHifGroupWifi && opcode==WincHifOpWifiDhcpConf && len>=4 && wincReadBlock(winc, addr, data, 4)) {
 		memcpy(winc->ipAddress, data, 4); // already in network order
 		winc->wifiState=WincWifiStateOnline;
+		wincRequestRssi(winc);
 		kernelLog(LogTypeInfo, kstrP("winc: got IP address %u.%u.%u.%u\n"), data[0], data[1], data[2], data[3]);
 	} else
 		kernelLog(LogTypeInfo, kstrP("winc: ignoring message group=%u opcode=%u len=%u\n"), group, opcode, len);

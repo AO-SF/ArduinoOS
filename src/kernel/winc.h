@@ -60,6 +60,8 @@ typedef struct {
 	uint8_t wifiState; // WincWifiState
 	uint8_t wifiError; // error code from the module for the last failed connection (or disconnection), 0 if none
 	uint8_t ipAddress[4];
+	int8_t rssi; // signal strength in dBm (always negative), 0 if unknown
+	uint16_t rssiRequestTime; // (truncated) monotonic time in ms we last asked for the signal strength
 	WincSockets *sockets; // malloc'd when the first socket is opened
 } Winc;
 
@@ -86,6 +88,7 @@ bool wincDisconnect(Winc *winc);
 WincWifiState wincGetWifiState(const Winc *winc);
 uint8_t wincGetWifiError(const Winc *winc);
 const uint8_t *wincGetIpAddress(const Winc *winc); // 4 bytes, all 0 unless online
+int8_t wincGetRssi(const Winc *winc); // signal strength in dBm of the network we are connected to, 0 if unknown (updated every few seconds while online)
 
 // Opens a TCP connection (or for UDP, a socket which sends to and receives from) the given host (a name, looked up with DNS, or a dotted IP address) and port, which is exposed as a character device file /dev/tcpN or /dev/udpN (where N is deviceNumberBase plus the socket's index).
 // Returns N, or WincSocketInvalid on failure (e.g. not online, no free sockets, bad host). Connecting continues in the background - until connected, reads and writes on the file wait.

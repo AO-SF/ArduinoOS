@@ -29,6 +29,11 @@ db noDeviceStr 'no WiFi module registered in that slot (see hwreg)\n',0
 db connectFailedStr 'could not connect (check slot, SSID and password)\n',0
 db disconnectFailedStr 'could not disconnect\n',0
 db timeoutStr 'timed out: ',0
+db signalStr ', signal ',0
+db signalStrExcellent 'dBm (excellent)',0
+db signalStrGood 'dBm (good)',0
+db signalStrFair 'dBm (fair)',0
+db signalStrWeak 'dBm (weak)',0
 
 ab slot 1
 ab ipBuf 4
@@ -311,6 +316,43 @@ mov r0 ipBuf
 inc3 r0
 load8 r0 r0
 call putdec
+
+; Signal strength (if known yet), with a rough description
+mov r0 SyscallIdHwDeviceWinc1500GetRssi
+mov r1 slot
+load8 r1 r1
+syscall
+cmp r1 r0 r0
+skipneqz r1
+jmp printStatusEnd
+push16 r0
+mov r0 signalStr
+call puts0
+pop16 r0
+push16 r0
+call putdecsigned
+pop16 r0
+mov r1 0
+sub r0 r1 r0 ; negate to get a positive value, e.g. 55 for -55dBm
+mov r1 signalStrExcellent
+mov r2 50
+cmp r2 r0 r2
+skipgt r2
+jmp printStatusSignal
+mov r1 signalStrGood
+mov r2 60
+cmp r2 r0 r2
+skipgt r2
+jmp printStatusSignal
+mov r1 signalStrFair
+mov r2 70
+cmp r2 r0 r2
+skipgt r2
+jmp printStatusSignal
+mov r1 signalStrWeak
+label printStatusSignal
+mov r0 r1
+call puts0
 
 label printStatusEnd
 mov r0 '\n'
