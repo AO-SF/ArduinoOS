@@ -54,6 +54,14 @@ done
 # Add accessor functions for each volume's mount point, data pointer and size.
 # Note: these are functions with switch statements rather than a table because the Arduino data pointers can only be deciphered at run-time (so a table would have to live in RAM).
 echo "#define commonProgmemCount ${#progmemNames[@]}" >> "commonprogmem.h"
+
+# Note whether the /lib volumes were built, so the kernel only creates the /lib directories if needed
+if ls progmem_lib_*.h > /dev/null 2>&1
+then
+	echo "#define commonProgmemHasLib 1" >> "commonprogmem.h"
+else
+	echo "#define commonProgmemHasLib 0" >> "commonprogmem.h"
+fi
 echo "" >> "commonprogmem.h"
 
 echo "static KStr commonProgmemGetMountPoint(uint8_t i) {" >> "commonprogmem.h"

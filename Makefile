@@ -12,7 +12,7 @@ arduino:
 	@cd src/tools/minifsbuilder && make --quiet
 	@cd src/tools/diskcreator && make --quiet
 	@echo "Running builder script..."
-	@./builder
+	@./builder arduino
 	@echo "Compiling kernel..."
 	@cd src/kernel && make --quiet clean # HACK as minifsbuilder and others make pc versions of some of the objects
 	@cd src/kernel && make --quiet arduino

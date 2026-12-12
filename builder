@@ -3,6 +3,8 @@
 # Stop on the first failure (e.g. a program which does not assemble) rather than building a kernel with missing files
 set -e
 
+# Usage: ./builder [arduino] - with 'arduino', volumes which are not useful on the device are left out of flash
+
 # Create mock directories
 echo "	Creating mockup directories in tmp..."
 
@@ -120,19 +122,24 @@ done
 # Build progmem volumes
 echo "	Formatting static PROGMEM data files from userspace files and mockups..."
 
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/curses" "_lib_curses" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/pin" "_lib_pin" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/dht22" "_lib_dht22" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/int32" "_lib_std_int32" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/io" "_lib_std_io" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/math" "_lib_std_math" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/mem" "_lib_std_mem" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/proc" "_lib_std_proc" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/rand" "_lib_std_rand" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/spi" "_lib_spi" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/str" "_lib_std_str" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/time" "_lib_std_time" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/sys" "_lib_sys" "./tmp/progmemdata"
+# The assembly library sources (/lib) are only useful for reading on the PC, as there is no assembler
+# inside the OS, so they are left out of the Arduino build where they would fill over a quarter of flash.
+if [ "$1" != "arduino" ]
+then
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/curses" "_lib_curses" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/pin" "_lib_pin" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/dht22" "_lib_dht22" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/int32" "_lib_std_int32" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/io" "_lib_std_io" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/math" "_lib_std_math" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/mem" "_lib_std_mem" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/proc" "_lib_std_proc" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/rand" "_lib_std_rand" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/spi" "_lib_spi" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/str" "_lib_std_str" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/time" "_lib_std_time" "./tmp/progmemdata"
+	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/sys" "_lib_sys" "./tmp/progmemdata"
+fi
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrman1mockup" "_usr_man_1" "./tmp/progmemdata"
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrman2mockup" "_usr_man_2" "./tmp/progmemdata"
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrman3mockup" "_usr_man_3" "./tmp/progmemdata"

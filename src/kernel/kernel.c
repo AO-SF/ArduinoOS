@@ -427,8 +427,10 @@ void kernelBoot(LogLevel logLevel) {
 	error=false;
 	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/"));
 	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/dev"));
-	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/lib"));
-	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/lib/std"));
+	if (commonProgmemHasLib) { // assembly library sources, left out of the Arduino build (see builder)
+		error|=!kernelFsAddDirectoryDeviceFile(kstrP("/lib"));
+		error|=!kernelFsAddDirectoryDeviceFile(kstrP("/lib/std"));
+	}
 	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/media"));
 	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/usr"));
 	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/usr/man"));
