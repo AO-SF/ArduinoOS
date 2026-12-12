@@ -36,7 +36,7 @@ The PC kernel accepts the following optional arguments:
 
 * ``--Winfo``, ``--Wwarning`` (default), ``--Werror``, ``--Wnone`` - set the kernel logging level
 * ``--profile`` - write per-process instruction counts to ``profile.*`` files when each process exits
-* ``--mountfile DEST SRC`` - expose the host file ``SRC`` as a read-only file at ``DEST`` inside the virtual filesystem (e.g. ``--mountfile /media/prog ./prog.bin``), handy for running a freshly assembled program
+* ``--mountfile DEST SRC`` - expose the host file ``SRC`` as a read-only file at ``DEST`` inside the virtual filesystem (e.g. ``--mountfile /media/prog ./prog.bin``), handy for running a freshly assembled program (``--mountfilerw DEST SRC`` is the same but writable, e.g. for a FAT disk image)
 * ``--noecho`` - do not echo terminal input back to the screen (useful when piping input in, as the tests do)
 
 ## Arduino

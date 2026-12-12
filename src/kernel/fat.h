@@ -26,6 +26,11 @@ typedef struct {
 	uint16_t rootDirSector;
 	uint16_t firstDataSector;
 
+	uint16_t rootEntCnt; // number of entries in the (fixed size) root directory
+	uint16_t fatSizeSectors; // size of each copy of the FAT
+	uint16_t maxCluster; // highest valid data cluster number
+	uint8_t numFats; // number of copies of the FAT (all are updated when writing)
+
 	uint8_t type;
 	uint8_t sectorsPerCluster;
 } Fat;
@@ -57,6 +62,11 @@ uint32_t fatFileGetLen(const Fat *fs, const char *path);
 // IO functions
 ////////////////////////////////////////////////////////////////////////////////
 
+// Note: names are case-insensitive. Long (VFAT) names can be read, but new files must have 8.3 names (an all lowercase name is fine, mixed case is stored as uppercase).
 uint16_t fatFileRead(const Fat *fs, KStr path, uint32_t readOffset, uint8_t *data, uint16_t len);
+uint16_t fatFileWrite(const Fat *fs, KStr path, uint32_t writeOffset, const uint8_t *data, uint16_t len); // does not extend the file - see fatFileResize
+bool fatFileResize(const Fat *fs, KStr path, uint32_t newSize); // new space is zeroed
+bool fatFileCreate(const Fat *fs, KStr path, uint32_t size); // fails if path exists, or the name is not a valid 8.3 name
+bool fatFileDelete(const Fat *fs, KStr path); // directories must be empty
 
 #endif

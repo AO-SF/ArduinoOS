@@ -33,7 +33,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 - `make pc` - builds tools, runs `builder`, then the PC kernel at `bin/kernel`.
 - `make arduino` - same but cross-compiles the kernel with avr-gcc and produces `bin/kernel.hex`. `make upload` flashes it (and the `eeprom` image) via avrdude on `/dev/ttyACM0`.
-- Run the PC kernel **from the repo root** (it opens `./eeprom` and writes `./kernel.log`): `./bin/kernel`. Useful options: `--Winfo` (verbose log), `--profile`, `--mountfile /media/x hostfile` (expose a host file read-only inside the VM - handy for running a freshly assembled test binary), `--noecho` (don't echo terminal input; used by the tests).
+- Run the PC kernel **from the repo root** (it opens `./eeprom` and writes `./kernel.log`): `./bin/kernel`. Useful options: `--Winfo` (verbose log), `--profile`, `--mountfile /media/x hostfile` (expose a host file read-only inside the VM - handy for running a freshly assembled test binary; `--mountfilerw` is the same but writable), `--noecho` (don't echo terminal input; used by the tests).
 - The kernel's build always needs `builder` to have run first because it `#include`s the generated `tmp/progmemdata/*.h`.
 - The top-level Makefile runs `make clean` in `src/kernel` between tool and kernel builds because both share object file names; don't remove that.
 
@@ -62,6 +62,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 ### Filesystem (`kernelfs.c`, `minifs.c`, `fat.c`, `kernelmount.c`)
 - A flat table of **device files** (`KernelFsDevicesMax`): directories, character devices and block devices. Block devices have a format: MiniFs (a directory of files), flat file, or FAT.
 - **MiniFs** is the project's own tiny filesystem: no sub-directories, files allocated in 128-byte blocks (`MINIFSFACTOR`), max 32 KB volume. Used for all the built-in read-only volumes (stored in flash), `/etc` (EEPROM), `/home` (EEPROM, mounted from `/dev/eeprom` by `/etc/startup`) and `/tmp`.
+- **FAT** (`fat.c`): FAT12/FAT16 only (FAT32 is refused at mount). Read-write: files can be created (8.3 names only, as long-name entries are not written), written within their size, resized (which allocates/frees clusters and updates every FAT copy) and deleted. Unlike MiniFs it has sub-directories, so kernelfs looks FAT paths up with `kernelFsGetFatDeviceFromPath` rather than splitting into dirname/basename. A `Fat` struct is re-mounted (BPB read) for every operation, like MiniFs.
 - `kernelmount.c` implements the `mount` syscall: mounting a file as MiniFs, flat file, FAT, an MBR partition, or a circular buffer (character device - this is how pipes work: `/tmp/pipeN` backing file mounted at `/dev/pipeN`).
 - Paths are always absolute and normalised inside the kernel. Max path length is `KernelFsPathMax` (64 bytes including the terminator; `PathMax` in userspace). File syscalls read user paths with `procManProcessMemoryReadPathAbs`, which resolves relative paths against the process's pwd (and `openat` against an open directory's path), so userspace does not need to build absolute paths. A path that does not fit is replaced by the empty string (always invalid) so the syscall fails - never truncated.
 - The read-only volumes are generated at build time: `builder` assembles programs into `tmp/mockups/*`, `aosf-minifsbuilder` turns each into a C header in `tmp/progmemdata/`, and `builderprogmem` writes `commonprogmem.h` which `kernelBoot` uses to mount them. To add a new volume, add a line to `builder`; no kernel changes are needed.
@@ -97,7 +98,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 - `NAME.in` - lines typed into the shell (`shutdown` is appended automatically). A line `#wait N` pauses for N seconds instead of being typed.
 - `NAME.s` - optional test program, assembled with `-Isrc/userspace/bin` and mounted at `/media/t`.
-- `NAME.bin` - optional raw file to mount at `/media/t` instead of a program.
+- `NAME.bin` - optional raw file to mount at `/media/t` instead of a program (`NAME.rwbin` to mount it writable, e.g. a FAT image for write tests; the case gets its own copy).
 - `NAME.expected` - expected terminal output (input is not echoed).
 
 A case fails if the output differs, the kernel crashes, a sanitizer reports an error (including memory leaks), or it times out. To create the expected output for a new case, run `tests/run --update NAME` and **check the result by hand** before committing it. Add a test for every bug fix.

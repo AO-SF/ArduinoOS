@@ -115,6 +115,7 @@ int main(void) {
 typedef struct {
 	const char *virtualDestPath;
 	const char *hostSrcPath;
+	bool writable;
 } KernelExternalMountEntry;
 
 int main(int argc, char **argv) {
@@ -127,10 +128,11 @@ int main(int argc, char **argv) {
 	for(int i=1; i<argc; ++i) {
 		if (strcmp(argv[i], "--profile")==0)
 			kernelFlagProfile=true;
-		else if (strcmp(argv[i], "--mountfile")==0) {
+		else if (strcmp(argv[i], "--mountfile")==0 || strcmp(argv[i], "--mountfilerw")==0) {
+			bool writable=(strcmp(argv[i], "--mountfilerw")==0);
 			if (i+2>=argc) {
 				// Not enough args
-				printf("Warning: not enough arguments for --mountfile option (expect: host src and virtual dest)\n");
+				printf("Warning: not enough arguments for %s option (expect: virtual dest and host src)\n", argv[i]);
 			} else {
 				// Grab paths from arguments
 				const char *virtualDestPath=argv[++i];
@@ -145,6 +147,7 @@ int main(int argc, char **argv) {
 
 					externalMountEntries[externalMountEntryCount].virtualDestPath=virtualDestPath;
 					externalMountEntries[externalMountEntryCount].hostSrcPath=hostSrcPath;
+					externalMountEntries[externalMountEntryCount].writable=writable;
 					++externalMountEntryCount;
 				}
 			}
@@ -190,7 +193,7 @@ int main(int argc, char **argv) {
 		fclose(file);
 
 		// Add block device
-		if (kernelFsAddBlockDeviceFile(kstrC(entry->virtualDestPath), &kernelExternalMountGenericFsFunctor, (void *)entry->hostSrcPath, KernelFsBlockDeviceFormatFlatFile, fileSize, false))
+		if (kernelFsAddBlockDeviceFile(kstrC(entry->virtualDestPath), &kernelExternalMountGenericFsFunctor, (void *)entry->hostSrcPath, KernelFsBlockDeviceFormatFlatFile, fileSize, entry->writable))
 			kernelLog(LogTypeInfo, kstrP("mounted external file '%s' to '%s' (size %u)\n"), entry->hostSrcPath, entry->virtualDestPath, fileSize);
 		else
 			kernelLog(LogTypeWarning, kstrP("could not mount external file '%s' to '%s' (could not create virtual block device)\n"), entry->hostSrcPath, entry->virtualDestPath);

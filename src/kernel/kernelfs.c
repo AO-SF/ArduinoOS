@@ -92,6 +92,8 @@ KernelFsDevice *kernelFsGetDeviceFromPathKStr(KStr path);
 KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subPath); // if a device is found and subPath is non-NULL, then *subPath is set to point into path after the device's mount point
 KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(const KStr *path, KStr *subPath); // if a device is found and subPath is non-NULL, then *subPath is set to point into path after the device's mount point (so *path must outlive *subPath)
 KernelFsDeviceIndex kernelFsGetDeviceIndexFromDevice(const KernelFsDevice *device);
+KernelFsDevice *kernelFsGetFatDeviceFromPath(const char *path, char **subPath); // if path is within (but not the mount point of) a FAT volume, returns the device and sets *subPath to the path within the volume, otherwise returns NULL
+bool kernelFsFatGetChildN(KernelFsDevice *device, KStr subPath, unsigned childNum, char childPath[KernelFsPathMax]); // childPath should initially hold the directory path, the child's name is appended (children whose full path would be too long are skipped)
 
 KernelFsDevice *kernelFsAddDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor, void *userData, KernelFsDeviceType type, bool writable);
 void kernelFsRemoveDeviceFileRaw(KernelFsDevice *device);
@@ -484,6 +486,18 @@ KernelFsFileOffset kernelFsFileGetLen(const char *path) {
 	if (!kernelFsPathIsValid(path))
 		return 0;
 
+	// Within a FAT volume? (these can have sub-directories so are handled separately)
+	char *fatSubPath;
+	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
+	if (fatDevice!=NULL) {
+		Fat fat;
+		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (fatDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), fatDevice))
+			return 0;
+		KernelFsFileOffset res=fatFileGetLen(&fat, fatSubPath);
+		fatUnmount(&fat);
+		return res;
+	}
+
 	// Is this a virtual device file?
 	KernelFsDevice *device=kernelFsGetDeviceFromPath(path);
 	if (device!=NULL) {
@@ -540,7 +554,7 @@ KernelFsFileOffset kernelFsFileGetLen(const char *path) {
 						return 0;
 					break;
 					case KernelFsBlockDeviceFormatFat:
-						// TODO: this for Fat file system support
+						// Handled above
 						return 0;
 					break;
 					case KernelFsBlockDeviceFormatNB:
@@ -577,6 +591,22 @@ bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 
 	++kernelFsLayoutGeneration;
 
+	// Invalid path?
+	if (!kernelFsPathIsValid(path))
+		return false;
+
+	// Within a FAT volume? (these can have sub-directories so are handled separately)
+	char *fatSubPath;
+	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
+	if (fatDevice!=NULL) {
+		Fat fat;
+		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (fatDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), fatDevice))
+			return false;
+		bool res=(fatDevice->common.writable && fatFileCreate(&fat, kstrS(fatSubPath), size));
+		fatUnmount(&fat);
+		return res;
+	}
+
 	// Find dirname and basename
 	char *dirname, *basename;
 	kernelFsPathSplitStatic(path, &dirname, &basename);
@@ -603,7 +633,7 @@ bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 						return false;
 					break;
 					case KernelFsBlockDeviceFormatFat:
-						// TODO: this for FAT file system support
+						// Handled above
 						return false;
 					break;
 					case KernelFsBlockDeviceFormatNB:
@@ -637,6 +667,18 @@ bool kernelFsFileDelete(const char *path) {
 	if (kernelFsFileIsOpen(path))
 		return false;
 
+	// Within a FAT volume? (these can have sub-directories so are handled separately)
+	char *fatSubPath;
+	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
+	if (fatDevice!=NULL) {
+		Fat fat;
+		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (fatDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), fatDevice))
+			return false;
+		bool res=(fatDevice->common.writable && fatFileDelete(&fat, kstrS(fatSubPath)));
+		fatUnmount(&fat);
+		return res;
+	}
+
 	// If this is a directory, check if empty
 	KernelFsDevice *device=kernelFsGetDeviceFromPath(path);
 	if (device!=NULL && kernelFsDeviceIsDir(device, "") && !kernelFsDeviceIsDirEmpty(device, ""))
@@ -655,7 +697,7 @@ bool kernelFsFileDelete(const char *path) {
 						// Nothing special to do
 					break;
 					case KernelFsBlockDeviceFormatFat:
-						// TODO: this for FAT file system support
+						// Nothing special to do
 					break;
 					case KernelFsBlockDeviceFormatNB:
 						assert(false);
@@ -699,7 +741,7 @@ bool kernelFsFileDelete(const char *path) {
 						return false;
 					break;
 					case KernelFsBlockDeviceFormatFat:
-						// TODO: this for FAT file system support
+						// Handled above
 						return false;
 					break;
 					case KernelFsBlockDeviceFormatNB:
@@ -761,6 +803,18 @@ bool kernelFsFileResize(const char *path, KernelFsFileOffset newSize) {
 	if (kernelFsFileIsOpen(path))
 		return false;
 
+	// Within a FAT volume? (these can have sub-directories so are handled separately)
+	char *fatSubPath;
+	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
+	if (fatDevice!=NULL) {
+		Fat fat;
+		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (fatDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), fatDevice))
+			return false;
+		bool res=(fatDevice->common.writable && fatFileResize(&fat, kstrS(fatSubPath), newSize));
+		fatUnmount(&fat);
+		return res;
+	}
+
 	// Is this a virtual device file?
 	if (kernelFsGetDeviceFromPath(path)!=NULL) {
 		// Cannot resize virtual devices
@@ -790,7 +844,7 @@ bool kernelFsFileResize(const char *path, KernelFsFileOffset newSize) {
 						return false;
 					break;
 					case KernelFsBlockDeviceFormatFat:
-						// TODO: this for FAT file system support
+						// Handled above
 						return false;
 					break;
 					case KernelFsBlockDeviceFormatNB:
@@ -1217,7 +1271,7 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 						return kernelFsDeviceInvokeFunctorBlockWrite(device, data, dataLen, offset);
 					break;
 					case KernelFsBlockDeviceFormatFat:
-						// TODO: this for FAT file system support
+						// These act as directories at the top level
 						return 0;
 					break;
 					case KernelFsBlockDeviceFormatNB:
@@ -1243,13 +1297,26 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 		assert(device!=kernelFsGetDeviceFromPathKStr(kernelFsData.fdt[fd].path));
 
 		// This fd is a child of the devices cached in the fdt
+		if (!device->common.writable)
+			return 0;
+
+		// FAT volumes can have sub-directories so use the path relative to the volume
+		if (device->common.type==KernelFsDeviceTypeBlock && device->block.format==KernelFsBlockDeviceFormatFat) {
+			if (dataLen>UINT16_MAX)
+				dataLen=UINT16_MAX;
+			KStr subPath=kstrO(&kernelFsData.fdt[fd].path, kstrStrlen(device->common.mountPoint)+1); // +1 to skip '/' also
+			Fat fat;
+			if (!fatMountFast(&fat, &kernelFsFatReadWrapper, &kernelFsFatWriteWrapper, device))
+				return 0;
+			KernelFsFileOffset res=fatFileWrite(&fat, subPath, offset, data, dataLen);
+			fatUnmount(&fat);
+			return res;
+		}
+
 		char *dirname, *basename;
 		kernelFsPathSplitStaticKStr(kernelFsGetFilePath(fd), &dirname, &basename);
 
 		assert(device==kernelFsGetDeviceFromPath(dirname));
-
-		if (!device->common.writable)
-			return 0;
 
 		switch(device->common.type) {
 			case KernelFsDeviceTypeBlock:
@@ -1270,7 +1337,7 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 						return 0;
 					break;
 					case KernelFsBlockDeviceFormatFat:
-						// TODO: this for FAT file system support
+						// Handled above
 						return 0;
 					break;
 					case KernelFsBlockDeviceFormatNB:
@@ -1389,20 +1456,10 @@ bool kernelFsDirectoryGetChild(KernelFsFd fd, unsigned childNum, char childPath[
 						// These are not directories
 						return false;
 					break;
-					case KernelFsBlockDeviceFormatFat: {
-						Fat fat;
-						if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (device->common.writable ? &kernelFsFatWriteWrapper : NULL), device))
-							return false;
-
+					case KernelFsBlockDeviceFormatFat:
 						kstrStrcpy(childPath, kernelFsData.fdt[fd].path);
-						strcat(childPath, "/");
-
-						bool res=fatDirGetChildN(&fat, kstrS((char *)""), childNum, childPath+strlen(childPath));
-
-						fatUnmount(&fat);
-
-						return res;
-					} break;
+						return kernelFsFatGetChildN(device, kstrS((char *)""), childNum, childPath);
+					break;
 					case KernelFsBlockDeviceFormatNB:
 						assert(false);
 					break;
@@ -1451,20 +1508,10 @@ bool kernelFsDirectoryGetChild(KernelFsFd fd, unsigned childNum, char childPath[
 						// These are not directories
 						return false;
 					break;
-					case KernelFsBlockDeviceFormatFat: {
-						Fat fat;
-						if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (device->common.writable ? &kernelFsFatWriteWrapper : NULL), device))
-							return false;
-
+					case KernelFsBlockDeviceFormatFat:
 						kstrStrcpy(childPath, kernelFsData.fdt[fd].path);
-						strcat(childPath, "/");
-
-						bool res=fatDirGetChildN(&fat, subPath, childNum, childPath+strlen(childPath));
-
-						fatUnmount(&fat);
-
-						return res;
-					} break;
+						return kernelFsFatGetChildN(device, subPath, childNum, childPath);
+					break;
 					case KernelFsBlockDeviceFormatNB:
 						assert(false);
 						return false;
@@ -1757,6 +1804,42 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subP
 	}
 
 	return bestDevice;
+}
+
+KernelFsDevice *kernelFsGetFatDeviceFromPath(const char *path, char **subPath) {
+	KernelFsDevice *device=kernelFsGetDeviceFromPathRecursive(path, subPath);
+	if (device==NULL || device->common.type!=KernelFsDeviceTypeBlock || device->block.format!=KernelFsBlockDeviceFormatFat || (*subPath)[0]=='\0')
+		return NULL;
+	return device;
+}
+
+bool kernelFsFatGetChildN(KernelFsDevice *device, KStr subPath, unsigned childNum, char childPath[KernelFsPathMax]) {
+	Fat fat;
+	if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (device->common.writable ? &kernelFsFatWriteWrapper : NULL), device))
+		return false;
+
+	strcat(childPath, "/");
+	size_t dirLen=strlen(childPath);
+
+	// Loop over children, skipping any whose full path would be too long
+	bool res=false;
+	unsigned found=0;
+	for(unsigned i=0; i<FATMAXFILES; ++i) {
+		char name[FATPATHMAX];
+		if (!fatDirGetChildN(&fat, subPath, i, name))
+			break;
+		if (dirLen+strlen(name)>=KernelFsPathMax)
+			continue;
+		if (found==childNum) {
+			strcpy(childPath+dirLen, name);
+			res=true;
+			break;
+		}
+		++found;
+	}
+
+	fatUnmount(&fat);
+	return res;
 }
 
 KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(const KStr *path, KStr *subPath) {

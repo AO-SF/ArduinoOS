@@ -79,6 +79,10 @@ for name in "${names[@]}"; do
 	elif [ -f "$CASES/$name.bin" ]; then
 		cp "$CASES/$name.bin" "$dir/t.bin"
 		mountArgs=(--mountfile /media/t "$dir/t.bin")
+	elif [ -f "$CASES/$name.rwbin" ]; then
+		cp "$CASES/$name.rwbin" "$dir/t.bin"
+		chmod u+w "$dir/t.bin"
+		mountArgs=(--mountfilerw /media/t "$dir/t.bin")
 	fi
 
 	# Input is the case's commands followed by shutdown

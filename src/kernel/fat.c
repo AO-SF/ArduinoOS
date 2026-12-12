@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <ctype.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,8 +18,8 @@ typedef enum {
 typedef enum {
 	FatDirEntryNameFirstByteUnusedFinal=0x00, // entry is free has never bene used
 	FatDirEntryNameFirstByteEscape0xE5=0x05, // file actually starts with 0xE5
-	FatDirEntryNameFirstByteUnusedDeleted=0x2E, // previously used entry which has since been deleted and is now free
-	FatDirEntryNameFirstByteDotEntry=0xE5, // . or ..
+	FatDirEntryNameFirstByteDotEntry=0x2E, // . or ..
+	FatDirEntryNameFirstByteUnusedDeleted=0xE5, // previously used entry which has since been deleted and is now free
 } FatDirEntryNameFirstByte;
 
 typedef enum {
@@ -40,6 +41,17 @@ typedef enum {
 	FatDirEntryAttributesReserved=0x80,
 } FatDirEntryAttributes;
 
+// Case flags stored in byte 12 of a directory entry by Windows NT and later (and Linux), allowing an all lowercase name or extension to be stored without a long name
+#define FatDirEntryCaseLowerBase 0x08
+#define FatDirEntryCaseLowerExt 0x10
+
+#define FatDirEntryAttributesLongName 0x0F // ReadOnly|Hidden|System|VolumeLabel, marks a VFAT long name entry
+
+#define FatDirEntryDefaultDate 0x0021 // 1980-01-01, used for new files as we do not necessarily know the real time
+
+#define FatClusterValueFree 0x0000u
+#define FatClusterValueEndOfChain 0xFFFFu // (masked to 0xFFF for FAT12)
+
 typedef enum {
 	FatClusterTypeError, // e.g. error reading from disk when determing type
 	FatClusterTypeFree, // unused
@@ -53,7 +65,11 @@ typedef enum {
 ////////////////////////////////////////////////////////////////////////////////
 
 uint32_t fatRead(const Fat *fs, uint32_t addr, uint8_t *data, uint32_t len);
-uint32_t fatWrite(const Fat *fs, uint32_t addr, uint8_t *data, uint32_t len);
+uint32_t fatWrite(const Fat *fs, uint32_t addr, const uint8_t *data, uint32_t len);
+bool fatWrite8(const Fat *fs, uint32_t addr, uint8_t value);
+bool fatWrite16(const Fat *fs, uint32_t addr, uint16_t value);
+bool fatWrite32(const Fat *fs, uint32_t addr, uint32_t value);
+bool fatWriteZeros(const Fat *fs, uint32_t addr, uint32_t len);
 
 bool fatRead8(const Fat *fs, uint32_t addr, uint8_t *value);
 bool fatRead16(const Fat *fs, uint32_t addr, uint16_t *value);
@@ -89,11 +105,27 @@ bool fatReadDirEntrySize(const Fat *fs, uint32_t dirEntryOffset, uint32_t *size)
 bool fatReadDirEntryFirstCluster(const Fat *fs, uint32_t dirEntryOffset, uint32_t *cluster);
 FatReadDirEntryNameResult fatReadDirEntryName(const Fat *fs, uint32_t dirEntryOffset,  char name[FATPATHMAX]);
 
+bool fatWriteClusterEntry(const Fat *fs, uint16_t cluster, uint16_t value); // updates all copies of the FAT
+uint16_t fatAllocCluster(const Fat *fs); // finds a free cluster and marks it as the end of a chain, returning 0 if the volume is full
+bool fatWriteDirEntryFirstCluster(const Fat *fs, uint32_t dirEntryOffset, uint16_t cluster);
+uint32_t fatGetChainLength(const Fat *fs, uint16_t firstCluster); // number of clusters in chain (0 if firstCluster is 0)
+uint16_t fatGetChainLastCluster(const Fat *fs, uint16_t firstCluster); // returns 0 if firstCluster is 0, or on error
+bool fatTruncateChain(const Fat *fs, uint32_t dirEntryOffset, uint32_t keepCount); // keeps the first keepCount clusters of the entry's chain, freeing the rest
+
+uint32_t fatDirGetFirstEntryOffset(const Fat *fs, uint16_t dirCluster); // dirCluster of 0 means the root directory
+uint32_t fatDirGetNextEntryOffset(const Fat *fs, uint16_t dirCluster, uint32_t offset); // follows the cluster chain for sub-directories, returns 0 at the end of the directory
+bool fatDirEntryIsFirstInRegion(const Fat *fs, uint32_t offset); // true if offset is the first entry of the root directory or of a cluster
+bool fatGetDirCluster(const Fat *fs, KStr path, unsigned pathLen, uint16_t *dirCluster); // finds the first cluster of the directory given by the first pathLen characters of path (0 for root)
+
+unsigned fatNameMatchesPath(const char *name, KStr path, unsigned pathOffset); // if name matches path (case-insensitively, from pathOffset up to the next '/' or end), returns length of name, otherwise 0
+bool fatIsShortNameChar(char c); // valid characters in 8.3 names (other than letters, which are converted to uppercase)
+bool fatMakeShortName(const char *name, uint8_t shortName[11], uint8_t *caseFlags); // converts name to the 8.3 form used in directory entries, returns false if not representable
+
 uint32_t fatGetFileDirEntryOffsetFromPath(const Fat *fs, const char *path); // returns 0 on failure
 uint32_t fatGetFileDirEntryOffsetFromPathKStr(const Fat *fs, KStr path); // returns 0 on failure
-uint32_t fatGetFileDirEntryOffsetFromPathKStrHelper(const Fat *fs, uint32_t currDirOffset, KStr path);
 
-uint16_t fatFileReadFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t readOffset, uint8_t *data, uint16_t len); // Returns number of bytes read
+uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t offset, uint8_t *data, uint16_t len, bool write); // Returns number of bytes read/written (writes do not extend the file)
+bool fatFileResizeFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t newSize);
 
 const char *fatTypeToString(FatType type);
 const char *fatClusterTypeToString(FatClusterType type);
@@ -145,6 +177,11 @@ bool fatMountFast(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 	uint16_t rootDirSizeSectors=((((uint32_t)bpbRootEntCnt)*32)+(fs->bytesPerSector-1))/fs->bytesPerSector; // size of root directory in sectors (actually 0 if FAT32)
 	uint32_t dataSectors=bpbTotSec-(bpbResvdSecCnt+(bpbNumFats*bpbFatSz)+rootDirSizeSectors);
 	uint32_t totalClusters=dataSectors/fs->sectorsPerCluster;
+
+	fs->rootEntCnt=bpbRootEntCnt;
+	fs->numFats=bpbNumFats;
+	fs->fatSizeSectors=(bpbFatSz>UINT16_MAX ? UINT16_MAX : bpbFatSz); // only FAT12/16 are supported, where this is 16 bits
+	fs->maxCluster=(totalClusters+1>UINT16_MAX ? UINT16_MAX : totalClusters+1);
 
 	fs->fatSector=bpbResvdSecCnt;
 	fs->rootDirSector=bpbResvdSecCnt+bpbNumFats*bpbFatSz; // TODO: this is wrong if FAT32 - need to read from extended bpb thing, want to make a fat32 volume to test with first
@@ -319,39 +356,18 @@ bool fatDirIsEmpty(const Fat *fs, KStr path) {
 bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath[FATPATHMAX]) {
 	assert(childNum<FATMAXFILES);
 
-	// Find start of directory containing this path
-	uint32_t baseOffset;
-	if (kstrStrlen(path)==0) {
-		// Root directory - simply lookup cached offset
-		baseOffset=fatGetRootDirOffset(fs);
-	} else {
-		// Sub-directory - lookup entry in parents table
-		uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
-		if (dirEntryOffset==0) // file does not exist
-			return false;
-
-		// Ensure this entry represents a directory which isn't marked as a 'volume label'
-		uint8_t attributes;
-		if (!fatReadDirEntryAttributes(fs, dirEntryOffset, &attributes) || (attributes & FatDirEntryAttributesVolumeLabel) || !(attributes & FatDirEntryAttributesSubDir))
-			return false;
-
-		// Read location of first data cluster associated with this entry
-		uint32_t firstCluster;
-		if (!fatReadDirEntryFirstCluster(fs, dirEntryOffset, &firstCluster))
-			return false;
-
-		// Calculate data offset from first cluster
-		baseOffset=fatGetOffsetForCluster(fs, firstCluster);
-	}
+	// Find first cluster of this directory
+	uint16_t dirCluster;
+	if (!fatGetDirCluster(fs, path, kstrStrlen(path), &dirCluster))
+		return false;
 
 	// Loop over directory entries
-	// TODO: allow sub-directories rather than assuming root dir
 	unsigned childI=0;
-	for(uint32_t offset=baseOffset; 1; offset+=32) {
+	for(uint32_t offset=fatDirGetFirstEntryOffset(fs, dirCluster); offset!=0; offset=fatDirGetNextEntryOffset(fs, dirCluster, offset)) {
 		// Read filename
 		switch(fatReadDirEntryName(fs, offset, childPath)) {
 			case FatReadDirEntryNameResultError:
-				// Give up (rather than trying the next entry, which would likely also fail, looping until the offset wraps around)
+				// Give up (rather than trying the next entry, which would likely also fail)
 				return false;
 			break;
 			case FatReadDirEntryNameResultSuccess:
@@ -411,7 +427,163 @@ uint16_t fatFileRead(const Fat *fs, KStr path, uint32_t readOffset, uint8_t *dat
 	uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
 	if (dirEntryOffset==0)
 		return 0;
-	return fatFileReadFromDirEntryOffset(fs, dirEntryOffset, readOffset, data, len);
+	return fatFileAccessFromDirEntryOffset(fs, dirEntryOffset, readOffset, data, len, false);
+}
+
+uint16_t fatFileWrite(const Fat *fs, KStr path, uint32_t writeOffset, const uint8_t *data, uint16_t len) {
+	assert(!kstrIsNull(path));
+
+	if (fs->writeFunctor==NULL)
+		return 0;
+
+	uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
+	if (dirEntryOffset==0)
+		return 0;
+
+	uint8_t attributes;
+	if (!fatReadDirEntryAttributes(fs, dirEntryOffset, &attributes) || (attributes & (FatDirEntryAttributesSubDir|FatDirEntryAttributesVolumeLabel|FatDirEntryAttributesReadOnly)))
+		return 0;
+
+	return fatFileAccessFromDirEntryOffset(fs, dirEntryOffset, writeOffset, (uint8_t *)data, len, true); // note: data is not modified when writing
+}
+
+bool fatFileResize(const Fat *fs, KStr path, uint32_t newSize) {
+	assert(!kstrIsNull(path));
+
+	if (fs->writeFunctor==NULL)
+		return false;
+
+	uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
+	if (dirEntryOffset==0)
+		return false;
+
+	uint8_t attributes;
+	if (!fatReadDirEntryAttributes(fs, dirEntryOffset, &attributes) || (attributes & (FatDirEntryAttributesSubDir|FatDirEntryAttributesVolumeLabel|FatDirEntryAttributesReadOnly)))
+		return false;
+
+	return fatFileResizeFromDirEntryOffset(fs, dirEntryOffset, newSize);
+}
+
+bool fatFileCreate(const Fat *fs, KStr path, uint32_t size) {
+	assert(!kstrIsNull(path));
+
+	if (fs->writeFunctor==NULL)
+		return false;
+
+	// Already exists?
+	if (fatGetFileDirEntryOffsetFromPathKStr(fs, path)!=0)
+		return false;
+
+	// Split path into parent directory and name
+	unsigned pathLen=kstrStrlen(path);
+	unsigned nameStart=0;
+	for(unsigned i=0; i<pathLen; ++i)
+		if (kstrGetChar(path, i)=='/')
+			nameStart=i+1;
+	if (pathLen-nameStart>=FATPATHMAX)
+		return false;
+
+	char name[FATPATHMAX];
+	for(unsigned i=nameStart; i<=pathLen; ++i)
+		name[i-nameStart]=kstrGetChar(path, i);
+
+	uint8_t entry[32];
+	memset(entry, 0, sizeof(entry));
+	if (!fatMakeShortName(name, entry, &entry[12])) {
+		kernelLog(LogTypeWarning, kstrP("fatFileCreate: name '%s' is not a valid 8.3 name (long names are not supported for new files)\n"), name);
+		return false;
+	}
+
+	// Find parent directory (excluding the slash before the name)
+	uint16_t dirCluster;
+	if (!fatGetDirCluster(fs, path, (nameStart>0 ? nameStart-1 : 0), &dirCluster))
+		return false;
+
+	// Look for a free entry in the parent directory
+	uint32_t entryOffset=0, lastOffset=0;
+	for(uint32_t offset=fatDirGetFirstEntryOffset(fs, dirCluster); offset!=0; offset=fatDirGetNextEntryOffset(fs, dirCluster, offset)) {
+		uint8_t firstByte;
+		if (!fatRead8(fs, offset, &firstByte))
+			return false;
+		if (firstByte==FatDirEntryNameFirstByteUnusedFinal || firstByte==FatDirEntryNameFirstByteUnusedDeleted) {
+			entryOffset=offset;
+			break;
+		}
+		lastOffset=offset;
+	}
+
+	// No free entries? Sub-directories can be extended with another cluster (the root directory is a fixed size)
+	if (entryOffset==0) {
+		if (dirCluster==0 || lastOffset==0) {
+			kernelLog(LogTypeWarning, kstrP("fatFileCreate: directory full\n"));
+			return false;
+		}
+
+		uint16_t newCluster=fatAllocCluster(fs);
+		if (newCluster==0)
+			return false;
+		uint16_t lastCluster=fatGetChainLastCluster(fs, dirCluster);
+		if (lastCluster==0 || !fatWriteZeros(fs, fatGetOffsetForCluster(fs, newCluster), fatGetClusterSize(fs)) || !fatWriteClusterEntry(fs, lastCluster, newCluster)) {
+			fatWriteClusterEntry(fs, newCluster, FatClusterValueFree);
+			return false;
+		}
+		entryOffset=fatGetOffsetForCluster(fs, newCluster);
+	}
+
+	// Write new entry (with no clusters allocated)
+	entry[11]=FatDirEntryAttributesArchive;
+	entry[16]=entry[24]=(FatDirEntryDefaultDate&0xFF); // creation and last write dates
+	entry[17]=entry[25]=(FatDirEntryDefaultDate>>8);
+	entry[18]=(FatDirEntryDefaultDate&0xFF); // last access date
+	entry[19]=(FatDirEntryDefaultDate>>8);
+	if (fatWrite(fs, entryOffset, entry, sizeof(entry))!=sizeof(entry))
+		return false;
+
+	// Allocate space if needed
+	if (size>0 && !fatFileResizeFromDirEntryOffset(fs, entryOffset, size)) {
+		fatWrite8(fs, entryOffset, FatDirEntryNameFirstByteUnusedDeleted);
+		return false;
+	}
+
+	return true;
+}
+
+bool fatFileDelete(const Fat *fs, KStr path) {
+	assert(!kstrIsNull(path));
+
+	if (fs->writeFunctor==NULL)
+		return false;
+
+	uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, path);
+	if (dirEntryOffset==0)
+		return false;
+
+	// Check attributes - directories must be empty
+	uint8_t attributes;
+	if (!fatReadDirEntryAttributes(fs, dirEntryOffset, &attributes) || (attributes & (FatDirEntryAttributesVolumeLabel|FatDirEntryAttributesReadOnly)))
+		return false;
+	if ((attributes & FatDirEntryAttributesSubDir) && !fatDirIsEmpty(fs, path))
+		return false;
+
+	// Free clusters
+	if (!fatTruncateChain(fs, dirEntryOffset, 0))
+		return false;
+
+	// Mark any long name entries (which directly precede the entry) as deleted
+	uint32_t offset=dirEntryOffset;
+	while(!fatDirEntryIsFirstInRegion(fs, offset)) {
+		offset-=32;
+		uint8_t firstByte, lfnAttributes;
+		if (!fatRead8(fs, offset, &firstByte) || !fatReadDirEntryAttributes(fs, offset, &lfnAttributes))
+			break;
+		if (lfnAttributes!=FatDirEntryAttributesLongName || firstByte==FatDirEntryNameFirstByteUnusedDeleted)
+			break;
+		if (!fatWrite8(fs, offset, FatDirEntryNameFirstByteUnusedDeleted))
+			return false;
+	}
+
+	// Mark entry itself as deleted
+	return fatWrite8(fs, dirEntryOffset, FatDirEntryNameFirstByteUnusedDeleted);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -422,10 +594,39 @@ uint32_t fatRead(const Fat *fs, uint32_t addr, uint8_t *data, uint32_t len) {
 	return fs->readFunctor(addr, data, len, fs->userData);
 }
 
-uint32_t fatWrite(const Fat *fs, uint32_t addr, uint8_t *data, uint32_t len) {
+uint32_t fatWrite(const Fat *fs, uint32_t addr, const uint8_t *data, uint32_t len) {
 	if (fs->writeFunctor==NULL)
 		return 0;
 	return fs->writeFunctor(addr, data, len, fs->userData);
+}
+
+bool fatWrite8(const Fat *fs, uint32_t addr, uint8_t value) {
+	return (fatWrite(fs, addr, &value, 1)==1);
+}
+
+bool fatWrite16(const Fat *fs, uint32_t addr, uint16_t value) {
+	// Note: little-endian
+	uint8_t data[2]={value&0xFF, value>>8};
+	return (fatWrite(fs, addr, data, 2)==2);
+}
+
+bool fatWrite32(const Fat *fs, uint32_t addr, uint32_t value) {
+	// Note: little-endian
+	uint8_t data[4]={value&0xFF, (value>>8)&0xFF, (value>>16)&0xFF, value>>24};
+	return (fatWrite(fs, addr, data, 4)==4);
+}
+
+bool fatWriteZeros(const Fat *fs, uint32_t addr, uint32_t len) {
+	uint8_t zeros[32];
+	memset(zeros, 0, sizeof(zeros));
+	while(len>0) {
+		uint32_t chunk=(len<sizeof(zeros) ? len : sizeof(zeros));
+		if (fatWrite(fs, addr, zeros, chunk)!=chunk)
+			return false;
+		addr+=chunk;
+		len-=chunk;
+	}
+	return true;
 }
 
 bool fatRead8(const Fat *fs, uint32_t addr, uint8_t *value) {
@@ -627,6 +828,271 @@ FatClusterType fatReadClusterEntry(const Fat *fs, uint16_t cluster, uint32_t *va
 	return FatClusterTypeError;
 }
 
+bool fatWriteClusterEntry(const Fat *fs, uint16_t cluster, uint16_t value) {
+	if (cluster<2 || cluster>fs->maxCluster)
+		return false;
+
+	// Update every copy of the FAT
+	for(uint8_t i=0; i<fs->numFats; ++i) {
+		uint32_t fatOffset=fatGetFatOffset(fs)+((uint32_t)i)*fs->fatSizeSectors*fatGetBytesPerSector(fs);
+		switch(fatGetFatType(fs)) {
+			case FatTypeFAT12: {
+				// Entries are 12 bits, packed so that each pair of entries shares 3 bytes
+				uint32_t addr=fatOffset+cluster+cluster/2;
+				uint16_t entry;
+				if (!fatRead16(fs, addr, &entry))
+					return false;
+				if (cluster & 1)
+					entry=(entry&0x000Fu)|((value&0x0FFFu)<<4);
+				else
+					entry=(entry&0xF000u)|(value&0x0FFFu);
+				if (!fatWrite16(fs, addr, entry))
+					return false;
+			} break;
+			case FatTypeFAT16:
+				if (!fatWrite16(fs, fatOffset+((uint32_t)cluster)*2, value))
+					return false;
+			break;
+			case FatTypeFAT32:
+			case FatTypeExFAT:
+				// Unsupported
+				return false;
+			break;
+		}
+	}
+
+	return true;
+}
+
+uint16_t fatAllocCluster(const Fat *fs) {
+	for(uint32_t cluster=2; cluster<=fs->maxCluster; ++cluster) {
+		uint32_t next;
+		FatClusterType type=fatReadClusterEntry(fs, cluster, &next);
+		if (type==FatClusterTypeError)
+			return 0;
+		if (type==FatClusterTypeFree)
+			return (fatWriteClusterEntry(fs, cluster, FatClusterValueEndOfChain) ? cluster : 0);
+	}
+
+	kernelLog(LogTypeWarning, kstrP("fatAllocCluster: volume full\n"));
+	return 0;
+}
+
+bool fatWriteDirEntryFirstCluster(const Fat *fs, uint32_t dirEntryOffset, uint16_t cluster) {
+	// Note: upper 16 bits (offset 20) are only used by FAT32 and should be 0 otherwise
+	return fatWrite16(fs, dirEntryOffset+26, cluster) && fatWrite16(fs, dirEntryOffset+20, 0);
+}
+
+uint32_t fatGetChainLength(const Fat *fs, uint16_t firstCluster) {
+	uint32_t count=0;
+	uint32_t cluster=firstCluster;
+	while(cluster>=2 && cluster<=fs->maxCluster && count<=fs->maxCluster) { // count check protects against loops in corrupt chains
+		++count;
+		uint32_t next;
+		if (fatReadClusterEntry(fs, cluster, &next)!=FatClusterTypeData)
+			break;
+		cluster=next;
+	}
+	return count;
+}
+
+uint16_t fatGetChainLastCluster(const Fat *fs, uint16_t firstCluster) {
+	uint32_t cluster=firstCluster;
+	for(uint32_t count=0; cluster>=2 && cluster<=fs->maxCluster && count<=fs->maxCluster; ++count) {
+		uint32_t next;
+		FatClusterType type=fatReadClusterEntry(fs, cluster, &next);
+		if (type==FatClusterTypeEndOfChain)
+			return cluster;
+		if (type!=FatClusterTypeData)
+			return 0;
+		cluster=next;
+	}
+	return 0;
+}
+
+bool fatTruncateChain(const Fat *fs, uint32_t dirEntryOffset, uint32_t keepCount) {
+	uint32_t cluster;
+	if (!fatReadDirEntryFirstCluster(fs, dirEntryOffset, &cluster))
+		return false;
+
+	if (keepCount==0) {
+		// Remove whole chain from entry
+		if (!fatWriteDirEntryFirstCluster(fs, dirEntryOffset, 0))
+			return false;
+	} else {
+		// Walk to last cluster to keep
+		for(uint32_t i=1; i<keepCount; ++i) {
+			uint32_t next;
+			if (fatReadClusterEntry(fs, cluster, &next)!=FatClusterTypeData)
+				return true; // chain is already short enough
+			cluster=next;
+		}
+
+		// Mark it as the new end of the chain
+		uint32_t next;
+		FatClusterType type=fatReadClusterEntry(fs, cluster, &next);
+		if (type!=FatClusterTypeData)
+			return (type==FatClusterTypeEndOfChain);
+		if (!fatWriteClusterEntry(fs, cluster, FatClusterValueEndOfChain))
+			return false;
+		cluster=next;
+	}
+
+	// Free the rest of the chain
+	for(uint32_t count=0; cluster>=2 && cluster<=fs->maxCluster && count<=fs->maxCluster; ++count) {
+		uint32_t next;
+		FatClusterType type=fatReadClusterEntry(fs, cluster, &next);
+		if (type!=FatClusterTypeData && type!=FatClusterTypeEndOfChain)
+			break;
+		if (!fatWriteClusterEntry(fs, cluster, FatClusterValueFree))
+			return false;
+		if (type!=FatClusterTypeData)
+			break;
+		cluster=next;
+	}
+
+	return true;
+}
+
+uint32_t fatDirGetFirstEntryOffset(const Fat *fs, uint16_t dirCluster) {
+	return (dirCluster==0 ? fatGetRootDirOffset(fs) : fatGetOffsetForCluster(fs, dirCluster));
+}
+
+uint32_t fatDirGetNextEntryOffset(const Fat *fs, uint16_t dirCluster, uint32_t offset) {
+	offset+=32;
+
+	// Root directory (FAT12/16) is a fixed size region
+	if (dirCluster==0)
+		return (offset<fatGetRootDirOffset(fs)+((uint32_t)fs->rootEntCnt)*32 ? offset : 0);
+
+	// Sub-directory - is the next entry still within the same cluster?
+	uint16_t clusterSize=fatGetClusterSize(fs);
+	uint32_t dataOffset=((uint32_t)fatGetFirstDataSector(fs))*fatGetBytesPerSector(fs);
+	if (clusterSize==0 || offset<dataOffset+32)
+		return 0;
+	if ((offset-dataOffset)%clusterSize!=0)
+		return offset;
+
+	// Otherwise follow the chain to the next cluster
+	uint16_t cluster=(offset-32-dataOffset)/clusterSize+2;
+	uint32_t next;
+	if (fatReadClusterEntry(fs, cluster, &next)!=FatClusterTypeData || next==cluster)
+		return 0;
+	return fatGetOffsetForCluster(fs, next);
+}
+
+bool fatDirEntryIsFirstInRegion(const Fat *fs, uint32_t offset) {
+	if (offset<=fatGetRootDirOffset(fs))
+		return true;
+	uint32_t dataOffset=((uint32_t)fatGetFirstDataSector(fs))*fatGetBytesPerSector(fs);
+	if (offset<dataOffset)
+		return false; // within root directory
+	uint16_t clusterSize=fatGetClusterSize(fs);
+	return (clusterSize==0 || (offset-dataOffset)%clusterSize==0);
+}
+
+bool fatGetDirCluster(const Fat *fs, KStr path, unsigned pathLen, uint16_t *dirCluster) {
+	// Root directory?
+	if (pathLen==0) {
+		*dirCluster=0;
+		return true;
+	}
+
+	// Find entry for directory (using a temporary copy of the path as it may be followed by more components)
+	char dirPath[FATPATHMAX];
+	if (pathLen>=FATPATHMAX)
+		return false;
+	for(unsigned i=0; i<pathLen; ++i)
+		dirPath[i]=kstrGetChar(path, i);
+	dirPath[pathLen]='\0';
+
+	uint32_t dirEntryOffset=fatGetFileDirEntryOffsetFromPath(fs, dirPath);
+	if (dirEntryOffset==0)
+		return false;
+
+	// Ensure this entry represents a directory which isn't marked as a 'volume label'
+	uint8_t attributes;
+	if (!fatReadDirEntryAttributes(fs, dirEntryOffset, &attributes) || (attributes & FatDirEntryAttributesVolumeLabel) || !(attributes & FatDirEntryAttributesSubDir))
+		return false;
+
+	// Read location of first data cluster associated with this entry
+	uint32_t firstCluster;
+	if (!fatReadDirEntryFirstCluster(fs, dirEntryOffset, &firstCluster) || firstCluster<2 || firstCluster>fs->maxCluster)
+		return false;
+
+	*dirCluster=firstCluster;
+	return true;
+}
+
+unsigned fatNameMatchesPath(const char *name, KStr path, unsigned pathOffset) {
+	unsigned i;
+	for(i=0; name[i]!='\0'; ++i)
+		if (tolower((unsigned char)kstrGetChar(path, pathOffset+i))!=tolower((unsigned char)name[i]))
+			return 0;
+	char c=kstrGetChar(path, pathOffset+i);
+	return ((c=='\0' || c=='/') ? i : 0);
+}
+
+bool fatIsShortNameChar(char c) {
+	if (isalnum((unsigned char)c))
+		return true;
+	switch(c) {
+		case '!': case '#': case '$': case '%': case '&': case '\'': case '(': case ')':
+		case '-': case '@': case '^': case '_': case '`': case '{': case '}': case '~':
+			return true;
+	}
+	return false;
+}
+
+bool fatMakeShortName(const char *name, uint8_t shortName[11], uint8_t *caseFlags) {
+	memset(shortName, ' ', 11);
+	*caseFlags=0;
+
+	if (name[0]=='\0' || name[0]=='.')
+		return false;
+
+	// Copy base name then extension, uppercasing, and noting whether each part is all lowercase
+	bool isExt=false;
+	unsigned partLen=0;
+	bool hasLower[2]={false, false}, hasUpper[2]={false, false};
+	for(const char *c=name; *c!='\0'; ++c) {
+		if (*c=='.') {
+			if (isExt)
+				return false; // only one dot allowed
+			isExt=true;
+			partLen=0;
+			continue;
+		}
+
+		// Check character is allowed
+		if (!fatIsShortNameChar(*c))
+			return false;
+
+		// Too long?
+		if (partLen>=(isExt ? 3 : 8))
+			return false;
+
+		hasLower[isExt]|=(islower((unsigned char)*c)!=0);
+		hasUpper[isExt]|=(isupper((unsigned char)*c)!=0);
+		shortName[(isExt ? 8 : 0)+partLen]=toupper((unsigned char)*c);
+		++partLen;
+	}
+	if (isExt && partLen==0)
+		return false; // trailing dot
+
+	// Mixed case cannot be represented without a long name, so we store such names as uppercase
+	if (hasLower[0] && !hasUpper[0])
+		*caseFlags|=FatDirEntryCaseLowerBase;
+	if (hasLower[1] && !hasUpper[1])
+		*caseFlags|=FatDirEntryCaseLowerExt;
+
+	// 0xE5 is used to mark deleted entries so must be escaped
+	if (shortName[0]==0xE5)
+		shortName[0]=FatDirEntryNameFirstByteEscape0xE5;
+
+	return true;
+}
+
 bool fatReadDirEntryAttributes(const Fat *fs, uint32_t dirEntryOffset, uint8_t *attributes) {
 	return fatRead8(fs, dirEntryOffset+11, attributes);
 }
@@ -661,9 +1127,10 @@ bool fatReadDirEntryFirstCluster(const Fat *fs, uint32_t dirEntryOffset, uint32_
 }
 
 FatReadDirEntryNameResult fatReadDirEntryName(const Fat *fs, uint32_t dirEntryOffset, char name[FATPATHMAX]) {
-	// Read name
-	if (fatRead(fs, dirEntryOffset+0, (uint8_t *)name, 11)!=11)
+	// Read name (and case flags in byte 12)
+	if (fatRead(fs, dirEntryOffset+0, (uint8_t *)name, 13)!=13)
 		return FatReadDirEntryNameResultError;
+	uint8_t caseFlags=name[12];
 
 	// Check for special first byte
 	if (((uint8_t)name[0])==FatDirEntryNameFirstByteUnusedFinal)
@@ -673,8 +1140,22 @@ FatReadDirEntryNameResult fatReadDirEntryName(const Fat *fs, uint32_t dirEntryOf
 	if (((uint8_t)name[0])==FatDirEntryNameFirstByteEscape0xE5)
 		name[0]=0xE5;
 
-	// VFAT long name?
-	if (name[6]=='~' && name[7]=='1') {
+	// VFAT long name? (in which case the short name is usually of the form 'NAME~1')
+	// If the preceding entry turns out not to be part of a long name we fall back on the short name.
+	bool maybeLongName=false;
+	for(uint8_t i=1; i<7; ++i)
+		if (name[i]=='~' && isdigit((unsigned char)name[i+1]))
+			maybeLongName=true;
+	if (maybeLongName && !fatDirEntryIsFirstInRegion(fs, dirEntryOffset)) {
+		uint8_t prevAttributes;
+		if (!fatReadDirEntryAttributes(fs, dirEntryOffset-32, &prevAttributes))
+			return FatReadDirEntryNameResultError;
+		maybeLongName=(prevAttributes==FatDirEntryAttributesLongName);
+	} else
+		maybeLongName=false;
+	if (maybeLongName) {
+		char shortName[13];
+		memcpy(shortName, name, 13);
 		// Loop backwards over preceeding dir entries to accumulate the name
 		uint8_t nameIndex=0;
 		while(1) {
@@ -684,9 +1165,11 @@ FatReadDirEntryNameResult fatReadDirEntryName(const Fat *fs, uint32_t dirEntryOf
 			if (fatRead(fs, dirEntryOffset, buffer, 32)!=32)
 				return FatReadDirEntryNameResultError;
 
-			// Ensure attributes, type and first cluster fields are what we expect
-			if (buffer[11]!=0x0F || buffer[12]!=0 || buffer[26]!=0 || buffer[27]!=0)
-				return FatReadDirEntryNameResultError;
+			// Ensure attributes, type and first cluster fields are what we expect (otherwise fall back on the short name)
+			if (buffer[11]!=FatDirEntryAttributesLongName || buffer[12]!=0 || buffer[26]!=0 || buffer[27]!=0) {
+				memcpy(name, shortName, 13);
+				break;
+			}
 
 			// Read UCS2 characters and store into name as ASCII
 			for(uint8_t i=0; i<10; i+=2) {
@@ -721,14 +1204,23 @@ FatReadDirEntryNameResult fatReadDirEntryName(const Fat *fs, uint32_t dirEntryOf
 			}
 
 			// Last entry which is part of the long name?
-			if ((buffer[0] & 0x40))
+			if ((buffer[0] & 0x40)) {
+				name[nameIndex]='\0'; // might not be needed but better safe than sorry
+				return FatReadDirEntryNameResultSuccess;
+			}
+
+			// Cannot go back any further?
+			if (fatDirEntryIsFirstInRegion(fs, dirEntryOffset)) {
+				memcpy(name, shortName, 13);
 				break;
+			}
 		}
-
-		name[nameIndex]='\0'; // might not be needed but better safe than sorry
-
-		return FatReadDirEntryNameResultSuccess;
 	}
+
+	// Apply case flags
+	for(uint8_t i=0; i<11; ++i)
+		if (caseFlags & (i<8 ? FatDirEntryCaseLowerBase : FatDirEntryCaseLowerExt))
+			name[i]=tolower((unsigned char)name[i]);
 
 	// Standard 8.3 filename - remove padding and add dot if needed
 	uint8_t p1End;
@@ -770,68 +1262,58 @@ uint32_t fatGetFileDirEntryOffsetFromPath(const Fat *fs, const char *path) {
 uint32_t fatGetFileDirEntryOffsetFromPathKStr(const Fat *fs, KStr path) {
 	assert(!kstrIsNull(path));
 
-	return fatGetFileDirEntryOffsetFromPathKStrHelper(fs, fatGetRootDirOffset(fs), path);
-}
-
-uint32_t fatGetFileDirEntryOffsetFromPathKStrHelper(const Fat *fs, uint32_t currDirOffset, KStr path) {
-	assert(!kstrIsNull(path));
-
-	// Loop over entries in this directory
-	for(; 1; currDirOffset+=32) {
-		// Read filename
-		char fileName[FATPATHMAX]={0};
-		switch(fatReadDirEntryName(fs, currDirOffset, fileName)) {
-			case FatReadDirEntryNameResultError:
-				// Give up (rather than trying the next entry, which would likely also fail, looping until the offset wraps around)
-				return 0;
-			break;
-			case FatReadDirEntryNameResultSuccess:
-				// Continue to rest of logic for this entry
-			break;
-			case FatReadDirEntryNameResultUnused:
-				// Try next entry
-				continue;
-			break;
-			case FatReadDirEntryNameResultEnd:
-				// End of entries
-				return 0;
-			break;
-		}
-
-		// Read and check attributes
-		uint8_t attributes;
-		if (!fatReadDirEntryAttributes(fs, currDirOffset, &attributes))
-			return 0;
-
-		if ((attributes & FatDirEntryAttributesVolumeLabel))
-			continue;
-
-		// Check for exact match
-		if (kstrStrcmp(fileName, path)==0)
-			return currDirOffset;
-
-		// Check for sub-directory partial match
-		if ((attributes & FatDirEntryAttributesSubDir)) {
-			// Partial match?
-			unsigned fileNameLen=strlen(fileName);
-			if (kstrStrncmp(fileName, path, fileNameLen)==0 && kstrGetChar(path, fileNameLen)=='/') {
-				// Recurse to list children
-				uint32_t subDirCluster;
-				if (!fatReadDirEntryFirstCluster(fs, currDirOffset, &subDirCluster))
+	// Walk down the path one component at a time, starting in the root directory
+	uint16_t dirCluster=0;
+	unsigned pathOffset=0;
+	while(1) {
+		// Loop over entries in this directory looking for the next component
+		uint32_t offset;
+		unsigned matchLen=0;
+		uint8_t attributes=0;
+		for(offset=fatDirGetFirstEntryOffset(fs, dirCluster); offset!=0; offset=fatDirGetNextEntryOffset(fs, dirCluster, offset)) {
+			// Read filename
+			char fileName[FATPATHMAX];
+			switch(fatReadDirEntryName(fs, offset, fileName)) {
+				case FatReadDirEntryNameResultError:
+				case FatReadDirEntryNameResultEnd:
 					return 0;
-				uint32_t subDirOffset=fatGetOffsetForCluster(fs, subDirCluster);
-
-				KStr subPath=kstrO(&path, fileNameLen+1); // +1 to skip final slash
-
-				return fatGetFileDirEntryOffsetFromPathKStrHelper(fs, subDirOffset, subPath);
+				break;
+				case FatReadDirEntryNameResultSuccess:
+				break;
+				case FatReadDirEntryNameResultUnused:
+					continue;
+				break;
 			}
-		}
-	}
 
-	return 0;
+			// Read and check attributes
+			if (!fatReadDirEntryAttributes(fs, offset, &attributes))
+				return 0;
+			if ((attributes & FatDirEntryAttributesVolumeLabel))
+				continue;
+
+			// Match? (FAT names are case-insensitive)
+			matchLen=fatNameMatchesPath(fileName, path, pathOffset);
+			if (matchLen>0)
+				break;
+		}
+		if (offset==0)
+			return 0; // not found
+
+		// End of path?
+		pathOffset+=matchLen;
+		if (kstrGetChar(path, pathOffset)=='\0')
+			return offset;
+
+		// Otherwise this must be a directory which we descend into
+		uint32_t subDirCluster;
+		if (!(attributes & FatDirEntryAttributesSubDir) || !fatReadDirEntryFirstCluster(fs, offset, &subDirCluster) || subDirCluster<2 || subDirCluster>fs->maxCluster)
+			return 0;
+		dirCluster=subDirCluster;
+		++pathOffset; // skip slash
+	}
 }
 
-uint16_t fatFileReadFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t readOffset, uint8_t *data, uint16_t len) {
+uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t readOffset, uint8_t *data, uint16_t len, bool write) {
 	// Grab first cluster info
 	uint32_t cluster, fileSize;
 	if (!fatReadDirEntryFirstCluster(fs, dirEntryOffset, &cluster) || !fatReadDirEntrySize(fs, dirEntryOffset, &fileSize))
@@ -858,7 +1340,7 @@ uint16_t fatFileReadFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, u
 			case FatClusterTypeFree:
 			case FatClusterTypeReserved:
 				// These shouldn't be in a file chain
-				kernelLog(LogTypeWarning, kstrP("fatFileRead: unexpected cluster type %u=%s in chain (dirEntryOffset=%"PRIu32", cluster=%"PRIu32")\n"), clusterType, fatClusterTypeToString(clusterType), dirEntryOffset, cluster);
+				kernelLog(LogTypeWarning, kstrP("fatFileAccess: unexpected cluster type %u=%s in chain (dirEntryOffset=%"PRIu32", cluster=%"PRIu32")\n"), clusterType, fatClusterTypeToString(clusterType), dirEntryOffset, cluster);
 				return totalReadCount;
 			break;
 			case FatClusterTypeData:
@@ -874,7 +1356,7 @@ uint16_t fatFileReadFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, u
 			uint16_t clusterLoopOffset=readOffset; // if readOffset>0 then we will seek to correct place
 			while(clusterLoopOffset<clusterSize) {
 				uint16_t readTarget=MIN(len-totalReadCount, clusterSize-clusterLoopOffset);
-				uint16_t readCount=fatRead(fs, clusterBaseOffset+clusterLoopOffset, data+totalReadCount, readTarget);
+				uint16_t readCount=(write ? fatWrite(fs, clusterBaseOffset+clusterLoopOffset, data+totalReadCount, readTarget) : fatRead(fs, clusterBaseOffset+clusterLoopOffset, data+totalReadCount, readTarget));
 
 				totalReadCount+=readCount;
 				if (readCount<readTarget || totalReadCount>=len)
@@ -895,6 +1377,58 @@ uint16_t fatFileReadFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, u
 	}
 
 	return totalReadCount;
+}
+
+bool fatFileResizeFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t newSize) {
+	uint32_t firstCluster, oldSize;
+	if (!fatReadDirEntryFirstCluster(fs, dirEntryOffset, &firstCluster) || !fatReadDirEntrySize(fs, dirEntryOffset, &oldSize))
+		return false;
+
+	uint16_t clusterSize=fatGetClusterSize(fs);
+	if (clusterSize==0)
+		return false;
+
+	// Compute number of clusters needed and compare to existing chain
+	uint32_t oldCount=fatGetChainLength(fs, firstCluster);
+	uint32_t newCount=newSize/clusterSize+(newSize%clusterSize!=0 ? 1 : 0);
+
+	if (newCount>oldCount) {
+		// Extend chain one cluster at a time
+		uint16_t lastCluster=fatGetChainLastCluster(fs, firstCluster);
+		if (oldCount>0 && lastCluster==0)
+			return false;
+		for(uint32_t i=oldCount; i<newCount; ++i) {
+			uint16_t newCluster=fatAllocCluster(fs);
+			bool linked=(newCluster!=0 && (lastCluster==0 ? fatWriteDirEntryFirstCluster(fs, dirEntryOffset, newCluster) : fatWriteClusterEntry(fs, lastCluster, newCluster)));
+			if (!linked) {
+				// Undo any allocations made so far
+				if (newCluster!=0)
+					fatWriteClusterEntry(fs, newCluster, FatClusterValueFree);
+				fatTruncateChain(fs, dirEntryOffset, oldCount);
+				return false;
+			}
+			lastCluster=newCluster;
+		}
+	} else if (newCount<oldCount) {
+		if (!fatTruncateChain(fs, dirEntryOffset, newCount))
+			return false;
+	}
+
+	// Update size
+	if (!fatWrite32(fs, dirEntryOffset+28, newSize))
+		return false;
+
+	// Zero any new space
+	for(uint32_t offset=oldSize; offset<newSize; ) {
+		uint8_t zeros[32];
+		memset(zeros, 0, sizeof(zeros));
+		uint16_t chunk=(newSize-offset<sizeof(zeros) ? newSize-offset : sizeof(zeros));
+		if (fatFileAccessFromDirEntryOffset(fs, dirEntryOffset, offset, zeros, chunk, true)!=chunk)
+			return false;
+		offset+=chunk;
+	}
+
+	return true;
 }
 
 static const char *fatTypeToStringArray[]={

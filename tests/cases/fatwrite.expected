@@ -1,0 +1,23 @@
+/bin$ /bin$ /bin$ #!/bin/sh
+
+# Mount user's home directory from EEPROM
+mount customminifs /dev/eeprom /home
+
+# Done
+exit
+
+# Example Code
+
+# Register SD card reader in HW device slot 0 and attempt to mount SD card
+hwreg 0 sdcardreader 91 90 # register an SD card reader in slot 0 (power pin D46, slave select pin D47)
+hwsdmnt 0 /dev/sd
+mount fat /dev/sd /media/sd
+/bin$ /bin$ 1.9kb
+/bin$ /bin$ line 000 of big file
+line 001 of big file
+line 002 of big file
+line 003 of big file
+line 004 of big /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ /bin$ INNER.TXT new.txt f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 
+/bin$ /bin$ /bin$ /bin$ INNER.TXT new.txt f1 f2 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 
+/bin$ 10b
+/bin$ 

@@ -1,0 +1,29 @@
+mount fat /media/t /media/f
+cp /etc/startup /media/f/subdir/new.txt
+cat /media/f/SUBDIR/NEW.TXT
+truncate 2000 /media/f/big.txt
+size /media/f/BIG.TXT
+truncate 100 /media/f/BIG.TXT
+cat /media/f/BIG.TXT
+truncate 10 /media/f/SUBDIR/f1
+truncate 10 /media/f/SUBDIR/f2
+truncate 10 /media/f/SUBDIR/f3
+truncate 10 /media/f/SUBDIR/f4
+truncate 10 /media/f/SUBDIR/f5
+truncate 10 /media/f/SUBDIR/f6
+truncate 10 /media/f/SUBDIR/f7
+truncate 10 /media/f/SUBDIR/f8
+truncate 10 /media/f/SUBDIR/f9
+truncate 10 /media/f/SUBDIR/f10
+truncate 10 /media/f/SUBDIR/f11
+truncate 10 /media/f/SUBDIR/f12
+truncate 10 /media/f/SUBDIR/f13
+truncate 10 /media/f/SUBDIR/f14
+truncate 10 /media/f/SUBDIR/f15
+truncate 10 /media/f/SUBDIR/f16
+ls /media/f/SUBDIR
+rm /media/f/SUBDIR/f3
+rm /media/f/SUBDIR/f16
+rm /media/f/SUBDIR
+ls /media/f/SUBDIR
+size /media/f/SUBDIR/f15
