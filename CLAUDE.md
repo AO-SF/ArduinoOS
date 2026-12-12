@@ -78,6 +78,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 ## Constraints and gotchas
 
 - **RAM is the scarcest resource on the Arduino.** Static RAM is ~5.9 KB of 8 KB (`make arduino` prints it), leaving ~1 KB between heap and stack on a busy system. Avoid new global buffers and large stack locals (the syscall handler is already a big frame). Reuse the procman scratch buffers (`procManScratchBufPath0-2`, `procManScratchBuf256`) where possible - but they are not re-entrant, so check no callee uses the same one.
+- **Flash is nearly full as well**: the kernel plus the built-in read-only volumes (programs and man pages) use ~253 KB, and only 248 KB (256 KB minus the 8 KB bootloader) is usable. The kernel is built without `-mcall-prologues`, which makes it ~11% faster for ~3.4 KB more flash; adding the flag back is the quickest way to free space if needed.
 - `assert` is compiled out on the Arduino (`-DNDEBUG`) but active on PC. Never use an assert to validate anything a user program controls - validate and fail gracefully instead.
 - On AVR `int`/`unsigned` are 16 bits and pointers are 16 bits; use `uint32_t` explicitly for anything that may exceed 65535. `uint16_t + uint16_t` can wrap on AVR but not on PC.
 - Flash strings: use `kstrP`, `PROGMEM`, `pgm_read_*` - plain string literals cost RAM on AVR.
