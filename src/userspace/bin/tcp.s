@@ -194,7 +194,7 @@ load8 r0 r0
 call fclose
 
 ; Report any error (high byte of status)
-mov r0 SyscallIdHwDeviceWinc1500TcpGetStatus
+mov r0 SyscallIdHwDeviceWinc1500SocketGetStatus
 mov r1 slot
 load8 r1 r1
 mov r2 sockNum
@@ -283,7 +283,7 @@ call exit
 
 ; tcpClose() - closes the socket (removing its device file)
 label tcpClose
-mov r0 SyscallIdHwDeviceWinc1500TcpClose
+mov r0 SyscallIdHwDeviceWinc1500SocketClose
 mov r1 slot
 load8 r1 r1
 mov r2 sockNum

@@ -1,0 +1,23 @@
+UDP(1) - User Commands
+
+NAME
+      udp - send and receive UDP datagrams using an ATWINC1500 WiFi module
+
+SYNOPSIS
+      udp SLOT HOST PORT [WAIT]
+
+DESCRIPTION
+      Opens a UDP socket using the WiFi module registered in the given HW device slot, which must already have joined a network (see wifi). Then sends each line read from stdin (including its newline) to the given host (a name, or an IP address such as 192.168.0.1) and port as a datagram, and after each prints everything received until nothing has arrived for WAIT seconds (default 2, at most 60).
+
+      While open, the socket is the character device file /dev/udpN.
+
+      ctrl+c closes the socket.
+
+EXAMPLE
+      echo hello | udp 1 192.168.0.10 9999
+
+EXIT STATUS
+      1 if the socket could not be opened or a datagram could not be sent (e.g. the host was not found).
+
+SEE ALSO
+      wifi(1), tcp(1), ping(1), hwdevicewinc1500(2)

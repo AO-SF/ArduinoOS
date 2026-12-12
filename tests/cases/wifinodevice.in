@@ -5,3 +5,8 @@ tcp
 tcp 0 example.com 80
 httpget
 httpget 0 http://example.com
+udp
+udp 0 example.com 7
+ping
+ping 0 example.com
+ping 0 example.com 0

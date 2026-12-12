@@ -1,0 +1,21 @@
+PING(1) - User Commands
+
+NAME
+      ping - check a host can be reached using an ATWINC1500 WiFi module
+
+SYNOPSIS
+      ping SLOT HOST [COUNT]
+
+DESCRIPTION
+      Sends COUNT pings (default 4, a second apart) to the given host (a name, or an IP address such as 192.168.0.1) using the WiFi module registered in the given HW device slot, which must already have joined a network (see wifi). Prints each reply's round trip time (or 'request timed out' / 'destination unreachable'), then how many were sent and received.
+
+      ctrl+c stops early, still printing the summary.
+
+EXAMPLE
+      ping 1 example.com
+
+EXIT STATUS
+      0 if any replies were received, otherwise 1.
+
+SEE ALSO
+      wifi(1), udp(1), hwdevicewinc1500(2)

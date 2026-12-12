@@ -3099,7 +3099,9 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			procData->regs[0]=hwDeviceWinc1500GetStatus(id);
 			return true;
 		} break;
-		case BytecodeSyscallIdHwDeviceWinc1500TcpOpen: {
+		case BytecodeSyscallIdHwDeviceWinc1500TcpOpen:
+		case BytecodeSyscallIdHwDeviceWinc1500UdpOpen:
+		case BytecodeSyscallIdHwDeviceWinc1500PingStart: {
 			HwDeviceId id=procData->regs[1];
 			BytecodeWord hostAddr=procData->regs[2];
 			uint16_t port=procData->regs[3];
@@ -3107,22 +3109,44 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read host - truncating it to one character too long so that it is rejected
 			char *host=procManScratchBuf256;
 			if (!procManProcessMemoryReadStr(process, procData, hostAddr, host, WincHostMax+1)) {
-				kernelLog(LogTypeWarning, kstrP("failed during winc1500 TCP open syscall, could not read host at %u, process %u (%s), killing\n"), hostAddr, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				kernelLog(LogTypeWarning, kstrP("failed during winc1500 socket open/ping syscall, could not read host at %u, process %u (%s), killing\n"), hostAddr, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
 			host[WincHostMax+1]='\0';
 
-			procData->regs[0]=hwDeviceWinc1500TcpOpen(id, host, port);
+			if (syscallId==BytecodeSyscallIdHwDeviceWinc1500PingStart)
+				procData->regs[0]=hwDeviceWinc1500PingStart(id, host);
+			else if (syscallId==BytecodeSyscallIdHwDeviceWinc1500UdpOpen)
+				procData->regs[0]=hwDeviceWinc1500UdpOpen(id, host, port);
+			else
+				procData->regs[0]=hwDeviceWinc1500TcpOpen(id, host, port);
 			return true;
 		} break;
-		case BytecodeSyscallIdHwDeviceWinc1500TcpClose: {
+		case BytecodeSyscallIdHwDeviceWinc1500PingGetStatus: {
 			HwDeviceId id=procData->regs[1];
-			procData->regs[0]=hwDeviceWinc1500TcpClose(id, procData->regs[2]);
+			BytecodeWord bufAddr=procData->regs[2];
+
+			// Result buffer: IP address then 16 bit round trip time (big endian, as load16 reads it)
+			uint8_t result[6];
+			uint16_t rttMs=0;
+			memset(result, 0, sizeof(result));
+			procData->regs[0]=hwDeviceWinc1500PingGetStatus(id, result, &rttMs);
+			result[4]=(rttMs>>8);
+			result[5]=(rttMs&0xFF);
+			if (!procManProcessMemoryWriteBlock(process, procData, bufAddr, result, sizeof(result))) {
+				kernelLog(LogTypeWarning, kstrP("failed during winc1500 ping status syscall, could not write to %u, process %u (%s), killing\n"), bufAddr, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
 			return true;
 		} break;
-		case BytecodeSyscallIdHwDeviceWinc1500TcpGetStatus: {
+		case BytecodeSyscallIdHwDeviceWinc1500SocketClose: {
 			HwDeviceId id=procData->regs[1];
-			procData->regs[0]=hwDeviceWinc1500TcpGetStatus(id, procData->regs[2]);
+			procData->regs[0]=hwDeviceWinc1500SocketClose(id, procData->regs[2]);
+			return true;
+		} break;
+		case BytecodeSyscallIdHwDeviceWinc1500SocketGetStatus: {
+			HwDeviceId id=procData->regs[1];
+			procData->regs[0]=hwDeviceWinc1500SocketGetStatus(id, procData->regs[2]);
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500GetIpAddr: {

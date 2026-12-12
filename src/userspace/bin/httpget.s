@@ -410,7 +410,7 @@ load8 r0 r0
 cmp r0 r0 r0
 skipneqz r0
 jmp done
-mov r0 SyscallIdHwDeviceWinc1500TcpGetStatus
+mov r0 SyscallIdHwDeviceWinc1500SocketGetStatus
 mov r1 slot
 load8 r1 r1
 mov r2 sockNum
@@ -520,7 +520,7 @@ skipneqz r1
 jmp cleanupNoFile
 call fclose
 label cleanupNoFile
-mov r0 SyscallIdHwDeviceWinc1500TcpClose
+mov r0 SyscallIdHwDeviceWinc1500SocketClose
 mov r1 slot
 load8 r1 r1
 mov r2 sockNum

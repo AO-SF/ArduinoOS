@@ -86,8 +86,11 @@ const SyscallIdHwDeviceWinc1500Disconnect 1802
 const SyscallIdHwDeviceWinc1500GetStatus 1803
 const SyscallIdHwDeviceWinc1500GetIpAddr 1804
 const SyscallIdHwDeviceWinc1500TcpOpen 1805
-const SyscallIdHwDeviceWinc1500TcpClose 1806
-const SyscallIdHwDeviceWinc1500TcpGetStatus 1807
+const SyscallIdHwDeviceWinc1500SocketClose 1806
+const SyscallIdHwDeviceWinc1500SocketGetStatus 1807
+const SyscallIdHwDeviceWinc1500UdpOpen 1808
+const SyscallIdHwDeviceWinc1500PingStart 1809
+const SyscallIdHwDeviceWinc1500PingGetStatus 1810
 
 const SyscallIdInt32Add16 2048
 const SyscallIdInt32Add32 2049
@@ -131,6 +134,16 @@ const SyscallWinc1500SocketStateConnectNeeded 2
 const SyscallWinc1500SocketStateConnecting 3
 const SyscallWinc1500SocketStateConnected 4
 const SyscallWinc1500SocketStateClosed 5
+
+const SyscallWinc1500PingStateIdle 0
+const SyscallWinc1500PingStateResolving 1
+const SyscallWinc1500PingStateWaiting 2
+const SyscallWinc1500PingStateDone 3
+
+const SyscallWinc1500PingErrorNone 0
+const SyscallWinc1500PingErrorUnreachable 1
+const SyscallWinc1500PingErrorTimeout 2
+const SyscallWinc1500PingErrorHostNotFound 255
 
 ; Mount type/format constants
 const SyscallMountFormatCustomMiniFs 0

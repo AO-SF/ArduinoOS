@@ -1097,12 +1097,15 @@ bool processRunNextInstruction(Process *process) {
 						case BytecodeSyscallIdHwDeviceWinc1500Disconnect:
 						case BytecodeSyscallIdHwDeviceWinc1500GetStatus:
 						case BytecodeSyscallIdHwDeviceWinc1500GetIpAddr:
-						case BytecodeSyscallIdHwDeviceWinc1500TcpClose:
-						case BytecodeSyscallIdHwDeviceWinc1500TcpGetStatus:
+						case BytecodeSyscallIdHwDeviceWinc1500SocketClose:
+						case BytecodeSyscallIdHwDeviceWinc1500SocketGetStatus:
+						case BytecodeSyscallIdHwDeviceWinc1500PingStart:
+						case BytecodeSyscallIdHwDeviceWinc1500PingGetStatus:
 							// HW devices are unsupported
 							process->regs[0]=0;
 						break;
 						case BytecodeSyscallIdHwDeviceWinc1500TcpOpen:
+						case BytecodeSyscallIdHwDeviceWinc1500UdpOpen:
 							process->regs[0]=0xFFFF;
 						break;
 						case ByteCodeSyscallIdInt32Add16: {

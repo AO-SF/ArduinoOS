@@ -6,4 +6,9 @@
 /bin$ no WiFi module registered in that slot (see hwreg)
 /bin$ usage: httpget slot url
 /bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ usage: udp slot host port [wait]
+/bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ usage: ping slot host [count]
+/bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ no WiFi module registered in that slot (see hwreg)
 /bin$ 

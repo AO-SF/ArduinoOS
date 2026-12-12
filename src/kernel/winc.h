@@ -20,18 +20,34 @@ typedef enum {
 	WincWifiStateOnline, // joined network and have IP address
 } WincWifiState;
 
-#define WincSocketsMax 2 // TCP sockets per module (each is exposed as a character device file /dev/tcpN while open)
+#define WincSocketsMax 2 // TCP/UDP sockets per module (each is exposed as a character device file /dev/tcpN or /dev/udpN while open)
 #define WincSocketInvalid 255
 #define WincHostMax 63 // max hostname length (not including terminator)
 
 typedef enum {
 	WincSocketStateFree,
 	WincSocketStateResolving, // waiting for DNS lookup
-	WincSocketStateConnectNeeded, // have IP address, connect request not yet sent
-	WincSocketStateConnecting, // connect request sent
+	WincSocketStateConnectNeeded, // have IP address, connect (TCP) or bind (UDP) request not yet sent
+	WincSocketStateConnecting, // connect/bind request sent
 	WincSocketStateConnected,
 	WincSocketStateClosed, // closed by the other end (or failed), reads give end of file
 } WincSocketState;
+
+typedef enum {
+	WincPingStateIdle,
+	WincPingStateResolving, // waiting for DNS lookup
+	WincPingStateWaiting, // ping sent, waiting for reply
+	WincPingStateDone,
+} WincPingState;
+
+typedef enum {
+	WincPingErrorNone, // got a reply
+	WincPingErrorUnreachable,
+	WincPingErrorTimeout,
+	WincPingErrorHostNotFound=255,
+} WincPingError;
+
+#define WincPingTimeoutMs 10000 // how long to wait for a reply, in case the module does not give up itself
 
 typedef struct WincSockets WincSockets;
 
@@ -71,11 +87,16 @@ WincWifiState wincGetWifiState(const Winc *winc);
 uint8_t wincGetWifiError(const Winc *winc);
 const uint8_t *wincGetIpAddress(const Winc *winc); // 4 bytes, all 0 unless online
 
-// Opens a TCP connection to the given host (a name, looked up with DNS, or a dotted IP address) and port, which is exposed as a character device file /dev/tcpN (where N is deviceNumberBase plus the socket's index).
+// Opens a TCP connection (or for UDP, a socket which sends to and receives from) the given host (a name, looked up with DNS, or a dotted IP address) and port, which is exposed as a character device file /dev/tcpN or /dev/udpN (where N is deviceNumberBase plus the socket's index).
 // Returns N, or WincSocketInvalid on failure (e.g. not online, no free sockets, bad host). Connecting continues in the background - until connected, reads and writes on the file wait.
-// Once the connection closes or fails, reads give end of file (use wincTcpGetStatus to tell these apart).
-uint8_t wincTcpOpen(Winc *winc, const char *host, uint16_t port, uint8_t deviceNumberBase);
-bool wincTcpClose(Winc *winc, uint8_t index); // index is N minus deviceNumberBase, also removes the device file
-uint16_t wincTcpGetStatus(const Winc *winc, uint8_t index); // WincSocketState in the low byte, error code (as an int8_t, from the module, or -1 for a failed DNS lookup) in the high byte
+// Once the connection closes or fails, reads give end of file (use wincSocketGetStatus to tell these apart).
+// For UDP each write is sent as one datagram (of at most WincSendMax bytes), and reads give the data of each datagram received (from any address) in turn.
+uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, uint8_t deviceNumberBase);
+bool wincSocketClose(Winc *winc, uint8_t index); // index is N minus deviceNumberBase, also removes the device file
+uint16_t wincSocketGetStatus(const Winc *winc, uint8_t index); // WincSocketState in the low byte, error code (as an int8_t, from the module, or -1 for a failed DNS lookup) in the high byte
+
+// Pings the given host (a name or dotted IP address) once - follow progress with wincPingGetStatus. Replaces any previous ping. Returns false on failure (e.g. not online, or a DNS lookup already in progress).
+bool wincPingStart(Winc *winc, const char *host);
+uint16_t wincPingGetStatus(Winc *winc, uint8_t ip[4], uint16_t *rttMs); // returns WincPingState in the low byte and WincPingError in the high byte, once done (with no error) ip and rttMs give the result
 
 #endif

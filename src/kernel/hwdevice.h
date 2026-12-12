@@ -49,8 +49,11 @@ bool hwDeviceWinc1500Disconnect(HwDeviceId id);
 uint16_t hwDeviceWinc1500GetStatus(HwDeviceId id); // WincWifiState in the low byte, error code of the last failed connection in the high byte (0 if bad id)
 bool hwDeviceWinc1500GetIpAddr(HwDeviceId id, uint8_t ip[4]);
 uint16_t hwDeviceWinc1500TcpOpen(HwDeviceId id, const char *host, uint16_t port); // returns N for the device file /dev/tcpN (each slot has its own range), or 0xFFFF on failure
-bool hwDeviceWinc1500TcpClose(HwDeviceId id, uint16_t deviceNumber);
-uint16_t hwDeviceWinc1500TcpGetStatus(HwDeviceId id, uint16_t deviceNumber); // see wincTcpGetStatus, 0 if bad id/number
+uint16_t hwDeviceWinc1500UdpOpen(HwDeviceId id, const char *host, uint16_t port); // as TcpOpen but for UDP, and the file is /dev/udpN
+bool hwDeviceWinc1500PingStart(HwDeviceId id, const char *host); // see wincPingStart
+uint16_t hwDeviceWinc1500PingGetStatus(HwDeviceId id, uint8_t ip[4], uint16_t *rttMs); // see wincPingGetStatus, 0 if bad id
+bool hwDeviceWinc1500SocketClose(HwDeviceId id, uint16_t deviceNumber);
+uint16_t hwDeviceWinc1500SocketGetStatus(HwDeviceId id, uint16_t deviceNumber); // see wincSocketGetStatus, 0 if bad id/number
 
 unsigned hwDeviceTypeGetPinCount(HwDeviceType type); // number of pins that should be contained in the array passed to hwDeviceRegister
 
