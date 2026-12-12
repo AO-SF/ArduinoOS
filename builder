@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Stop on the first failure (e.g. a program which does not assemble) rather than building a kernel with missing files
+set -e
+
 # Create mock directories
 echo "	Creating mockup directories in tmp..."
 
@@ -88,6 +91,9 @@ echo "	Creating /usr/bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/date.s ./tmp/mockups/usrbinmockup/date
 ./bin/aosf-asm ./src/userspace/bin/fdisk.s ./tmp/mockups/usrbinmockup/fdisk
 ./bin/aosf-asm ./src/userspace/bin/tree.s ./tmp/mockups/usrbinmockup/tree
+./bin/aosf-asm ./src/userspace/bin/wc.s ./tmp/mockups/usrbinmockup/wc
+./bin/aosf-asm ./src/userspace/bin/head.s ./tmp/mockups/usrbinmockup/head
+./bin/aosf-asm ./src/userspace/bin/grep.s ./tmp/mockups/usrbinmockup/grep
 
 echo "	Creating /usr/datalogger mockup..."
 ./bin/aosf-asm ./src/userspace/bin/dataloggersample.s ./tmp/mockups/usrdataloggermockup/sample

@@ -381,6 +381,7 @@ bool assemblerProgramAddIncludeDir(AssemblerProgram *program, const char *dir);
 
 int main(int argc, char **argv) {
 	bool change;
+	int exitStatus=1; // set to 0 once the machine code has been written successfully
 
 	// Create program struct
 	AssemblerProgram *program=assemblerProgramNew();
@@ -558,11 +559,14 @@ int main(int argc, char **argv) {
 		goto done;
 	}
 
+	// Success
+	exitStatus=0;
+
 	// Tidy up
 	done:
 	assemblerProgramFree(program);
 
-	return 0;
+	return exitStatus;
 }
 
 AssemblerProgram *assemblerProgramNew(void) {
@@ -1774,9 +1778,16 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				// Create instruction
 				if (instruction->d.alu.type==BytecodeInstructionAluTypeSkip) {
 					// Special case to encode literal bit index and skip distance
-					AssemblerInstruction *nextInstruction=&program->instructions[i+1];
+					// We skip the next pseudo instruction (which may be several raw instructions), ignoring any labels in-between
+					unsigned nextIndex=i+1;
+					while(nextIndex<program->instructionsNext && program->instructions[nextIndex].type==AssemblerInstructionTypeLabel)
+						++nextIndex;
+					if (nextIndex>=program->instructionsNext || program->instructions[nextIndex].machineCodeInstructions<1 || program->instructions[nextIndex].machineCodeInstructions>8) {
+						printf("error - skip instruction must be followed by an instruction of 1-8 machine instructions (%s:%u '%s')\n", line->file, line->lineNum, line->original);
+						return false;
+					}
 					opAReg=instruction->d.alu.skipBit;
-					opBReg=(nextInstruction!=NULL ? (nextInstruction->machineCodeInstructions)-1 : 0); // skip next pseudo instruction, which may be several raw instructions
+					opBReg=program->instructions[nextIndex].machineCodeInstructions-1;
 				} else if (instruction->d.alu.type==BytecodeInstructionAluTypeInc || instruction->d.alu.type==BytecodeInstructionAluTypeDec) {
 					// Special case to encode literal add/sub delta
 					opAReg=(instruction->d.alu.incDecValue-1)>>3;
