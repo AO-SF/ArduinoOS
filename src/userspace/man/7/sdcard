@@ -24,7 +24,11 @@ USAGE
       With CS on D26 (and power pin D27):
         hwreg 0 sdcardreader D27 D26
         hwsdmnt 0 /dev/sd
-        mount fat /dev/sd /media/sd
+        mount partition1 /dev/sd /dev/sd1
+        mount fat /dev/sd1 /media/sd
+      Most cards have a partition table, so the FAT volume is the first
+      partition, as above. For a card formatted without one (where fdisk
+      /dev/sd says 'Bad magic bytes'), mount /dev/sd itself instead.
       These lines can be added to /etc/startup to do this at boot.
 
 INSTALLING THE EXTRAS
@@ -32,6 +36,14 @@ INSTALLING THE EXTRAS
       Copy it (with a PC) into the top folder of the card, so that e.g.
       extras/man/1/ls is on the card. No formatting is needed and anything
       else on the card is kept. Copy it again after rebuilding to update.
+
+DATA LOGGER EXAMPLE
+      The extras also hold an example web site, extras/www, showing a chart
+      of temperature and humidity logged by dhtlog(1) to /media/sd/log.csv,
+      using CGI scripts (see httpd(1)) which run tail(1) and logrange(1).
+      extras/startup.example is an /etc/startup which sets everything up at
+      boot: copy it with 'cp /media/sd/extras/startup.example /etc/startup'
+      and change the WiFi network and password in it.
 
 SEE ALSO
       hwreg(1), hwsdmnt(1), mount(1), man(1)

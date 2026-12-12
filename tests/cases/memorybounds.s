@@ -33,8 +33,8 @@ jmp writeProgmem
 jmp done
 
 label writeEnv
-; 0xFC00+45 is just beyond the env vars here (argv, pwd and path total 42 bytes), so used to alias the start of general RAM
-mov r0 64557 ; 0xFC00+45
+; 0xFC00+54 is just beyond the env vars here (argv, pwd and path total 51 bytes), so used to alias the start of general RAM
+mov r0 64566 ; 0xFC00+54
 mov r1 'x'
 store8 r0 r1
 jmp done

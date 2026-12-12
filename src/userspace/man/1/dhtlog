@@ -1,0 +1,21 @@
+DHTLOG(1) - User Commands
+
+NAME
+      dhtlog - log temperature and humidity to a CSV file
+
+SYNOPSIS
+      dhtlog SLOT|fake FILE [INTERVAL]
+
+DESCRIPTION
+      Every INTERVAL seconds (default 60), appends a line to FILE (creating it if needed) with the time and the readings of the DHT22 sensor registered in the given HW device slot (see hwreg(1)), e.g.:
+        1765560000,21.3,45.2
+      The fields are the time in seconds since 1970 (UTC - see wifi(1), which sets the clock), the temperature in degrees C and the relative humidity in percent, with one decimal place.
+
+      With 'fake' instead of a slot, plausible made-up values are logged (around 21C and 45%, drifting a little each time), for testing without a sensor.
+
+      Runs until killed, so is usually run in the background with '&'. Exits with status 1 if writing to the file fails.
+
+      Use tail(1) or logrange(1) to read the log, and see man 7 sdcard for a web page charting it.
+
+SEE ALSO
+      dht22read(1), tail(1), logrange(1), httpd(1)

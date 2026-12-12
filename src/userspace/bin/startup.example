@@ -1,0 +1,26 @@
+#!/bin/sh
+
+# Example /etc/startup for a data logger: logs temperature and humidity to the SD card and serves a chart of them on the web.
+# Copy it over /etc/startup with: cp /media/sd/extras/startup.example /etc/startup
+# (then change the WiFi network and password below, e.g. with editor)
+
+# Mount user's home directory from EEPROM
+mount customminifs /dev/eeprom /home
+
+# SD card: reader in slot 0 (power pin D27, CS D26), mounted at /media/sd
+hwreg 0 sdcardreader D27 D26
+hwsdmnt 0 /dev/sd
+mount partition1 /dev/sd /dev/sd1
+mount fat /dev/sd1 /media/sd
+
+# WiFi module in slot 1, then join the network
+hwreg 1 winc1500 D22 D23 D24 D25
+wifi 1 NETWORK PASSWORD
+
+# Sample every 60 seconds (replace 'fake' with the DHT22's slot once it is registered, e.g. hwreg 2 dht22 D28 D29 then 2)
+dhtlog fake /media/sd/log.csv 60 &
+
+# Serve the chart on port 80
+httpd 1 /media/sd/extras/www > /dev/null &
+
+exit

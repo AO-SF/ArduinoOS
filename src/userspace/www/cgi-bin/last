@@ -1,0 +1,3 @@
+#!/bin/sh
+# last?N - the last N lines of the log
+tail -n $1 /media/sd/log.csv

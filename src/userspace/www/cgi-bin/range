@@ -1,0 +1,3 @@
+#!/bin/sh
+# range?FROM&TO&POINTS - up to POINTS lines of the log from time FROM (inclusive) to TO (exclusive), see logrange(1)
+logrange /media/sd/log.csv $1 $2 $3

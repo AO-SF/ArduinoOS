@@ -1,6 +1,6 @@
 /bin$ 0
 1
 1
-/bin$ tcp date hexdump man uptime wifi httpd burn editor hwdereg reset getpin fdisk hwsdmnt hash time kloglevel grep hwinfo udp wc factor dht22read ps telnetd hwkeypadmnt hwreg tree httpget lsof ping head watch setpin 
-/bin$ man bin datalogger games 
+/bin$ tail date hexdump man uptime burn editor hwdereg reset logrange getpin fdisk hwsdmnt hash time kloglevel grep hwinfo dhtlog wc factor dht22read ps hwkeypadmnt hwreg tree lsof head watch setpin 
+/bin$ man bin games net 
 /bin$ 

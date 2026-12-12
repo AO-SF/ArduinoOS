@@ -14,10 +14,10 @@ mkdir -p ./tmp
 rm -rf ./tmp/progmemdata/*
 rm -rf ./tmp/mockups/binmockup/*
 rm -rf ./tmp/mockups/usrbinmockup/*
+rm -rf ./tmp/mockups/usrnetmockup/*
 rm -rf ./tmp/mockups/homemockup/*
 rm -rf ./tmp/mockups/etcmockup/*
 rm -rf ./tmp/mockups/usrgamesmockup/*
-rm -rf ./tmp/mockups/usrdataloggermockup/*
 rm -rf ./tmp/mockups/usrman1mockup/*
 rm -rf ./tmp/mockups/usrman2mockup/*
 rm -rf ./tmp/mockups/usrman3mockup/*
@@ -26,10 +26,10 @@ rm -rf ./tmp/mockups/usrman7mockup/*
 mkdir -p ./tmp/progmemdata
 mkdir -p ./tmp/mockups/binmockup
 mkdir -p ./tmp/mockups/usrbinmockup
+mkdir -p ./tmp/mockups/usrnetmockup
 mkdir -p ./tmp/mockups/homemockup
 mkdir -p ./tmp/mockups/etcmockup
 mkdir -p ./tmp/mockups/usrgamesmockup
-mkdir -p ./tmp/mockups/usrdataloggermockup
 mkdir -p ./tmp/mockups/usrman1mockup
 mkdir -p ./tmp/mockups/usrman2mockup
 mkdir -p ./tmp/mockups/usrman3mockup
@@ -75,6 +75,7 @@ cp ./src/userspace/home/* ./tmp/mockups/homemockup/
 echo "	Creating /usr/bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/burn.s ./tmp/mockups/usrbinmockup/burn
 ./bin/aosf-asm ./src/userspace/bin/dht22read.s ./tmp/mockups/usrbinmockup/dht22read
+./bin/aosf-asm ./src/userspace/bin/dhtlog.s ./tmp/mockups/usrbinmockup/dhtlog
 ./bin/aosf-asm ./src/userspace/bin/factor.s ./tmp/mockups/usrbinmockup/factor
 ./bin/aosf-asm ./src/userspace/bin/getpin.s ./tmp/mockups/usrbinmockup/getpin
 ./bin/aosf-asm ./src/userspace/bin/hash.s ./tmp/mockups/usrbinmockup/hash
@@ -88,13 +89,6 @@ echo "	Creating /usr/bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/hwdereg.s ./tmp/mockups/usrbinmockup/hwdereg
 ./bin/aosf-asm ./src/userspace/bin/hwinfo.s ./tmp/mockups/usrbinmockup/hwinfo
 ./bin/aosf-asm ./src/userspace/bin/hwreg.s ./tmp/mockups/usrbinmockup/hwreg
-./bin/aosf-asm ./src/userspace/bin/wifi.s ./tmp/mockups/usrbinmockup/wifi
-./bin/aosf-asm ./src/userspace/bin/tcp.s ./tmp/mockups/usrbinmockup/tcp
-./bin/aosf-asm ./src/userspace/bin/httpget.s ./tmp/mockups/usrbinmockup/httpget
-./bin/aosf-asm ./src/userspace/bin/udp.s ./tmp/mockups/usrbinmockup/udp
-./bin/aosf-asm ./src/userspace/bin/ping.s ./tmp/mockups/usrbinmockup/ping
-./bin/aosf-asm ./src/userspace/bin/httpd.s ./tmp/mockups/usrbinmockup/httpd
-./bin/aosf-asm ./src/userspace/bin/telnetd.s ./tmp/mockups/usrbinmockup/telnetd
 ./bin/aosf-asm ./src/userspace/bin/hwkeypadmnt.s ./tmp/mockups/usrbinmockup/hwkeypadmnt
 ./bin/aosf-asm ./src/userspace/bin/hwsdmnt.s ./tmp/mockups/usrbinmockup/hwsdmnt
 ./bin/aosf-asm ./src/userspace/bin/time.s ./tmp/mockups/usrbinmockup/time
@@ -105,12 +99,19 @@ echo "	Creating /usr/bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/tree.s ./tmp/mockups/usrbinmockup/tree
 ./bin/aosf-asm ./src/userspace/bin/wc.s ./tmp/mockups/usrbinmockup/wc
 ./bin/aosf-asm ./src/userspace/bin/head.s ./tmp/mockups/usrbinmockup/head
+./bin/aosf-asm ./src/userspace/bin/tail.s ./tmp/mockups/usrbinmockup/tail
+./bin/aosf-asm ./src/userspace/bin/logrange.s ./tmp/mockups/usrbinmockup/logrange
 ./bin/aosf-asm ./src/userspace/bin/grep.s ./tmp/mockups/usrbinmockup/grep
 
-echo "	Creating /usr/datalogger mockup..."
-./bin/aosf-asm ./src/userspace/bin/dataloggersample.s ./tmp/mockups/usrdataloggermockup/sample
-./bin/aosf-asm ./src/userspace/bin/dataloggerview.s ./tmp/mockups/usrdataloggermockup/view
 
+echo "	Creating /usr/net mockup..."
+./bin/aosf-asm ./src/userspace/bin/wifi.s ./tmp/mockups/usrnetmockup/wifi
+./bin/aosf-asm ./src/userspace/bin/tcp.s ./tmp/mockups/usrnetmockup/tcp
+./bin/aosf-asm ./src/userspace/bin/udp.s ./tmp/mockups/usrnetmockup/udp
+./bin/aosf-asm ./src/userspace/bin/ping.s ./tmp/mockups/usrnetmockup/ping
+./bin/aosf-asm ./src/userspace/bin/httpget.s ./tmp/mockups/usrnetmockup/httpget
+./bin/aosf-asm ./src/userspace/bin/httpd.s ./tmp/mockups/usrnetmockup/httpd
+./bin/aosf-asm ./src/userspace/bin/telnetd.s ./tmp/mockups/usrnetmockup/telnetd
 echo "	Creating /usr/games mockup..."
 cp ./src/userspace/usrgames/* ./tmp/mockups/usrgamesmockup
 ./bin/aosf-asm ./src/userspace/bin/sokoban.s ./tmp/mockups/usrgamesmockup/sokoban
@@ -138,6 +139,10 @@ do
 	mkdir -p "./extras/man/$section"
 	cp ./tmp/mockups/usrman${section}mockup/* "./extras/man/$section/"
 done
+
+# and the example data logger web site and startup script (see man 7 sdcard)
+cp -r ./src/userspace/www ./extras/www
+cp ./src/userspace/bin/startup.example ./extras/startup.example
 
 # On the Arduino only the man pages listed in src/userspace/man/builtin are built into flash, the rest are only in the extras
 if [ "$1" == "arduino" ]
@@ -185,8 +190,8 @@ do
 done
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/binmockup" "_bin" "./tmp/progmemdata"
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrbinmockup" "_usr_bin" "./tmp/progmemdata"
+./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrnetmockup" "_usr_net" "./tmp/progmemdata"
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrgamesmockup" "_usr_games" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrdataloggermockup" "_usr_datalogger" "./tmp/progmemdata"
 
 echo "	Creating common header file to describe all static PROGMEM data files..."
 ./builderprogmem

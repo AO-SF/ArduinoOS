@@ -1,0 +1,13 @@
+TAIL(1) - User Commands
+
+NAME
+      tail - print the end of a file
+
+SYNOPSIS
+      tail [-n COUNT] FILE
+
+DESCRIPTION
+      Prints the last COUNT lines of FILE (default 10). The file is read backwards from its end, so this is quick however large the file is. Reading from stdin is not supported.
+
+SEE ALSO
+      head(1), logrange(1)

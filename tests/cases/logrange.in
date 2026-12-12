@@ -1,0 +1,11 @@
+logrange /media/t 1765000000 1765000300
+logrange /media/t 1765000059 1765000121
+logrange /media/t 0 4000000000 5
+logrange /media/t 1765017900 4000000000
+logrange /media/t 1765100000 1765200000
+logrange /media/t 1765000500 1765000500
+logrange /media/t 1765000000 1765000400 100
+logrange /media/t 0 1765000000
+logrange /media/t 0 4000000000 | wc
+logrange /media/t 1765000000
+logrange /nope 1 2

@@ -1,0 +1,18 @@
+LOGRANGE(1) - User Commands
+
+NAME
+      logrange - print the lines of a log within a time range
+
+SYNOPSIS
+      logrange FILE FROM TO [POINTS]
+
+DESCRIPTION
+      Prints the lines of FILE whose first field, a number such as the time written by dhtlog(1), is at least FROM and less than TO. The lines must be in order of this field. The range is found by a binary search, so only a few lines are read however large the file is.
+
+      With POINTS, prints at most that many lines spread evenly across the range rather than every line - e.g. to chart a month of readings without reading them all.
+
+EXAMPLES
+      logrange /media/sd/log.csv 1765500000 1765586400 100
+
+SEE ALSO
+      dhtlog(1), tail(1), date(1)
