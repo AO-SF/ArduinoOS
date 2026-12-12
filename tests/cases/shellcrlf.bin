@@ -1,0 +1,3 @@
+echo crlf line
+/bin/echo second
+echo plain line
