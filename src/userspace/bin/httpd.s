@@ -21,9 +21,9 @@ requireend lib/std/str/strtoint.s
 ; httpd slot dir [port] - serves files from dir over HTTP (port 80 by default) using the ATWINC1500 WiFi module in the given HW device slot, one request at a time
 ; Requests for /cgi-bin/NAME?ARG1&ARG2 run the program or script dir/cgi-bin/NAME with those arguments, sending its output as plain text
 
-const LineMax 96
-const FullPathMax 176 ; dir (at most 63 characters) plus the path from the request line, plus index.html (or, for CGI, the query string's arguments)
-const BufSize 64
+const LineMax 80
+const FullPathMax 128 ; dir plus the path from the request line, plus index.html (or, for CGI, the query string's arguments) - kept small (as are the other buffers), as running a CGI program forks this process, and process memory lives in /tmp's 2.5 KB
+const BufSize 48
 
 db usageStr 'usage: httpd slot dir [port]\n',0
 db noDeviceStr 'no WiFi module registered in that slot (see hwreg)\n',0
@@ -272,9 +272,9 @@ jmp queryEndFound
 push16 r0
 mov r0 r1
 call queryCharAllowed
-cmp r0 r0 r0
+cmp r1 r0 r0
 pop16 r0
-skipneqz r0
+skipneqz r1
 jmp badRequest
 inc r0
 jmp queryEndLoop
@@ -331,6 +331,25 @@ skipneq r1
 jmp headersDone
 jmp headerLoop
 label headersDone
+
+; Check the full path will fit (dir, the path, and index.html plus the terminator)
+mov r0 dirPtr
+load16 r0 r0
+call strlen
+push16 r0
+mov r0 line
+inc4 r0
+call strlen
+pop16 r1
+add r0 r0 r1
+mov r1 11
+add r0 r0 r1
+mov r1 FullPathMax
+cmp r1 r0 r1
+skipgt r1
+jmp fullPathFits
+jmp badRequest
+label fullPathFits
 
 ; Build full path: dir then the path, adding index.html if it ends in '/'
 mov r0 fullPath

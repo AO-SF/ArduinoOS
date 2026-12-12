@@ -13,6 +13,8 @@ DESCRIPTION
 
       CGI: a request for /cgi-bin/NAME?ARG1&ARG2... runs the program or script DIR/cgi-bin/NAME with the arguments ARG1, ARG2... (none if there is no '?'), sending what it prints as plain text. Scripts get them as $1, $2... (see sh(1)). As the arguments end up in command lines, they may only contain letters, digits and - . _ , : (requests with any other characters are refused, and no %-decoding is done). The server waits for the program to finish before handling the next request.
 
+      To save memory (a CGI program runs in a copy of the server's process, and process memory lives in /tmp's 2.5 KB), requests are read into a small buffer: the request line is cut short after 79 characters, and DIR plus the path (plus index.html) must fit in 127 characters, CGI arguments included.
+
       ctrl+c stops the server.
 
 EXAMPLE
