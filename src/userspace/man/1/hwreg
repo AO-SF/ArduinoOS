@@ -11,7 +11,7 @@ DESCRIPTION
 
       Type can be one of:
       * keypad - a 4x4 keypad with 0-9 and A-Z (requires 8 pins/channels A-H)
-      * sdcardreader - for SPI based SD card readers (requires power pin and slave select pin)
+      * sdcardreader - for SPI based SD card readers (requires the slave select (CS) pin, optionally followed by DI, DO and CLK pins to give the reader its own SPI bus rather than sharing the hardware one - see man 7 sdcard)
       * dht22 - for DHT22 temperature and humidity sensors (requires power pin and data pin)
       * winc1500 - for ATWINC1500 WiFi modules such as the Adafruit breakout (requires slave select, reset, enable and interrupt pins, with the module also on the SPI bus). Registering resets the module, checks it responds, then starts its firmware, logging the chip id, firmware version and MAC address (use 'kloglevel info' to see these). Use wifi(1) to join a network. This takes a fraction of a second, during which the system is unresponsive.
 
@@ -27,6 +27,6 @@ DESCRIPTION
       Slot should be in the range 0-3.
 
 EXAMPLES
-      hwreg 0 sdcardreader D27 D26
+      hwreg 0 sdcardreader D26 D28 D29 D30
       hwreg 1 winc1500 D22 D23 D24 D25
-      hwreg 2 dht22 D28 D29
+      hwreg 2 dht22 D31 D32

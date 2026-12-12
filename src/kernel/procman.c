@@ -198,7 +198,8 @@ bool procManProcessExecInstruction(ProcManProcess *process, ProcManProcessProcDa
 bool procManProcessExecInstructionMemory(ProcManProcess *process, ProcManProcessProcData *procData, const BytecodeInstructionInfo *info, ProcManExitStatus *exitStatus);
 bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessProcData *procData, const BytecodeInstructionInfo *info, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
 bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessProcData *procData, const BytecodeInstructionInfo *info, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
-bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus);
+bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) __attribute__((noinline));
+bool procManProcessExecSyscallExec(ProcManProcess *process, ProcManProcessProcData *procData) __attribute__((noinline)); // the exec and exec2 syscalls (see procManProcessExecInstructionMisc)
 bool procManProcessDeliverSignals(ProcManProcess *process, ProcManProcessProcData *procData); // calls handlers for any pending signals (clearing them), returns false on failure (process should be killed)
 void procManMakeIdPath(char *buf, KStr prefix, uint8_t id); // writes prefix followed by id in decimal (e.g. '/tmp/proc' and 3 gives '/tmp/proc3'), avoiding format strings in RAM on the Arduino
 const KernelFsDirectRegion *procManProcessGetDirect(const ProcManProcess *process); // returns region covering the whole proc file if direct access is possible, otherwise NULL
@@ -238,6 +239,7 @@ char *procManArgvStringGetArgN(uint8_t argc, char *argvStart, uint8_t n);
 const char *procManArgvStringGetArgNConst(uint8_t argc, const char *argvStart, uint8_t n);
 int procManArgvStringGetTotalSize(uint8_t argc, const char *argvStart); // total size used for entire combined string, including all null bytes
 void procManArgvStringPathNormaliseArg0(uint8_t argc, char *argvStart);
+bool procManProcessLoadInterpreter(ProcManProcess *process, KernelFsFd newProgmemFd, uint8_t *argc, char *argvStart, uint16_t argvSize, const char *loopExecFile) __attribute__((noinline)); // used by procManProcessLoadProgmemFile for '#!' files - reads the interpreter path and updates the arguments (closing newProgmemFd either way), returning false on failure. Separate so that its buffer is not on the stack while the file's first bytes are read, which can need a deep stack
 bool procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, uint16_t argvSize, const char *interpreterPath, const char *scriptPath); // replaces argv[0] with interpreter path and script path, keeping other arguments, returns false if they do not fit in argvSize bytes
 bool procManPathAppend(char *path, const char *name); // appends '/' and name to path (a KernelFsPathMax sized buffer), returning false (leaving path unchanged) if the result would not fit
 void procManArgvDebug(uint8_t argc, const char *argvStart);
@@ -1584,6 +1586,9 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 			return true;
 		break;
 		case BytecodeInstructionMiscTypeSyscall:
+			// exec is handled separately, as loading a program can need a deep stack (e.g. reading a FAT volume on an SD card on a partition), so procManProcessExecSyscall's large frame should not be underneath it
+			if (procData->regs[0]==BytecodeSyscallIdExec || procData->regs[0]==BytecodeSyscallIdExec2)
+				return procManProcessExecSyscallExec(process, procData);
 			return procManProcessExecSyscall(process, procData, exitStatus);
 		break;
 		case BytecodeInstructionMiscTypeIllegal:
@@ -1613,6 +1618,21 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 }
 
 STATICASSERT(kernelRemountCopyBufferSize<=256); // this is for the kernelRemountWithBuffer call in Remount syscall handling
+bool procManProcessExecSyscallExec(ProcManProcess *process, ProcManProcessProcData *procData) {
+	if (procData->regs[0]==BytecodeSyscallIdExec) {
+		if (!procManProcessExec(process, procData)) {
+			kernelLog(LogTypeWarning, kstrP("failed during exec syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+			return false;
+		}
+	} else {
+		if (!procManProcessExec2(process, procData)) {
+			kernelLog(LogTypeWarning, kstrP("failed during exec2 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+			return false;
+		}
+	}
+	return true;
+}
+
 bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) {
 	assert(process!=NULL);
 	assert(procData!=NULL);
@@ -1646,14 +1666,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 		case BytecodeSyscallIdFork:
 			procManProcessFork(process, procData);
-			return true;
-		break;
-		case BytecodeSyscallIdExec:
-			if (!procManProcessExec(process, procData)) {
-				kernelLog(LogTypeWarning, kstrP("failed during exec syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
-				return false;
-			}
-
 			return true;
 		break;
 		case BytecodeSyscallIdWaitPid: {
@@ -1797,14 +1809,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				procData->regs[0]=procData->fds[localFd-1];
 			else
 				procData->regs[0]=procManProcessGetGlobalFdFromLocalWithPid(pid, localFd);
-
-			return true;
-		} break;
-		case BytecodeSyscallIdExec2: {
-			if (!procManProcessExec2(process, procData)) {
-				kernelLog(LogTypeWarning, kstrP("failed during exec2 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
-				return false;
-			}
 
 			return true;
 		} break;
@@ -3785,7 +3789,8 @@ KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc,
 	assert(argvStart!=NULL);
 
 	// Grab a copy of the exec path so we can modify it
-	char originalExecPath[KernelFsPathMax];
+	// (in a scratch buffer rather than on the stack, as reading the file can need a deep stack)
+#define originalExecPath procManScratchBufPath2
 	strcpy(originalExecPath, argvStart);
 
 	// Normalise path
@@ -3875,33 +3880,8 @@ KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc,
 			break;
 		} else if (magicBytes[0]=='#' && magicBytes[1]=='!') {
 			// An interpreter (with path following after '#!') should be used instead to run this file.
-
-			// Read interpreter path string
-			char interpreterPath[KernelFsPathMax];
-			KernelFsFileOffset readCount=kernelFsFileReadOffset(newProgmemFd, 2, (uint8_t *)interpreterPath, KernelFsPathMax-1);
-			interpreterPath[readCount]='\0'; // note: readCount may be 0 (e.g. file only contains '#!'), in which case the newline check below fails
-
-			// Look for newline and if found terminate string here
-			char *newlinePtr=strchr(interpreterPath, '\n');
-			if (newlinePtr==NULL) {
-				kernelLog(LogTypeWarning, kstrP("loading executable in %u failed - '#!' not followed by interpreter path (prev exec path '%s', fd %u)\n"), procManGetPidFromProcess(process), loopExecFile, newProgmemFd);
-				kernelFsFileClose(newProgmemFd);
+			if (!procManProcessLoadInterpreter(process, newProgmemFd, argc, argvStart, argvSize, loopExecFile))
 				return KernelFsFdInvalid;
-			}
-			*newlinePtr='\0';
-
-			// Write to log
-			kernelFsPathNormalise(interpreterPath);
-			kernelLog(LogTypeInfo, kstrP("loading executable in %u - magic bytes '#!' detected, using interpreter '%s' (prev exec path '%s', fd %u)\n"), procManGetPidFromProcess(process), interpreterPath, loopExecFile, newProgmemFd);
-
-			// Close the original progmem file
-			kernelFsFileClose(newProgmemFd);
-
-			// Update args - set interpreter path as 1st arg, and the (absolute) script path as 2nd, followed by any other original arguments
-			if (!procManArgvUpdateForInterpreter(argc, argvStart, argvSize, interpreterPath, loopExecFile)) {
-				kernelLog(LogTypeWarning, kstrP("loading executable in %u failed - arguments too long after adding interpreter '%s'\n"), procManGetPidFromProcess(process), interpreterPath);
-				return KernelFsFdInvalid;
-			}
 
 			// Loop again in an attempt to load interpreter
 		} else {
@@ -3917,6 +3897,39 @@ KernelFsFd procManProcessLoadProgmemFile(ProcManProcess *process, uint8_t *argc,
 	}
 
 	return newProgmemFd;
+
+#undef originalExecPath
+}
+
+bool procManProcessLoadInterpreter(ProcManProcess *process, KernelFsFd newProgmemFd, uint8_t *argc, char *argvStart, uint16_t argvSize, const char *loopExecFile) {
+	// Read interpreter path string
+	char interpreterPath[KernelFsPathMax];
+	KernelFsFileOffset readCount=kernelFsFileReadOffset(newProgmemFd, 2, (uint8_t *)interpreterPath, KernelFsPathMax-1);
+	interpreterPath[readCount]='\0'; // note: readCount may be 0 (e.g. file only contains '#!'), in which case the newline check below fails
+
+	// Look for newline and if found terminate string here
+	char *newlinePtr=strchr(interpreterPath, '\n');
+	if (newlinePtr==NULL) {
+		kernelLog(LogTypeWarning, kstrP("loading executable in %u failed - '#!' not followed by interpreter path (prev exec path '%s', fd %u)\n"), procManGetPidFromProcess(process), loopExecFile, newProgmemFd);
+		kernelFsFileClose(newProgmemFd);
+		return false;
+	}
+	*newlinePtr='\0';
+
+	// Write to log
+	kernelFsPathNormalise(interpreterPath);
+	kernelLog(LogTypeInfo, kstrP("loading executable in %u - magic bytes '#!' detected, using interpreter '%s' (prev exec path '%s', fd %u)\n"), procManGetPidFromProcess(process), interpreterPath, loopExecFile, newProgmemFd);
+
+	// Close the original progmem file
+	kernelFsFileClose(newProgmemFd);
+
+	// Update args - set interpreter path as 1st arg, and the (absolute) script path as 2nd, followed by any other original arguments
+	if (!procManArgvUpdateForInterpreter(argc, argvStart, argvSize, interpreterPath, loopExecFile)) {
+		kernelLog(LogTypeWarning, kstrP("loading executable in %u failed - arguments too long after adding interpreter '%s'\n"), procManGetPidFromProcess(process), interpreterPath);
+		return false;
+	}
+
+	return true;
 }
 
 bool procManProcessMemoryStrlen(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord strAddr, BytecodeWord *len) {

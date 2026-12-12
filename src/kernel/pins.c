@@ -128,6 +128,36 @@ bool pinWrite(uint8_t pinNum, bool value) {
 	return true;
 }
 
+#ifndef ARDUINO
+volatile uint8_t pinsDummyReg;
+#endif
+
+volatile uint8_t *pinGetOutputReg(uint8_t pinNum) {
+#ifdef ARDUINO
+	return pinsGetReg(pinsArrayPort, pinNum);
+#else
+	(void)pinNum;
+	return &pinsDummyReg;
+#endif
+}
+
+volatile uint8_t *pinGetInputReg(uint8_t pinNum) {
+#ifdef ARDUINO
+	return pinsGetReg(pinsArrayPin, pinNum);
+#else
+	(void)pinNum;
+	return &pinsDummyReg;
+#endif
+}
+
+uint8_t pinGetMask(uint8_t pinNum) {
+#ifdef ARDUINO
+	return (1u<<PinNumGetShift(pinNum));
+#else
+	return (1u<<(pinNum&7));
+#endif
+}
+
 void pinsDebug(void) {
 	kernelLog(LogTypeInfo, kstrP("Pins Info:\n"));
 	for(unsigned i=0; i<PinNB; ++i) {

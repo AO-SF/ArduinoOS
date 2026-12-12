@@ -123,6 +123,7 @@ bool fatMakeShortName(const char *name, uint8_t shortName[11], uint8_t *caseFlag
 
 uint32_t fatGetFileDirEntryOffsetFromPath(const Fat *fs, const char *path); // returns 0 on failure
 uint32_t fatGetFileDirEntryOffsetFromPathKStr(const Fat *fs, KStr path); // returns 0 on failure
+uint32_t fatGetFileDirEntryOffsetFromPathKStrUncached(const Fat *fs, KStr path) __attribute__((noinline)); // (not inlined, so its name buffer is only on the stack when the cache misses)
 
 uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t offset, uint8_t *data, uint16_t len, bool write); // Returns number of bytes read/written (writes do not extend the file)
 bool fatFileResizeFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t newSize);
@@ -527,6 +528,8 @@ bool fatDirCreate(const Fat *fs, KStr path) {
 }
 
 bool fatFileDelete(const Fat *fs, KStr path) {
+	fatLookupCacheInvalidate(); // (directory entries are about to change)
+
 	assert(!kstrIsNull(path));
 
 	if (fs->writeFunctor==NULL)
@@ -569,6 +572,8 @@ bool fatFileDelete(const Fat *fs, KStr path) {
 ////////////////////////////////////////////////////////////////////////////////
 
 bool fatCreateEntry(const Fat *fs, KStr path, uint8_t attributes, uint32_t *entryOffsetOut, uint16_t *parentCluster) {
+	fatLookupCacheInvalidate(); // (directory entries are about to change)
+
 	assert(!kstrIsNull(path));
 
 	if (fs->writeFunctor==NULL)
@@ -1317,7 +1322,44 @@ uint32_t fatGetFileDirEntryOffsetFromPath(const Fat *fs, const char *path) {
 	return fatGetFileDirEntryOffsetFromPathKStr(fs, kstrS((char *)path));
 }
 
+// The last path looked up, as walking the directories again for every small read of a file is slow (e.g. on an SD card)
+// (keyed on the volume and a hash of the path - see fatLookupCacheInvalidate)
+FatReadFunctor *fatLookupCacheReadFunctor;
+void *fatLookupCacheUserData;
+uint32_t fatLookupCacheHash;
+uint32_t fatLookupCacheOffset=0; // 0 if cache is empty
+
+void fatLookupCacheInvalidate(void) {
+	fatLookupCacheOffset=0;
+}
+
 uint32_t fatGetFileDirEntryOffsetFromPathKStr(const Fat *fs, KStr path) {
+	assert(!kstrIsNull(path));
+
+	// Hash path (FNV-1a, also mixing in its length) and check cache
+	uint32_t hash=2166136261u;
+	size_t len;
+	for(len=0; ; ++len) {
+		char c=kstrGetChar(path, len);
+		if (c=='\0')
+			break;
+		hash=(hash^(uint8_t)c)*16777619u;
+	}
+	hash^=len;
+	if (fatLookupCacheOffset!=0 && fatLookupCacheHash==hash && fatLookupCacheReadFunctor==fs->readFunctor && fatLookupCacheUserData==fs->userData)
+		return fatLookupCacheOffset;
+
+	uint32_t result=fatGetFileDirEntryOffsetFromPathKStrUncached(fs, path);
+	if (result!=0) {
+		fatLookupCacheReadFunctor=fs->readFunctor;
+		fatLookupCacheUserData=fs->userData;
+		fatLookupCacheHash=hash;
+		fatLookupCacheOffset=result;
+	}
+	return result;
+}
+
+uint32_t fatGetFileDirEntryOffsetFromPathKStrUncached(const Fat *fs, KStr path) {
 	assert(!kstrIsNull(path));
 
 	// Walk down the path one component at a time, starting in the root directory

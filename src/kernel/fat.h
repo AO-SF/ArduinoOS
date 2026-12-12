@@ -40,6 +40,8 @@ typedef struct {
 ////////////////////////////////////////////////////////////////////////////////
 
 // In the following two functions the readFunctor is required, but the writeFunctor may be null to mount as read-only.
+void fatLookupCacheInvalidate(void); // must be called whenever files or directories may have been added, removed or moved (path lookups are cached)
+
 bool fatMountFast(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFunctor, void *functorUserData); // No integrity checking performed (at all)
 bool fatMountSafe(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFunctor, void *functorUserData); // Verify the volume appears sensible before mounting
 void fatUnmount(Fat *fs);

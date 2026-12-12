@@ -7,8 +7,8 @@
 # Mount user's home directory from EEPROM
 mount customminifs /dev/eeprom /home
 
-# SD card: reader in slot 0 (power pin D27, CS D26), mounted at /media/sd
-hwreg 0 sdcardreader D27 D26
+# SD card: reader in slot 0 (CS D26, with its own SPI bus: DI D28, DO D29, CLK D30), mounted at /media/sd
+hwreg 0 sdcardreader D26 D28 D29 D30
 hwsdmnt 0 /dev/sd
 mount partition1 /dev/sd /dev/sd1
 mount fat /dev/sd1 /media/sd
@@ -17,7 +17,7 @@ mount fat /dev/sd1 /media/sd
 hwreg 1 winc1500 D22 D23 D24 D25
 wifi 1 NETWORK PASSWORD
 
-# Sample every 60 seconds (replace 'fake' with the DHT22's slot once it is registered, e.g. hwreg 2 dht22 D28 D29 then 2)
+# Sample every 60 seconds (replace 'fake' with the DHT22's slot once it is registered, e.g. hwreg 2 dht22 D31 D32 then 2)
 dhtlog fake /media/sd/log.csv 60 &
 
 # Serve the chart on port 80

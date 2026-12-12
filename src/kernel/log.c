@@ -18,6 +18,12 @@
 LogLevel kernelLogLevel=LogLevelInfo;
 
 void kernelLog(LogType type, KStr format, ...) {
+	// No need to print this type at the current logging level? (checked here too, so that kernelLogV's large stack frame is only needed when printing - logging can happen deep in a call chain)
+	if ((LogLevel)type<kernelLogGetLevel()) {
+		kstrFree(&format);
+		return;
+	}
+
 	va_list ap;
 	va_start(ap, format);
 	kernelLogV(type, format, ap);

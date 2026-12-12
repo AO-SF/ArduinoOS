@@ -33,7 +33,6 @@ uint8_t hwDeviceKeypadGetColumnPin(HwDeviceId id, unsigned n); // n<4
 bool hwDeviceKeypadMount(HwDeviceId id, const char *mountPoint);
 void hwDeviceKeypadUnmount(HwDeviceId id);
 
-uint8_t hwDeviceSdCardReaderGetPowerPin(HwDeviceId id); // returns PinInvalid on failure (bad id)
 uint8_t hwDeviceSdCardReaderGetSlaveSelectPin(HwDeviceId id); // returns PinInvalid on failure (bad id)
 bool hwDeviceSdCardReaderMount(HwDeviceId id, const char *mountPoint);
 void hwDeviceSdCardReaderUnmount(HwDeviceId id);

@@ -97,6 +97,11 @@ void pinSetMode(uint8_t pinNum, PinMode mode);
 bool pinRead(uint8_t pinNum);
 bool pinWrite(uint8_t pinNum, bool value);
 
+// For fast bit-banging (e.g. a software SPI bus): the registers and bit mask for a valid pin, which can then be accessed directly (on the PC these point at a dummy byte)
+volatile uint8_t *pinGetOutputReg(uint8_t pinNum); // PORTx - write to set an output pin (or enable an input's pull-up)
+volatile uint8_t *pinGetInputReg(uint8_t pinNum); // PINx - read to get the pin's state
+uint8_t pinGetMask(uint8_t pinNum);
+
 void pinsDebug(void);
 
 #endif

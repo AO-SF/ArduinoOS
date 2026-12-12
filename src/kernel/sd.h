@@ -33,11 +33,11 @@ typedef struct {
 	uint8_t type:SdTypeBits;
 	uint8_t addressMode:SdAddressModeBits;
 	uint8_t reserved:(8-SdTypeBits-SdAddressModeBits);
-	uint8_t powerPin;
 	uint8_t slaveSelectPin;
+	uint8_t mosiPin, misoPin, sckPin; // PinInvalid to use the hardware SPI bus, otherwise the card has its own bus on these pins (bit-banged)
 } SdCard;
 
-SdInitResult sdInit(SdCard *card, uint8_t powerPin, uint8_t slaveSelectPin);
+SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8_t misoPin, uint8_t sckPin); // the last three are PinInvalid to use the hardware SPI bus
 void sdQuit(SdCard *card);
 
 bool sdReadBlock(SdCard *card, uint32_t block, uint8_t *data); // SdBlockSize bytes stored into data. Note that on failure the passed data array may have been clobbered and cannot be trusted.

@@ -13,16 +13,21 @@ DESCRIPTION
       already are. FAT32 (most larger cards) is not supported.
 
 WIRING
-      SD card readers use the SPI bus, shared with other SPI devices:
-        DI (MOSI) - D51   DO (MISO) - D50   CLK (SCK) - D52
-      plus a slave select pin (CS) and a power pin, which can be any free
-      pins. Power the reader from 5V (or 3.3V) and GND, not from a pin, as
-      cards can draw more current than a pin can supply. The power pin can
-      then be left unconnected.
+      Connect the reader's CS, DI, DO and CLK to any four free pins, e.g.
+        CS - D26   DI - D28   DO - D29   CLK - D30
+      and power it from 5V (or 3.3V) and GND. The reader then has its own
+      SPI bus, driven by the kernel in software.
+
+      It can instead share the hardware SPI bus with other SPI devices,
+      such as the WiFi module (DI - D51, DO - D50, CLK - D52, giving only
+      CS to hwreg), which is faster. But some readers and cards keep
+      driving DO even when not selected, which stops the other devices
+      working (e.g. the WiFi module fails to register) - use the reader's
+      own bus with those.
 
 USAGE
-      With CS on D26 (and power pin D27):
-        hwreg 0 sdcardreader D27 D26
+      With the pins above:
+        hwreg 0 sdcardreader D26 D28 D29 D30
         hwsdmnt 0 /dev/sd
         mount partition1 /dev/sd /dev/sd1
         mount fat /dev/sd1 /media/sd

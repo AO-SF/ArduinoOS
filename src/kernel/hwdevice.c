@@ -65,6 +65,9 @@ HwDevice hwDevices[HwDeviceIdMax];
 // Private prototypes
 ////////////////////////////////////////////////////////////////////////////////
 
+uint8_t hwDeviceTypeGetSpiSelectPinIndex(HwDeviceType type); // index into the pins array of the SPI slave select pin (255 if not an SPI device)
+void hwDevicePinRelease(uint8_t pinNum, bool isSpiSelect); // puts a pin back into a safe state and releases it
+
 uint32_t hwDeviceKeypadFsFunctor(KernelFsDeviceFunctorType type, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
 void hwDeviceKeypadRead(HwDeviceId id);
 bool hwDeviceKeypadIsPressed(HwDeviceId id, unsigned col, unsigned row); // unlike other similar functions, this does not verify id, col or row are sensible
@@ -131,16 +134,26 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 	if (hwDevices[id].type!=HwDeviceTypeUnused)
 		return false;
 
+	// SD card reader's own SPI bus pins must be given all together, or not at all
+	unsigned pinCount=hwDeviceTypeGetPinCount(type);
+	if (type==HwDeviceTypeSdCardReader && !((pins[1]==PinInvalid && pins[2]==PinInvalid && pins[3]==PinInvalid) || (pins[1]!=PinInvalid && pins[2]!=PinInvalid && pins[3]!=PinInvalid))) {
+		kernelLog(LogTypeInfo, kstrP("could not register HW device id=%u type=%u - SD card reader needs either 1 pin (shared SPI bus) or 4 (own bus)\n"), id, type);
+		return false;
+	}
+
 	// Set type to mark slot as used and set pins array to invalid initally
 	hwDevices[id].type=type;
 
-	unsigned pinCount=hwDeviceTypeGetPinCount(hwDevices[id].type);
 	for(unsigned i=0; i<pinCount; ++i)
 		hwDevices[id].pins[i]=PinInvalid;
 
 	// Attempt to grab the given pins
 	// Also set them to output low in case they are not already
 	for(unsigned i=0; i<pinCount; ++i) {
+		// Optional pin not given?
+		if (type==HwDeviceTypeSdCardReader && i>=1 && pins[i]==PinInvalid)
+			continue;
+
 		// Attempt to grab pin
 		if (!pinGrab(pins[i])) {
 			kernelLog(LogTypeInfo, kstrP("could not register HW device id=%u type=%u - could not grab pin %u\n"), id, type, pins[i]);
@@ -150,8 +163,8 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 		// Update device pins array
 		hwDevices[id].pins[i]=pins[i];
 
-		// Set pin to low then output for safety
-		pinWrite(pins[i], false);
+		// Set pin to low then output for safety (except an SPI slave select pin, which is set high so the device is not selected - otherwise it could drive the shared MISO line while other devices use the bus)
+		pinWrite(pins[i], (i==hwDeviceTypeGetSpiSelectPinIndex(type)));
 		pinSetMode(pins[i], PinModeOutput);
 	}
 
@@ -187,6 +200,12 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 				goto error;
 			}
 			hwDevices[id].d.sdCardReader.sdCard.type=SdTypeBadCard;
+
+			// Own SPI bus? Its MISO is an input (with pull-up, so it reads high when the card is not driving it)
+			if (hwDevices[id].pins[2]!=PinInvalid) {
+				pinSetMode(hwDevices[id].pins[2], PinModeInput);
+				pinWrite(hwDevices[id].pins[2], true);
+			}
 		break;
 		case HwDeviceTypeDht22:
 			// Set data pin to input mode and then turn on power pin to enable device
@@ -234,9 +253,7 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 		uint8_t pinNum=hwDevices[id].pins[i];
 		if (pinNum==PinInvalid)
 			continue;
-		pinWrite(pinNum, false);
-		pinSetMode(pinNum, PinModeOutput);
-		pinRelease(pinNum);
+		hwDevicePinRelease(pinNum, i==hwDeviceTypeGetSpiSelectPinIndex(type));
 	}
 	return false;
 }
@@ -273,15 +290,13 @@ void hwDeviceDeregister(HwDeviceId id) {
 		break;
 	}
 
-	// Force pins back to default to be safe (output low), then release them
+	// Release pins (forcing them back to a safe state)
 	unsigned pinCount=hwDeviceTypeGetPinCount(hwDevices[id].type);
 	for(unsigned i=0; i<pinCount; ++i) {
 		uint8_t pinNum=hwDeviceGetPinN(id, i);
 		if (pinNum==PinInvalid)
 			continue;
-		pinWrite(pinNum, false);
-		pinSetMode(pinNum, PinModeOutput);
-		pinRelease(pinNum);
+		hwDevicePinRelease(pinNum, i==hwDeviceTypeGetSpiSelectPinIndex(hwDevices[id].type));
 	}
 
 	// Write to log
@@ -292,9 +307,12 @@ void hwDeviceDeregister(HwDeviceId id) {
 }
 
 uint8_t hwDeviceGetPins(HwDeviceId id, uint8_t pins[HwDevicePinsMax]) {
-	uint8_t count=(id<HwDeviceIdMax ? hwDeviceTypeGetPinCount(hwDevices[id].type) : 0);
-	for(uint8_t i=0; i<HwDevicePinsMax; ++i)
-		pins[i]=(i<count ? hwDevices[id].pins[i] : PinInvalid);
+	uint8_t pinCount=(id<HwDeviceIdMax ? hwDeviceTypeGetPinCount(hwDevices[id].type) : 0), count=0;
+	for(uint8_t i=0; i<HwDevicePinsMax; ++i) {
+		pins[i]=(i<pinCount ? hwDevices[id].pins[i] : PinInvalid);
+		if (pins[i]!=PinInvalid)
+			++count;
+	}
 	return count;
 }
 
@@ -396,12 +414,8 @@ void hwDeviceKeypadUnmount(HwDeviceId id) {
 	kstrFree(&hwDevices[id].d.keypad.mountPoint);
 }
 
-uint8_t hwDeviceSdCardReaderGetPowerPin(HwDeviceId id) {
-	return hwDeviceGetPinN(id, 0);
-}
-
 uint8_t hwDeviceSdCardReaderGetSlaveSelectPin(HwDeviceId id) {
-	return hwDeviceGetPinN(id, 1);
+	return hwDeviceGetPinN(id, 0);
 }
 
 bool hwDeviceSdCardReaderMount(HwDeviceId id, const char *mountPoint) {
@@ -424,7 +438,7 @@ bool hwDeviceSdCardReaderMount(HwDeviceId id, const char *mountPoint) {
 	}
 
 	// Attempt to power on and initialise SD card
-	SdInitResult sdInitRes=sdInit(&hwDevices[id].d.sdCardReader.sdCard, hwDeviceSdCardReaderGetPowerPin(id), hwDeviceSdCardReaderGetSlaveSelectPin(id));
+	SdInitResult sdInitRes=sdInit(&hwDevices[id].d.sdCardReader.sdCard, hwDeviceSdCardReaderGetSlaveSelectPin(id), hwDevices[id].pins[1], hwDevices[id].pins[2], hwDevices[id].pins[3]);
 	if (sdInitRes!=SdInitResultOk) {
 		kernelLog(LogTypeInfo, kstrP("HW device SD card reader mount failed: sd init failed with %u (id=%u, mountPoint='%s')\n"), sdInitRes, id, mountPoint);
 		return false;
@@ -485,7 +499,7 @@ void hwDeviceSdCardReaderUnmount(HwDeviceId id) {
 	// Remove virtual device file representing the card
 	kernelFsFileDelete(mountPoint);
 
-	// Power off SD card and mark unmounted
+	// Mark card unmounted
 	sdQuit(&hwDevices[id].d.sdCardReader.sdCard);
 
 	// Free memory
@@ -518,6 +532,27 @@ uint32_t hwDeviceDht22GetLastReadTime(HwDeviceId id) {
 	return hwDevices[id].d.dht22.lastReadTime;
 }
 
+uint8_t hwDeviceTypeGetSpiSelectPinIndex(HwDeviceType type) {
+	switch(type) {
+		case HwDeviceTypeSdCardReader: return 0;
+		case HwDeviceTypeWinc1500: return 0;
+		default: return 255; // not an SPI device
+	}
+}
+
+void hwDevicePinRelease(uint8_t pinNum, bool isSpiSelect) {
+	if (isSpiSelect) {
+		// Leave SPI slave select pins as inputs with the pull-up enabled, so the device stays deselected and cannot drive the shared MISO line
+		pinSetMode(pinNum, PinModeInput);
+		pinWrite(pinNum, true);
+	} else {
+		// Otherwise force back to default to be safe (output low)
+		pinWrite(pinNum, false);
+		pinSetMode(pinNum, PinModeOutput);
+	}
+	pinRelease(pinNum);
+}
+
 unsigned hwDeviceTypeGetPinCount(HwDeviceType type) {
 	switch(type) {
 		case HwDeviceTypeUnused:
@@ -527,7 +562,7 @@ unsigned hwDeviceTypeGetPinCount(HwDeviceType type) {
 			return 8;
 		break;
 		case HwDeviceTypeSdCardReader:
-			return 2; // power + slave select (SPI pins are general do not count towards this particular HW device)
+			return 4; // slave select, then optionally MOSI (DI) + MISO (DO) + SCK (CLK) to give the reader its own (bit-banged) SPI bus - otherwise the shared hardware SPI bus is used
 		break;
 		case HwDeviceTypeDht22:
 			return 2; // power + data

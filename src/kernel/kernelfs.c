@@ -78,6 +78,18 @@ KernelFsData kernelFsData;
 
 uint16_t kernelFsLayoutGeneration=0; // see kernelFsFileGetDirect
 
+// Called whenever kernelFsLayoutGeneration should change (also clearing the FAT path lookup cache, as files may have been added or removed)
+static inline void kernelFsLayoutChanged(void) {
+	++kernelFsLayoutGeneration;
+	fatLookupCacheInvalidate();
+}
+
+// FAT volumes are mounted (their boot sector read) for every operation, so the result of the last mount is kept, until the layout changes (e.g. a device is added or removed)
+// (otherwise e.g. each small read of a file on an SD card would read the boot sector again, evicting the block the read wants from the card's one block cache)
+Fat kernelFsFatMountCache;
+const KernelFsDevice *kernelFsFatMountCacheDevice=NULL;
+uint16_t kernelFsFatMountCacheGeneration;
+
 // Small cache of direct regions for recently accessed files (see kernelFsFileGetDirect), used to speed up reads/writes of files such as pipe backing files in /tmp.
 // Entries are keyed on fd and kernelFsLayoutGeneration (which also changes whenever a new fd is opened, as fds are reused).
 typedef struct {
@@ -151,6 +163,7 @@ uint16_t kernelFsDeviceMiniFsWriteWrapper(uint16_t addr, const uint8_t *data, ui
 
 // These two functions can be passed to the fatMount functions to allow reading/writing a FAT volume in an open file,
 // with the KernelFsDevice pointer passed as the userData field
+bool kernelFsFatMountFast(Fat *fat, const KernelFsDevice *device, bool writable); // fatMountFast, but reusing the last result where possible (see kernelFsFatMountCache)
 uint32_t kernelFsFatReadWrapper(uint32_t addr, uint8_t *data, uint32_t len, void *userData);
 uint32_t kernelFsFatWriteWrapper(uint32_t addr, const uint8_t *data, uint32_t len, void *userData);
 
@@ -268,7 +281,7 @@ bool kernelFsUpdateBlockDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *funct
 	assert(!kstrIsNull(mountPoint));
 	assert(functor!=NULL);
 
-	++kernelFsLayoutGeneration;
+	kernelFsLayoutChanged();
 
 	// Find device
 	KernelFsDevice *device=kernelFsGetDeviceFromPathKStr(mountPoint);
@@ -383,7 +396,7 @@ bool kernelFsFileExistsKStr(KStr path) {
 	KernelFsDevice *parentDevice=kernelFsGetDeviceFromPathRecursiveKStr(&path, &subPath);
 	if (parentDevice!=NULL && parentDevice->common.type==KernelFsDeviceTypeBlock && parentDevice->block.format==KernelFsBlockDeviceFormatFat) {
 		Fat fat;
-		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (parentDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), parentDevice))
+		if (!kernelFsFatMountFast(&fat, parentDevice, parentDevice->common.writable))
 			return false;
 		bool res=fatFileExists(&fat, subPath);
 		fatUnmount(&fat);
@@ -550,7 +563,7 @@ KernelFsFileOffset kernelFsFileGetLen(const char *path) {
 	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
 	if (fatDevice!=NULL) {
 		Fat fat;
-		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (fatDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), fatDevice))
+		if (!kernelFsFatMountFast(&fat, fatDevice, fatDevice->common.writable))
 			return 0;
 		KernelFsFileOffset res=fatFileGetLen(&fat, fatSubPath);
 		fatUnmount(&fat);
@@ -648,7 +661,7 @@ bool kernelFsFileCreate(const char *path) {
 bool kernelFsDirectoryCreate(const char *path) {
 	assert(path!=NULL);
 
-	++kernelFsLayoutGeneration;
+	kernelFsLayoutChanged();
 
 	// Invalid path?
 	if (!kernelFsPathIsValid(path))
@@ -661,7 +674,7 @@ bool kernelFsDirectoryCreate(const char *path) {
 		return false;
 
 	Fat fat;
-	if (!fatMountFast(&fat, &kernelFsFatReadWrapper, &kernelFsFatWriteWrapper, fatDevice))
+	if (!kernelFsFatMountFast(&fat, fatDevice, true))
 		return false;
 	bool res=fatDirCreate(&fat, kstrS(fatSubPath));
 	fatUnmount(&fat);
@@ -671,7 +684,7 @@ bool kernelFsDirectoryCreate(const char *path) {
 bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 	assert(path!=NULL);
 
-	++kernelFsLayoutGeneration;
+	kernelFsLayoutChanged();
 
 	// Invalid path?
 	if (!kernelFsPathIsValid(path))
@@ -682,7 +695,7 @@ bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
 	if (fatDevice!=NULL) {
 		Fat fat;
-		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (fatDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), fatDevice))
+		if (!kernelFsFatMountFast(&fat, fatDevice, fatDevice->common.writable))
 			return false;
 		bool res=(fatDevice->common.writable && fatFileCreate(&fat, kstrS(fatSubPath), size));
 		fatUnmount(&fat);
@@ -743,7 +756,7 @@ bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 bool kernelFsFileDelete(const char *path) {
 	assert(path!=NULL);
 
-	++kernelFsLayoutGeneration;
+	kernelFsLayoutChanged();
 
 	// Ensure this file is not open
 	if (kernelFsFileIsOpen(path))
@@ -754,7 +767,7 @@ bool kernelFsFileDelete(const char *path) {
 	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
 	if (fatDevice!=NULL) {
 		Fat fat;
-		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (fatDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), fatDevice))
+		if (!kernelFsFatMountFast(&fat, fatDevice, fatDevice->common.writable))
 			return false;
 		bool res=(fatDevice->common.writable && fatFileDelete(&fat, kstrS(fatSubPath)));
 		fatUnmount(&fat);
@@ -885,7 +898,7 @@ bool kernelFsFileResize(const char *path, KernelFsFileOffset newSize) {
 bool kernelFsFileResizeRaw(const char *path, KernelFsFileOffset newSize) {
 	assert(path!=NULL);
 
-	++kernelFsLayoutGeneration;
+	kernelFsLayoutChanged();
 
 	// Invalid path?
 	if (!kernelFsPathIsValid(path))
@@ -896,7 +909,7 @@ bool kernelFsFileResizeRaw(const char *path, KernelFsFileOffset newSize) {
 	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
 	if (fatDevice!=NULL) {
 		Fat fat;
-		if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (fatDevice->common.writable ? &kernelFsFatWriteWrapper : NULL), fatDevice))
+		if (!kernelFsFatMountFast(&fat, fatDevice, fatDevice->common.writable))
 			return false;
 		bool res=(fatDevice->common.writable && fatFileResize(&fat, kstrS(fatSubPath), newSize));
 		fatUnmount(&fat);
@@ -1006,7 +1019,7 @@ KernelFsFd kernelFsFileOpen(const char *path, KernelFsFdMode mode) {
 		return KernelFsFdInvalid;
 	}
 
-	++kernelFsLayoutGeneration; // fds are reused, so invalidate any direct access caches keyed on them
+	++kernelFsLayoutGeneration; // fds are reused, so invalidate any direct access caches keyed on them (but the FAT lookup cache is still valid, as no files have changed)
 	kernelFsData.fdt[newFd].deviceIndex=kernelFsGetDeviceIndexFromDevice(device);
 	if (kstrStrcmp(path, device->common.mountPoint)==0)
 		kernelFsData.fdt[newFd].deviceIndex|=KernelFsFdtDeviceIndexIsDeviceFlag;
@@ -1278,7 +1291,7 @@ KernelFsFileOffset kernelFsFileReadOffset(KernelFsFd fd, KernelFsFileOffset offs
 					break;
 					case KernelFsBlockDeviceFormatFat: {
 						Fat fat;
-						if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (device->common.writable ? &kernelFsFatWriteWrapper : NULL), device))
+						if (!kernelFsFatMountFast(&fat, device, device->common.writable))
 							return 0;
 						uint16_t read=fatFileRead(&fat, subPath, offset, data, dataLen);
 						fatUnmount(&fat);
@@ -1436,7 +1449,7 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 				dataLen=UINT16_MAX;
 			KStr subPath=kstrO(&kernelFsData.fdt[fd].path, kstrStrlen(device->common.mountPoint)+1); // +1 to skip '/' also
 			Fat fat;
-			if (!fatMountFast(&fat, &kernelFsFatReadWrapper, &kernelFsFatWriteWrapper, device))
+			if (!kernelFsFatMountFast(&fat, device, true))
 				return 0;
 			KernelFsFileOffset res=fatFileWrite(&fat, subPath, offset, data, dataLen);
 			fatUnmount(&fat);
@@ -2008,7 +2021,7 @@ KernelFsDevice *kernelFsGetFatDeviceFromPath(const char *path, char **subPath) {
 
 bool kernelFsFatGetChildN(KernelFsDevice *device, KStr subPath, unsigned childNum, char childPath[KernelFsPathMax]) {
 	Fat fat;
-	if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (device->common.writable ? &kernelFsFatWriteWrapper : NULL), device))
+	if (!kernelFsFatMountFast(&fat, device, device->common.writable))
 		return false;
 
 	strcat(childPath, "/");
@@ -2092,7 +2105,7 @@ KernelFsDevice *kernelFsAddDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *fu
 	assert(!kstrIsNull(mountPoint));
 	assert(type<KernelFsDeviceTypeNB);
 
-	++kernelFsLayoutGeneration;
+	kernelFsLayoutChanged();
 
 	// Ensure this file does not already exist
 	if (kernelFsFileExistsKStr(mountPoint))
@@ -2132,7 +2145,7 @@ KernelFsDevice *kernelFsAddDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *fu
 void kernelFsRemoveDeviceFileRaw(KernelFsDevice *device) {
 	assert(device!=NULL);
 
-	++kernelFsLayoutGeneration;
+	kernelFsLayoutChanged();
 
 	// Does this device file even exist?
 	if (device->common.type==KernelFsDeviceTypeNB)
@@ -2187,7 +2200,7 @@ bool kernelFsDeviceIsDir(const KernelFsDevice *device, const char *subPath) {
 
 					// If a child of this device then need to do a more thorough check
 					Fat fat;
-					if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (device->common.writable ? &kernelFsFatWriteWrapper : NULL), (void *)device))
+					if (!kernelFsFatMountFast(&fat, device, device->common.writable))
 						return false;
 					bool res=fatIsDir(&fat, subPath);
 					fatUnmount(&fat);
@@ -2243,7 +2256,7 @@ bool kernelFsDeviceIsDirEmpty(const KernelFsDevice *device, const char *subPath)
 				break;
 				case KernelFsBlockDeviceFormatFat: {
 					Fat fat;
-					if (!fatMountFast(&fat, &kernelFsFatReadWrapper, (device->common.writable ? &kernelFsFatWriteWrapper : NULL), (KernelFsDevice *)device))
+					if (!kernelFsFatMountFast(&fat, device, device->common.writable))
 						return false;
 					bool res=fatDirIsEmpty(&fat, kstrS((char *)subPath));
 					fatUnmount(&fat);
@@ -2386,6 +2399,21 @@ uint16_t kernelFsDeviceMiniFsWriteWrapper(uint16_t addr, const uint8_t *data, ui
 	assert(device->common.writable);
 
 	return kernelFsDeviceInvokeFunctorBlockWrite(device, data, len, addr);
+}
+
+bool kernelFsFatMountFast(Fat *fat, const KernelFsDevice *device, bool writable) {
+	if (device==kernelFsFatMountCacheDevice && kernelFsLayoutGeneration==kernelFsFatMountCacheGeneration && writable==(kernelFsFatMountCache.writeFunctor!=NULL)) {
+		*fat=kernelFsFatMountCache;
+		return true;
+	}
+
+	if (!fatMountFast(fat, &kernelFsFatReadWrapper, (writable ? &kernelFsFatWriteWrapper : NULL), (void *)device))
+		return false;
+
+	kernelFsFatMountCache=*fat;
+	kernelFsFatMountCacheDevice=device;
+	kernelFsFatMountCacheGeneration=kernelFsLayoutGeneration;
+	return true;
 }
 
 uint32_t kernelFsFatReadWrapper(uint32_t addr, uint8_t *data, uint32_t len, void *userData) {

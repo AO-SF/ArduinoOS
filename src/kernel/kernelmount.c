@@ -17,10 +17,17 @@ typedef struct {
 uint8_t kernelMountedDevicesNext=0;
 KernelMountDevice kernelMountedDevices[kernelMountedDevicesMax];
 
+// The byte offset of the partition last looked up (by kernelMountGetPartitionOffset), so that every read or write does not have to read the partition table again
+// (cleared when a partition is unmounted, as its fd may be reused)
+KernelFsFd kernelMountPartitionCacheFd=KernelFsFdInvalid;
+uint8_t kernelMountPartitionCacheIndex;
+KernelFsFileOffset kernelMountPartitionCacheOffset;
+
 uint32_t kernelMountFsFunctor(KernelFsDeviceFunctorType type, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
 uint8_t kernelMountGetSlotFromDirPath(const char *dirPath); // returns kernelMountedDevicesNext if dirPath is not a mount point created by kernelMount
-bool kernelMountCommonFlushFunctor(void *userData);
+bool kernelMountCommonFlushFunctor(void *userData) __attribute__((noinline)); // (not inlined, so that its path buffer is not on the stack for reads and writes through kernelMountFsFunctor, which can be deeply nested)
 KernelFsFileOffset kernelMountBlockReadFunctor(KernelFsFileOffset addr, uint8_t *data, KernelFsFileOffset len, void *userData);
+bool kernelMountGetPartitionOffset(KernelFsFd deviceFd, uint8_t partitionIndex, KernelFsFileOffset *offset); // byte offset of the given partition within the device
 KernelFsFileOffset kernelMountBlockWriteFunctor(KernelFsFileOffset addr, const uint8_t *data, KernelFsFileOffset len, void *userData);
 int16_t kernelMountCharacterReadFunctor(void *userData);
 bool kernelMountCharacterCanReadFunctor(void *userData);
@@ -180,6 +187,10 @@ bool kernelUnmount(const char *dirPath) {
 
 	// Remove dirPath mount
 	kernelFsRemoveDeviceFile(dirPath);
+
+	// Forget any cached partition offset for the device file (its fd may be reused)
+	if (deviceFd==kernelMountPartitionCacheFd)
+		kernelMountPartitionCacheFd=KernelFsFdInvalid;
 
 	// Close device file
 	kernelFsFileClose(deviceFd);
@@ -446,6 +457,19 @@ bool kernelMountCommonFlushFunctor(void *userData) {
 	return kernelFsFileFlush(path);
 }
 
+bool kernelMountGetPartitionOffset(KernelFsFd deviceFd, uint8_t partitionIndex, KernelFsFileOffset *offset) {
+	if (deviceFd!=kernelMountPartitionCacheFd || partitionIndex!=kernelMountPartitionCacheIndex) {
+		PTableEntry entry;
+		if (!pTableParseEntryFd(deviceFd, partitionIndex, &entry))
+			return false;
+		kernelMountPartitionCacheFd=deviceFd;
+		kernelMountPartitionCacheIndex=partitionIndex;
+		kernelMountPartitionCacheOffset=(entry.startSector<8388607lu ? entry.startSector : 8388607lu)*((uint32_t)512);
+	}
+	*offset=kernelMountPartitionCacheOffset;
+	return true;
+}
+
 KernelFsFileOffset kernelMountBlockReadFunctor(KernelFsFileOffset addr, uint8_t *data, KernelFsFileOffset len, void *userData) {
 	assert(((uintptr_t)userData)<KernelFsFdMax);
 
@@ -464,14 +488,10 @@ KernelFsFileOffset kernelMountBlockReadFunctor(KernelFsFileOffset addr, uint8_t 
 		case KernelMountFormatPartition2:
 		case KernelMountFormatPartition3:
 		case KernelMountFormatPartition4: {
-			// Read partition table
-			unsigned partitionIndex=device->format-KernelMountFormatPartition1;
-
-			PTableEntry entry;
-			if (!pTableParseEntryFd(deviceFd, partitionIndex, &entry))
+			// Find partition
+			KernelFsFileOffset offset;
+			if (!kernelMountGetPartitionOffset(deviceFd, device->format-KernelMountFormatPartition1, &offset))
 				return 0;
-
-			KernelFsFileOffset offset=(entry.startSector<8388607lu ? entry.startSector : 8388607lu)*((uint32_t)512);
 
 			// Read from device file
 			return kernelFsFileReadOffset(deviceFd, addr+offset, data, len);
@@ -505,14 +525,10 @@ KernelFsFileOffset kernelMountBlockWriteFunctor(KernelFsFileOffset addr, const u
 		case KernelMountFormatPartition2:
 		case KernelMountFormatPartition3:
 		case KernelMountFormatPartition4: {
-			// Read partition table
-			unsigned partitionIndex=device->format-KernelMountFormatPartition1;
-
-			PTableEntry entry;
-			if (!pTableParseEntryFd(deviceFd, partitionIndex, &entry))
+			// Find partition
+			KernelFsFileOffset offset;
+			if (!kernelMountGetPartitionOffset(deviceFd, device->format-KernelMountFormatPartition1, &offset))
 				return 0;
-
-			KernelFsFileOffset offset=(entry.startSector<8388607lu ? entry.startSector : 8388607lu)*((uint32_t)512);
 
 			// Write to device file
 			return kernelFsFileWriteOffset(deviceFd, addr+offset, data, len);
