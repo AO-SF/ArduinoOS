@@ -8,3 +8,6 @@ SYNOPSIS
 
 DESCRIPTION
       Attempts to mount an SD card to the given mount point, using the HW device with the given id. Requires that said HW device has been registered as an SD card reader.
+
+SEE ALSO
+      sdcard(7), hwreg(1), mount(1)

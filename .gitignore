@@ -5,3 +5,4 @@ eeprom
 tmp/*
 screenlog.*
 profile.*
+extras/

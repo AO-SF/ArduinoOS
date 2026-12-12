@@ -1,0 +1,8 @@
+# Manual pages built into flash on the Arduino (as section/page) - the rest are only in the extras folder for the SD card (see man 7 sdcard)
+1/man
+1/hwreg
+1/hwinfo
+1/hwsdmnt
+1/mount
+1/unmount
+7/sdcard

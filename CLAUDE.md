@@ -19,7 +19,7 @@ builderprogmem        bash script (called by builder): generates tmp/progmemdata
 src/kernel/           the kernel (C, gnu11). Built for PC (clang) or AVR (avr-gcc, -DARDUINO)
 src/tools/            host tools: assembler, disassembler, emulator, minifsbuilder, diskcreator
 src/userspace/bin/    all userspace programs (*.s) and the assembly library (lib/)
-src/userspace/man/    man pages, by section (1 = commands, 2 = syscalls, 3 = library, 6 = games)
+src/userspace/man/    man pages, by section (1 = commands, 2 = syscalls, 3 = library, 6 = games, 7 = misc); `builtin` lists the few built into flash on the Arduino
 src/userspace/home/   files intended for the user's home directory
 src/userspace/usrgames/ data files for games (e.g. sokoban levels)
 packages/             optional extra programs (editor, chess), each with an `install` script run by builder
@@ -27,7 +27,7 @@ tests/                regression tests (see Testing)
 images/               diagrams used by README and the wiki
 ```
 
-Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + generated progmem headers), `eeprom` (EEPROM image), `kernel.log`.
+Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + generated progmem headers), `eeprom` (EEPROM image), `extras/` (every man page, to copy onto an SD card - `man` looks in `/media/sd/extras/man` for pages not built in), `kernel.log`.
 
 ## Building and running
 
@@ -78,7 +78,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 ## Constraints and gotchas
 
 - **RAM is the scarcest resource on the Arduino.** Static RAM is ~5.8 KB of 8 KB (including the 129 byte terminal input buffer, `ttyCircBufSize`, sized so lines of up to 127 characters can be typed) (`make arduino` prints it), leaving ~1 KB between heap and stack on a busy system. Avoid new global buffers and large stack locals (the syscall handler is already a big frame). Reuse the procman scratch buffers (`procManScratchBufPath0-2`, `procManScratchBuf256`) where possible - but they are not re-entrant, so check no callee uses the same one.
-- **Flash**: the kernel plus the built-in read-only volumes (programs and man pages) use ~180 KB of the 248 KB usable (256 KB minus the 8 KB bootloader). The `/lib` volumes (assembly library sources, ~69 KB) are only built for the PC (`builder arduino` leaves them out), as nothing inside the OS can use them. The kernel is built without `-mcall-prologues`, which makes it ~11% faster for ~3.4 KB more flash.
+- **Flash**: the kernel plus the built-in read-only volumes (programs and man pages) use ~200 KB of the 248 KB usable (256 KB minus the 8 KB bootloader). Only the man pages listed in `src/userspace/man/builtin` are built in on the Arduino (`builder arduino` removes the rest, ~33 KB); they all go in the `extras/` folder for the SD card. Running programs from the SD card would be very slow (every instruction fetch is a file read, and each FAT read looks the path up again through the SD reader's one block cache), so programs stay in flash. The `/lib` volumes (assembly library sources, ~69 KB) are only built for the PC (`builder arduino` leaves them out), as nothing inside the OS can use them. The kernel is built without `-mcall-prologues`, which makes it ~11% faster for ~3.4 KB more flash.
 - `assert` is compiled out on the Arduino (`-DNDEBUG`) but active on PC. Never use an assert to validate anything a user program controls - validate and fail gracefully instead.
 - On AVR `int`/`unsigned` are 16 bits and pointers are 16 bits; use `uint32_t` explicitly for anything that may exceed 65535. `uint16_t + uint16_t` can wrap on AVR but not on PC.
 - Flash strings: use `kstrP`, `PROGMEM`, `pgm_read_*` - plain string literals cost RAM on AVR.

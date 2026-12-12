@@ -7,4 +7,6 @@ SYNOPSIS
       man section page
 
 DESCRIPTION
-      Display given manual page at the given section.
+      Display given manual page at the given section (1 commands, 2 system calls, 3 library, 6 games, 7 miscellaneous).
+
+      Pages are looked for in /usr/man, then in /media/sd/extras/man. On the Arduino only a few pages are built in, the rest being in the extras folder for the SD card - see man 7 sdcard.

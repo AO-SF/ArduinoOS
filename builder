@@ -22,6 +22,7 @@ rm -rf ./tmp/mockups/usrman1mockup/*
 rm -rf ./tmp/mockups/usrman2mockup/*
 rm -rf ./tmp/mockups/usrman3mockup/*
 rm -rf ./tmp/mockups/usrman6mockup/*
+rm -rf ./tmp/mockups/usrman7mockup/*
 mkdir -p ./tmp/progmemdata
 mkdir -p ./tmp/mockups/binmockup
 mkdir -p ./tmp/mockups/usrbinmockup
@@ -33,6 +34,7 @@ mkdir -p ./tmp/mockups/usrman1mockup
 mkdir -p ./tmp/mockups/usrman2mockup
 mkdir -p ./tmp/mockups/usrman3mockup
 mkdir -p ./tmp/mockups/usrman6mockup
+mkdir -p ./tmp/mockups/usrman7mockup
 
 # Fill mock directories
 echo "	Creating /bin mockup..."
@@ -119,6 +121,7 @@ cp ./src/userspace/man/1/* ./tmp/mockups/usrman1mockup
 cp ./src/userspace/man/2/* ./tmp/mockups/usrman2mockup
 cp ./src/userspace/man/3/* ./tmp/mockups/usrman3mockup
 cp ./src/userspace/man/6/* ./tmp/mockups/usrman6mockup
+cp ./src/userspace/man/7/* ./tmp/mockups/usrman7mockup
 
 # Install packages
 for filename in ./packages/*; do
@@ -126,6 +129,30 @@ for filename in ./packages/*; do
 	./install "../../"
 	cd ../../
 done
+
+# Create the extras folder, to be copied onto an SD card (see man 7 sdcard), holding every man page
+echo "	Creating extras folder for SD cards..."
+rm -rf ./extras
+for section in 1 2 3 6 7
+do
+	mkdir -p "./extras/man/$section"
+	cp ./tmp/mockups/usrman${section}mockup/* "./extras/man/$section/"
+done
+
+# On the Arduino only the man pages listed in src/userspace/man/builtin are built into flash, the rest are only in the extras
+if [ "$1" == "arduino" ]
+then
+	for section in 1 2 3 6 7
+	do
+		for page in ./tmp/mockups/usrman${section}mockup/*
+		do
+			if ! grep -qx "$section/$(basename "$page")" ./src/userspace/man/builtin
+			then
+				rm "$page"
+			fi
+		done
+	done
+fi
 
 # Build progmem volumes
 echo "	Formatting static PROGMEM data files from userspace files and mockups..."
@@ -148,10 +175,14 @@ then
 	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/std/time" "_lib_std_time" "./tmp/progmemdata"
 	./bin/aosf-minifsbuilder -fcheader "./src/userspace/bin/lib/sys" "_lib_sys" "./tmp/progmemdata"
 fi
-./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrman1mockup" "_usr_man_1" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrman2mockup" "_usr_man_2" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrman3mockup" "_usr_man_3" "./tmp/progmemdata"
-./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrman6mockup" "_usr_man_6" "./tmp/progmemdata"
+for section in 1 2 3 6 7
+do
+	# (a section with no built in pages gets no volume)
+	if [ -n "$(ls ./tmp/mockups/usrman${section}mockup)" ]
+	then
+		./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrman${section}mockup" "_usr_man_${section}" "./tmp/progmemdata"
+	fi
+done
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/binmockup" "_bin" "./tmp/progmemdata"
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrbinmockup" "_usr_bin" "./tmp/progmemdata"
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrgamesmockup" "_usr_games" "./tmp/progmemdata"

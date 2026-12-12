@@ -1,0 +1,12 @@
+man 1 longnamedpage
+man 1 nosuchpage
+mount fat /media/t /media/sd
+man 1 longnamedpage
+man 1 LONGNAMEDPAGE
+man 1 nosuchpage
+man 2 nosuchpage
+man 1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+man 7 sdcard | head -n 3
+man 1 unmount | head -n 1
+unmount /media/sd
+man 1 longnamedpage

@@ -1,0 +1,37 @@
+SDCARD(7) - Miscellaneous
+
+NAME
+      sdcard - using an SD card, and the manual extras stored on it
+
+DESCRIPTION
+      Most manual pages are not built in (to save flash) but are kept in the
+      extras, a folder copied onto an SD card. man(1) looks in
+      /media/sd/extras/man when a page is not built in, so mount the card at
+      /media/sd.
+
+      The card must be FAT16 (or FAT12) formatted - most cards of 2GB or less
+      already are. FAT32 (most larger cards) is not supported.
+
+WIRING
+      SD card readers use the SPI bus, shared with other SPI devices:
+        DI (MOSI) - D51   DO (MISO) - D50   CLK (SCK) - D52
+      plus a slave select pin (CS) and a power pin, which can be any free
+      pins. Power the reader from 5V (or 3.3V) and GND, not from a pin, as
+      cards can draw more current than a pin can supply. The power pin can
+      then be left unconnected.
+
+USAGE
+      With CS on D26 (and power pin D27):
+        hwreg 0 sdcardreader D27 D26
+        hwsdmnt 0 /dev/sd
+        mount fat /dev/sd /media/sd
+      These lines can be added to /etc/startup to do this at boot.
+
+INSTALLING THE EXTRAS
+      Building ArduinoOS creates a folder named extras in the repository.
+      Copy it (with a PC) into the top folder of the card, so that e.g.
+      extras/man/1/ls is on the card. No formatting is needed and anything
+      else on the card is kept. Copy it again after rebuilding to update.
+
+SEE ALSO
+      hwreg(1), hwsdmnt(1), mount(1), man(1)

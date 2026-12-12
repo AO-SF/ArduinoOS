@@ -7,59 +7,72 @@ requireend lib/std/str/strcat.s
 requireend lib/std/str/strcpy.s
 
 db usageStr 'usage: man section page\n',0
-db notFoundStr 'error: not such manual entry\n',0
+db notFoundStr 'error: no such manual entry (most are in the extras on the SD card - see: man 7 sdcard)\n',0
 db execStr 'error: could not display manual\n',0
 db basePath '/usr/man/',0
+db extrasBasePath '/media/sd/extras/man/',0
 db slashStr '/',0
 db catPath 'cat',0
-db emptyStr 0
 
-ab pageArgBuf ArgLenMax
+aw sectionArg 1
+aw pageArg 1
 
-ab pathBuf ArgLenMax
-ab argvBuffer ArgLenMax ; TODO: should be ArgLenMax+5 at least? (for 'cat '), can also avoid using two buffers
+ab pathBuf 160 ; enough for the longest base path plus the section and page args (which can each be up to ArgLenMax), as strcat does not check lengths
+ab argvBuffer 68 ; 'cat' plus null terminator, then the path (which must be shorter than PathMax to exist)
 
 ; Register simple suicide handler
 require lib/std/proc/suicidehandler.s
 
-; Get args (done in reverse so we can get off stack in correct order)
-mov r0 SyscallIdArgvN ; get page string
-mov r1 2
-syscall
-cmp r1 r0 r0
-skipneqz r1
-jmp usage
-push16 r0
-
-mov r0 SyscallIdArgvN ; grab section number as string
+; Get args
+mov r0 SyscallIdArgvN ; section number as string
 mov r1 1
 syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-push16 r0
+mov r1 sectionArg
+store16 r1 r0
 
-; Create path where manual will exist if it does
-mov r0 pathBuf ; start with base path
-mov r1 basePath
+mov r0 SyscallIdArgvN ; page
+mov r1 2
+syscall
+cmp r1 r0 r0
+skipneqz r1
+jmp usage
+mov r1 pageArg
+store16 r1 r0
+
+; Look for the page in the built-in manuals first, then in the extras on the SD card (see man 7 sdcard)
+mov r0 basePath
+call tryPath
+mov r0 extrasBasePath
+call tryPath
+jmp notFound
+
+; tryPath(base=r0) - builds base+section+'/'+page in pathBuf and, if the file exists, displays it (otherwise returns)
+label tryPath
+mov r1 r0
+mov r0 pathBuf
 call strcpy
-mov r0 pathBuf ; then add section number
-pop16 r1
+mov r0 pathBuf
+mov r1 sectionArg
+load16 r1 r1
 call strcat
-mov r0 pathBuf ; then add a slash
+mov r0 pathBuf
 mov r1 slashStr
 call strcat
-mov r0 pathBuf ; finally add page
-pop16 r1
+mov r0 pathBuf
+mov r1 pageArg
+load16 r1 r1
 call strcat
 
-; Check file exists
+; Check file exists (an empty path means it was too long)
 mov r0 SyscallIdFileExists
 mov r1 pathBuf
 syscall
 cmp r0 r0 r0
 skipneqz r0
-jmp notFound
+ret
 
 ; create argv for exec call to cat
 mov r0 argvBuffer ; start with 'cat' with a terminating null byte
