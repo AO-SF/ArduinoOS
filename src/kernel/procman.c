@@ -130,6 +130,11 @@ char procManScratchBufPath0[KernelFsPathMax];
 char procManScratchBufPath1[KernelFsPathMax];
 char procManScratchBufPath2[KernelFsPathMax];
 char procManScratchBuf256[256];
+// Converts a C comparison result (memcmp etc) to -1, 0 or 1 for a 16 bit register. The C result only has to have the right sign, and may not fit in 16 bits (e.g. 0x10000 would become 0, i.e. 'equal').
+static inline BytecodeWord procManCmpResult(int result) {
+	return (result<0 ? (BytecodeWord)-1 : (result>0 ? 1 : 0));
+}
+
 STATICASSERT(KernelFsPathMax>WincSsidMax+1); // for winc1500 connect syscall
 STATICASSERT(256>WincPasswordMax+1); // for winc1500 connect syscall
 
@@ -2768,7 +2773,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				}
 
 				// Compare bytes
-				procData->regs[0]=memcmp(((uint8_t *)procManScratchBuf256)+0*chunkSize, ((uint8_t *)procManScratchBuf256)+1*chunkSize, chunkSize);
+				procData->regs[0]=procManCmpResult(memcmp(((uint8_t *)procManScratchBuf256)+0*chunkSize, ((uint8_t *)procManScratchBuf256)+1*chunkSize, chunkSize));
 				if (procData->regs[0]!=0)
 					break;
 
@@ -2822,7 +2827,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				}
 
 				// Compare bytes
-				procData->regs[0]=strncmp(((char *)procManScratchBuf256)+0*chunkSize, ((char *)procManScratchBuf256)+1*chunkSize, chunkSize);
+				procData->regs[0]=procManCmpResult(strncmp(((char *)procManScratchBuf256)+0*chunkSize, ((char *)procManScratchBuf256)+1*chunkSize, chunkSize));
 				if (procData->regs[0]!=0 || memchr(((char *)procManScratchBuf256)+0*chunkSize, '\0', chunkSize)!=NULL)
 					break;
 

@@ -929,7 +929,8 @@ bool processRunNextInstruction(Process *process) {
 							uint16_t p2Addr=process->regs[2];
 							uint16_t size=process->regs[3];
 
-							process->regs[0]=memcmp(process->memory+p1Addr, process->memory+p2Addr, size);
+							int result=memcmp(process->memory+p1Addr, process->memory+p2Addr, size);
+							process->regs[0]=(result<0 ? (BytecodeWord)-1 : (result>0 ? 1 : 0)); // C result may not fit in 16 bits
 
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [memcmp], p1 addr=%u, p2 addr=%u, size=%u, ret %i\n", syscallId, p1Addr, p2Addr, size, process->regs[0]);
@@ -953,7 +954,8 @@ bool processRunNextInstruction(Process *process) {
 							uint16_t p1Addr=process->regs[1];
 							uint16_t p2Addr=process->regs[2];
 
-							process->regs[0]=strcmp((const char *)(process->memory+p1Addr), (const char *)(process->memory+p2Addr));
+							int result=strcmp((const char *)(process->memory+p1Addr), (const char *)(process->memory+p2Addr));
+							process->regs[0]=(result<0 ? (BytecodeWord)-1 : (result>0 ? 1 : 0)); // C result may not fit in 16 bits
 
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [strcmp], p1 addr=%u, p2 addr=%u, ret %i\n", syscallId, p1Addr, p2Addr, process->regs[0]);
