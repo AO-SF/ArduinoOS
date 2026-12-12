@@ -46,6 +46,7 @@ typedef enum {
 	ProcManProcessStateWaitingRead32,
 	ProcManProcessStateWaitingWrite,
 	ProcManProcessStateWaitingWrite32,
+	ProcManProcessStateWaitingReadLine,
 	ProcManProcessStateExiting,
 	ProcManProcessStateNB,
 } ProcManProcessState;
@@ -90,6 +91,11 @@ typedef struct {
 
 typedef struct {
 	KernelFsFd globalFd;
+	uint16_t done; // bytes read so far - the readline syscall waits part way through a line on character devices until it has a whole line
+} ProcManProcessStateWaitingReadLineData;
+
+typedef struct {
+	KernelFsFd globalFd;
 	uint16_t written; // bytes written so far - writes to character devices (e.g. pipes) wait for space until everything has been written
 } ProcManProcessStateWaitingWriteData; // used for both write and write32
 
@@ -103,6 +109,7 @@ typedef struct {
 		ProcManProcessStateWaitingReadData waitingRead;
 		ProcManProcessStateWaitingRead32Data waitingRead32;
 		ProcManProcessStateWaitingWriteData waitingWrite; // also used by ProcManProcessStateWaitingWrite32
+		ProcManProcessStateWaitingReadLineData waitingReadLine;
 	} stateData;
 #ifndef ARDUINO
 	ProfileCounter profilingCounts[BytecodeMemoryProgmemSize];
@@ -202,6 +209,7 @@ bool procManProcessMemmove(ProcManProcess *process, ProcManProcessProcData *proc
 bool procManProcessRead(ProcManProcess *process, ProcManProcessProcData *procData);
 bool procManProcessRead32(ProcManProcess *process, ProcManProcessProcData *procData);
 bool procManProcessReadCommon(ProcManProcess *process, ProcManProcessProcData *procData, KernelFsFileOffset offset);
+bool procManProcessReadLine(ProcManProcess *process, ProcManProcessProcData *procData); // reads up to and including a newline (see readline syscall), carrying on from stateData.waitingReadLine.done and entering ProcManProcessStateWaitingReadLine if a character device has no data yet. returns false only if the process should be killed
 
 bool procManProcessWrite(ProcManProcess *process, ProcManProcessProcData *procData);
 bool procManProcessWrite32(ProcManProcess *process, ProcManProcessProcData *procData);
@@ -522,6 +530,9 @@ void procManProcessTick(ProcManPid pid) {
 				case ProcManProcessStateWaitingWrite32:
 					procData.regs[0]=process->stateData.waitingWrite.written; // indicate how much was written before being interrupted
 				break;
+				case ProcManProcessStateWaitingReadLine:
+					procData.regs[0]=process->stateData.waitingReadLine.done; // indicate how much was read before being interrupted (the buffer is kept null-terminated)
+				break;
 			}
 			process->state=ProcManProcessStateActive;
 			interrupted=true;
@@ -628,6 +639,25 @@ void procManProcessTick(ProcManPid pid) {
 				process->state=ProcManProcessStateActive;
 				if (!procManProcessWrite32(process, &procData)) {
 					kernelLog(LogTypeWarning, kstrP("process %u tick (write32 available) - failed during write, killing\n"), pid);
+					goto kill;
+				}
+			} else {
+				// Otherwise process stays waiting
+				return;
+			}
+		} break;
+		case ProcManProcessStateWaitingReadLine: {
+			// Is data now available?
+			if (kernelFsFileCanRead(process->stateData.waitingReadLine.globalFd)) {
+				// It is - load process data so we can update the state and carry on reading
+				if (!procManProcessLoadProcData(process, &procData)) {
+					kernelLog(LogTypeWarning, kstrP("process %u tick (readline available) - could not load proc data, killing\n"), pid);
+					goto kill;
+				}
+
+				process->state=ProcManProcessStateActive;
+				if (!procManProcessReadLine(process, &procData)) {
+					kernelLog(LogTypeWarning, kstrP("process %u tick (readline available) - failed during read, killing\n"), pid);
 					goto kill;
 				}
 			} else {
@@ -1657,6 +1687,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 					case ProcManProcessStateWaitingRead32:
 					case ProcManProcessStateWaitingWrite:
 					case ProcManProcessStateWaitingWrite32:
+					case ProcManProcessStateWaitingReadLine:
 						kstr=kstrP("waiting");
 					break;
 					case ProcManProcessStateExiting:
@@ -2080,6 +2111,25 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			}
 			kernelFsPathNormalise(path);
 			procData->regs[0]=(kernelFsPathIsValid(path) ? kernelFsFileDelete(path) : false);
+
+			return true;
+		} break;
+		case BytecodeSyscallIdReadLine: {
+			ProcManLocalFd localFd=procData->regs[1];
+
+			// Get global fd
+			if (procManProcessGetGlobalFdFromLocal(process, procData, localFd)==KernelFsFdInvalid) {
+				kernelLog(LogTypeWarning, kstrP("failed during readline syscall, local fd %u not open, process %u (%s)\n"), localFd, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procData->regs[0]=0;
+				return true;
+			}
+
+			// Read (this may enter a waiting state if the fd is a character device with no data yet)
+			process->stateData.waitingReadLine.done=0;
+			if (!procManProcessReadLine(process, procData)) {
+				kernelLog(LogTypeWarning, kstrP("failed during readline syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
 
 			return true;
 		} break;
@@ -3833,6 +3883,77 @@ bool procManProcessReadCommon(ProcManProcess *process, ProcManProcessProcData *p
 	// Update r0 to indicate how many bytes were read
 	procData->regs[0]=i;
 
+	return true;
+}
+
+bool procManProcessReadLine(ProcManProcess *process, ProcManProcessProcData *procData) {
+	assert(process!=NULL);
+	assert(procData!=NULL);
+
+	// Grab parameters (fd, pointer to 32 bit offset, buffer and its size)
+	ProcManLocalFd localFd=procData->regs[1];
+	uint16_t offsetPtr=procData->regs[2];
+	uint16_t bufAddr=procData->regs[3];
+	uint16_t bufLen=procData->regs[4];
+
+	KernelFsFd globalFd=procManProcessGetGlobalFdFromLocal(process, procData, localFd);
+	if (globalFd==KernelFsFdInvalid)
+		return false;
+
+	uint16_t done=process->stateData.waitingReadLine.done;
+	if (bufLen==0) {
+		procData->regs[0]=0;
+		return true;
+	}
+	uint16_t max=bufLen-1; // leave room for null terminator
+
+	if (kernelFsFileIsCharacterFd(globalFd)) {
+		// Character devices (e.g. the terminal or a pipe) cannot be read ahead without losing data, so read a byte at a time
+		while(done<max) {
+			// No data yet? Wait for more, keeping what we have so far (so that the caller gets a whole line, as if blocking on each byte)
+			if (!kernelFsFileCanRead(globalFd)) {
+				if (!procManProcessMemoryWriteByte(process, procData, bufAddr+done, '\0'))
+					return false;
+				process->state=ProcManProcessStateWaitingReadLine;
+				process->stateData.waitingReadLine.globalFd=globalFd;
+				process->stateData.waitingReadLine.done=done;
+				return true;
+			}
+
+			uint8_t c;
+			if (kernelFsFileReadOffset(globalFd, 0, &c, 1)!=1)
+				break; // end of file
+			if (!procManProcessMemoryWriteByte(process, procData, bufAddr+done, c))
+				return false;
+			++done;
+			if (c=='\n')
+				break;
+		}
+	} else {
+		// Other files can be read a block at a time from the given offset, stopping after the first newline
+		KernelFsFileOffset offset;
+		if (!procManProcessMemoryReadDoubleWord(process, procData, offsetPtr, &offset))
+			return false;
+		while(done<max) {
+			uint16_t chunkSize=max-done;
+			if (chunkSize>64)
+				chunkSize=64; // lines are usually short, so avoid reading much past the newline
+			uint16_t read=kernelFsFileReadOffset(globalFd, offset+done, (uint8_t *)procManScratchBuf256, chunkSize);
+			uint16_t keep=0;
+			while(keep<read && procManScratchBuf256[keep++]!='\n')
+				;
+			if (keep>0 && !procManProcessMemoryWriteBlock(process, procData, bufAddr+done, (const uint8_t *)procManScratchBuf256, keep))
+				return false;
+			done+=keep;
+			if (keep<chunkSize || procManScratchBuf256[keep-1]=='\n')
+				break; // newline or end of file
+		}
+	}
+
+	// Null-terminate and return length
+	if (!procManProcessMemoryWriteByte(process, procData, bufAddr+done, '\0'))
+		return false;
+	procData->regs[0]=done;
 	return true;
 }
 

@@ -1,0 +1,10 @@
+head -n 1 /media/t
+head -n 2 /media/t
+wc /media/t
+grep short /media/t
+grep bbbbbbbbbb /media/t
+grep line /media/t
+grep newline /media/t
+cat /media/t | head -n 3
+cat /media/t | wc
+cat /media/t | grep line

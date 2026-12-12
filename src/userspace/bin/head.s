@@ -19,6 +19,9 @@ aw linesLeft 1
 aw fileOffset 2 ; 32 bit int
 ab argIndex 1
 
+const LineBufLen 64 ; longer lines are simply read in several pieces
+ab lineBuf LineBufLen
+
 ; Register simple suicide handler
 require lib/std/proc/suicidehandler.s
 
@@ -104,7 +107,7 @@ mov r0 fileOffset
 mov r1 0
 call int32set16
 
-; Copy characters until enough lines or end of file
+; Copy lines (or pieces of long lines) until enough lines or end of file
 label headLoop
 mov r0 linesLeft
 load16 r0 r0
@@ -114,28 +117,42 @@ jmp headLoopEnd
 mov r0 fd
 load8 r0 r0
 mov r1 fileOffset
-call fgetc32
-mov r1 256
-cmp r1 r0 r1
-skipneq r1
+mov r2 lineBuf
+mov r3 LineBufLen
+call fgets32
+cmp r1 r0 r0
+skipneqz r1
 jmp headLoopEnd
-push8 r0
-call putc0
+; advance offset
+push16 r0
+mov r1 r0
+mov r0 fileOffset
+call int32add16
+pop16 r4
+; write piece to stdout (using its length rather than puts so any null bytes are copied too)
+push16 r4
+mov r0 SyscallIdWrite
+mov r1 FdStdout
+mov r2 0
+mov r3 lineBuf
+syscall
+pop16 r4
 cmp r0 r0 r0
-pop8 r1
 skipneqz r0
 jmp done ; write failed (e.g. reader of our output has gone)
-mov r0 '\n'
+; complete line?
+mov r0 lineBuf
+add r0 r0 r4
+dec r0
+load8 r0 r0
+mov r1 '\n'
 cmp r0 r0 r1
 skipeq r0
-jmp headNext
+jmp headLoop
 mov r1 linesLeft
 load16 r0 r1
 dec r0
 store16 r1 r0
-label headNext
-mov r0 fileOffset
-call int32inc
 jmp headLoop
 label headLoopEnd
 

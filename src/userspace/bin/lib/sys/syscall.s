@@ -37,6 +37,7 @@ const SyscallIdTryWriteByte 274
 const SyscallIdGetPathGlobal 275
 const SyscallIdOpenAt 276
 const SyscallIdMkdir 277
+const SyscallIdReadLine 278
 
 const SyscallIdEnvGetPwd 514
 const SyscallIdEnvSetPwd 515

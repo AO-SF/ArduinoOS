@@ -17,6 +17,9 @@ aw wordCount 1
 ab inWord 1
 aw fileOffset 2 ; 32 bit int, the lower 16 bits of which are printed as the byte count
 
+const BufLen 64 ; input is read a line (or piece of a long line) at a time
+ab buf BufLen
+
 ; Register simple suicide handler
 require lib/std/proc/suicidehandler.s
 
@@ -91,16 +94,32 @@ mov r0 fileOffset
 mov r1 0
 call int32set16
 
-; Read characters until end of file
+; Read lines until end of file
 label wcLoop
 mov r0 fd
 load8 r0 r0
 mov r1 fileOffset
-call fgetc32
-mov r1 256
-cmp r1 r0 r1
-skipneq r1
+mov r2 buf
+mov r3 BufLen
+call fgets32
+cmp r1 r0 r0
+skipneqz r1
 jmp wcLoopEnd
+push16 r0
+mov r1 r0
+mov r0 fileOffset
+call int32add16
+pop16 r4
+mov r3 buf
+add r4 r4 r3 ; end pointer
+
+; Loop over characters (r3 points to the next one)
+label wcCharLoop
+cmp r0 r3 r4
+skiplt r0
+jmp wcLoop
+load8 r0 r3
+inc r3
 
 ; Newline?
 mov r1 '\n'
@@ -139,9 +158,7 @@ mov r1 0
 store8 r2 r1
 
 label wcNext
-mov r0 fileOffset
-call int32inc
-jmp wcLoop
+jmp wcCharLoop
 label wcLoopEnd
 
 ; Print counts

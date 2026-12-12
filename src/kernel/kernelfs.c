@@ -512,6 +512,14 @@ bool kernelFsFileIsCharacter(const char *path) {
 	return (device->common.type==KernelFsDeviceTypeCharacter);
 }
 
+bool kernelFsFileIsCharacterFd(KernelFsFd fd) {
+	assert(fd<KernelFsFdMax);
+
+	if (kstrIsNull(kernelFsData.fdt[fd].path) || !(kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag))
+		return false;
+	return (kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask].common.type==KernelFsDeviceTypeCharacter);
+}
+
 KernelFsFileOffset kernelFsFileGetLenFd(KernelFsFd fd) {
 	assert(fd<KernelFsFdMax);
 
@@ -1537,8 +1545,7 @@ KernelFsFileOffset kernelFsFileAppend(KernelFsFd fd, const uint8_t *data, Kernel
 		return 0;
 
 	// Character devices have no end to append at, so simply write
-	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
-	if ((kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) && device->common.type==KernelFsDeviceTypeCharacter)
+	if (kernelFsFileIsCharacterFd(fd))
 		return kernelFsFileWriteOffset(fd, 0, data, dataLen);
 
 	// Files cannot be resized while another fd has them open (e.g. a reader could see the file change under it)

@@ -116,55 +116,46 @@ call int32set16
 
 ; Read lines until end of file
 label grepLineStart
-mov r0 lineLen
-mov r1 0
-store16 r0 r1
-label grepCharLoop
-mov r0 fd
-load8 r0 r0
-mov r1 fileOffset
-call fgetc32
-mov r1 256
-cmp r1 r0 r1
-skipneq r1
+call grepReadPiece
+cmp r1 r0 r0
+skipneqz r1
 jmp grepEof
-push8 r0
-mov r0 fileOffset
-call int32inc
-pop8 r0
-
-; End of line?
-mov r1 '\n'
-cmp r1 r0 r1
-skipneq r1
-jmp grepLineEnd
-
-; Append character to line buffer if there is room
-mov r2 lineLen
-load16 r1 r2
-mov r3 LineLenMax
-cmp r3 r1 r3
-skiplt r3
-jmp grepCharLoop
-mov r3 lineBuf
-add r3 r3 r1
-store8 r3 r0
-inc r1
-store16 r2 r1
-jmp grepCharLoop
-
-label grepLineEnd
+; Complete line? If so remove the newline and check it
+mov r1 lineBuf
+add r1 r1 r0
+dec r1
+load8 r2 r1
+mov r3 '\n'
+cmp r3 r2 r3
+skipeq r3
+jmp grepLongOrLastLine
+dec r0
+mov r1 lineLen
+store16 r1 r0
 call grepCheckLine
 jmp grepLineStart
 
-; End of file - check any final line without a newline
-label grepEof
-mov r0 lineLen
-load16 r0 r0
-cmp r0 r0 r0
-skipeqz r0
+; Otherwise this is either the start of a long line (which is truncated) or a final line without a newline - check it, then skip the rest of the line (if any)
+label grepLongOrLastLine
+mov r1 lineLen
+store16 r1 r0
 call grepCheckLine
+label grepSkipLoop
+call grepReadPiece
+cmp r1 r0 r0
+skipneqz r1
+jmp grepEof
+mov r1 lineBuf
+add r1 r1 r0
+dec r1
+load8 r2 r1
+mov r3 '\n'
+cmp r3 r2 r3
+skipeq r3
+jmp grepSkipLoop
+jmp grepLineStart
 
+label grepEof
 ; Close file (unless stdin)
 pop16 r0
 mov r0 SyscallIdClose
@@ -185,6 +176,22 @@ mov r0 '\n'
 call putc0
 mov r0 2
 call exit
+
+; r0=grepReadPiece() - reads the next line (or up to LineLenMax bytes of a long line) into lineBuf, advancing fileOffset, returns length read (0 at end of file)
+label grepReadPiece
+mov r0 fd
+load8 r0 r0
+mov r1 fileOffset
+mov r2 lineBuf
+mov r3 LineLenMax
+inc r3
+call fgets32
+push16 r0
+mov r1 r0
+mov r0 fileOffset
+call int32add16
+pop16 r0
+ret
 
 ; grepCheckLine - print line in lineBuf (of length lineLen) if it contains the pattern
 label grepCheckLine

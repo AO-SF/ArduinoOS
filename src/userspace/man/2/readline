@@ -1,0 +1,31 @@
+READLINE(2) - System Calls
+
+NAME
+      readline - read a line from a file
+
+SYNOPSIS
+      r0 - id=278
+      r1 - fd
+      r2 - pointer to 32 bit offset
+      r3 - buf
+      r4 - len
+
+DESCRIPTION
+      Reads from the given file descriptor into buf, up to and including the
+      first newline, stopping early at the end of the file or once len-1
+      bytes have been read. buf is always null-terminated (if len is at least
+      1). The offset is not updated - add the returned length to it to read
+      the next line.
+
+      For character devices (e.g. /dev/ttyS0 or a pipe) the offset is
+      ignored, and the call waits part way through a line until the rest
+      arrives, as if reading a byte at a time.
+
+      This does the work of the fgets and fgets32 library functions, and is
+      much faster than reading a byte at a time.
+
+RETURN VALUE
+      The number of bytes read (0 at the end of the file).
+
+SEE ALSO
+      open(2)

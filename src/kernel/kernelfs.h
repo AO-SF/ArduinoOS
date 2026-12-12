@@ -104,6 +104,7 @@ bool kernelFsDeviceIsOpenWithMode(KernelFsDeviceFunctor *functor, void *userData
 bool kernelFsFileIsDir(const char *path);
 bool kernelFsFileIsDirEmpty(const char *path);
 bool kernelFsFileIsCharacter(const char *path);
+bool kernelFsFileIsCharacterFd(KernelFsFd fd); // true if the file open as fd is a character device (e.g. /dev/ttyS0 or a pipe)
 KernelFsFileOffset kernelFsFileGetLen(const char *path);
 KernelFsFileOffset kernelFsFileGetLenFd(KernelFsFd fd); // equivalent to kernelFsFileGetLen on the fd's path, but faster for files stored directly in RAM
 

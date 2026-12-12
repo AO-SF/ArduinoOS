@@ -562,6 +562,28 @@ bool processRunNextInstruction(Process *process) {
 							// This is not implemented - simply return invalid fd
 							process->regs[0]=0;
 						break;
+						case BytecodeSyscallIdReadLine: {
+							// Only stdin is supported - read a byte at a time up to and including a newline
+							uint16_t bufAddr=process->regs[3];
+							uint16_t bufLen=process->regs[4];
+							uint16_t done=0;
+							if (process->regs[1]==FdStdin) {
+								while(done+1<bufLen) {
+									uint8_t c;
+									if (read(STDIN_FILENO, &c, 1)!=1)
+										break;
+									process->memory[(uint16_t)(bufAddr+done++)]=c;
+									if (c=='\n')
+										break;
+								}
+							}
+							if (bufLen>0)
+								process->memory[(uint16_t)(bufAddr+done)]='\0';
+							process->regs[0]=done;
+
+							if (infoSyscalls)
+								printf("Info: syscall(id=%i [readline], fd=%u, read=%u)\n", syscallId, process->regs[1], done);
+						} break;
 						case BytecodeSyscallIdMkdir:
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [mkdir] (unimplemented)\n", syscallId);
