@@ -23,4 +23,4 @@ EXIT STATUS
       1 if the connection could not be made (with the reason printed) or was ended by an error.
 
 SEE ALSO
-      wifi(1), hwdevicewinc1500(2)
+      wifi(1), httpget(1), hwdevicewinc1500(2)

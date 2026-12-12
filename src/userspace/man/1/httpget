@@ -1,0 +1,24 @@
+HTTPGET(1) - User Commands
+
+NAME
+      httpget - fetch a web page using an ATWINC1500 WiFi module
+
+SYNOPSIS
+      httpget SLOT URL
+
+DESCRIPTION
+      Fetches the given URL over HTTP using the WiFi module registered in the given HW device slot, which must already have joined a network (see wifi), and prints the body of the response (without the headers).
+
+      The URL has the form [http://]HOST[:PORT][/PATH], e.g. http://example.com/index.html - the port defaults to 80 and the path to /. HTTPS is not supported. Redirects are not followed.
+
+      ctrl+c closes the connection.
+
+EXAMPLES
+      httpget 1 example.com
+      httpget 1 http://example.com:8080/page | head -n 5
+
+EXIT STATUS
+      1 if the URL is bad, the connection fails, or the server returns a status other than 2xx (which is printed, e.g. 'server returned status 404').
+
+SEE ALSO
+      wifi(1), tcp(1), hwdevicewinc1500(2)

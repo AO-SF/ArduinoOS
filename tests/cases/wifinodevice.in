@@ -3,3 +3,5 @@ wifi 0
 wifi 0 x
 tcp
 tcp 0 example.com 80
+httpget
+httpget 0 http://example.com

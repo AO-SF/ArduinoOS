@@ -4,4 +4,6 @@
 /bin$ no WiFi module registered in that slot (see hwreg)
 /bin$ usage: tcp slot host port
 /bin$ no WiFi module registered in that slot (see hwreg)
+/bin$ usage: httpget slot url
+/bin$ no WiFi module registered in that slot (see hwreg)
 /bin$ 

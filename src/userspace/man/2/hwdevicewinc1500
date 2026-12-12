@@ -27,4 +27,4 @@ RETURN VALUE
       connect, disconnect, getipaddr and tcpclose return 1 on success and 0 on failure (e.g. a bad slot or arguments). getstatus and tcpgetstatus return 0 for a bad slot or connection.
 
 SEE ALSO
-      wifi(1), tcp(1)
+      wifi(1), tcp(1), httpget(1)

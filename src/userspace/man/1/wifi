@@ -29,4 +29,4 @@ EXIT STATUS
       1 if the slot has no WiFi module, or a connection fails or times out.
 
 SEE ALSO
-      hwreg(1), tcp(1), hwdevicewinc1500(2)
+      hwreg(1), tcp(1), httpget(1), hwdevicewinc1500(2)
