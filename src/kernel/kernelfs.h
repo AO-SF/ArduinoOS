@@ -100,6 +100,7 @@ bool kernelFsFileExists(const char *path);
 bool kernelFsFileExistsKStr(KStr path);
 bool kernelFsFileIsOpen(const char *path);
 bool kernelFsFileIsOpenByFd(KernelFsFd fd);
+bool kernelFsDeviceIsOpenWithMode(KernelFsDeviceFunctor *functor, void *userData, KernelFsFdMode modeMask); // true if the device file with the given functor and user data is itself open by any fd whose mode has any of the bits in modeMask (e.g. used by pipes to detect when all writers/readers have gone)
 bool kernelFsFileIsDir(const char *path);
 bool kernelFsFileIsDirEmpty(const char *path);
 bool kernelFsFileIsCharacter(const char *path);

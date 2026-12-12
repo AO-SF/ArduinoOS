@@ -603,7 +603,12 @@ bool kernelMountCharacterCanReadFunctor(void *userData) {
 				return false;
 
 			// If offsets are not equal then the buffer is not empty and so there is something to read
-			return (headOffset!=tailOffset);
+			if (headOffset!=tailOffset)
+				return true;
+
+			// Otherwise a read would block, unless nothing has the circular buffer (e.g. pipe) open for writing anymore,
+			// in which case we return true so that reads fail immediately (indicating end of file) rather than waiting forever.
+			return !kernelFsDeviceIsOpenWithMode(&kernelMountFsFunctor, userData, KernelFsFdModeWO);
 		} break;
 		case KernelMountFormatFat: {
 			// .....
@@ -698,7 +703,12 @@ bool kernelMountCharacterCanWriteFunctor(void *userData) {
 
 			// If tail offset is about to meet head offset, then buffer is full. Otherwise there is space and a write would proceed.
 			KernelFsFileOffset newTailOffset=kernelMountCircBufIncOffset(deviceFd, tailOffset);
-			return (newTailOffset!=headOffset);
+			if (newTailOffset!=headOffset)
+				return true;
+
+			// Full - a write would block, unless nothing has the circular buffer (e.g. pipe) open for reading anymore,
+			// in which case we return true so that writes fail immediately rather than waiting forever.
+			return !kernelFsDeviceIsOpenWithMode(&kernelMountFsFunctor, userData, KernelFsFdModeRO);
 		} break;
 		case KernelMountFormatFat: {
 			// .....

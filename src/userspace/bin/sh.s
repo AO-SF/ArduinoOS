@@ -19,6 +19,7 @@ requireend lib/std/str/strtrimnewline.s
 
 db prompt '$ ', 0
 db forkErrorStr 'could not fork\n', 0
+db pipeErrorStr 'could not open pipe\n', 0
 db execErrorStr 'could not exec: ', 0
 db dirNotFoundErrorStr 'no such directory: ', 0
 db cdStr 'cd', 0
@@ -37,6 +38,11 @@ ab inputFd 1
 aw readOffset 2 ; 32 bit int
 
 ab runInBackground 1
+
+aw pipeRight 1 ; pointer to command after '|' in inputBuf (or 0 if no pipe)
+ab pipeReadFd 1
+ab pipeWriteFd 1
+ab pipeLeftPid 1
 
 ab childPid 1
 
@@ -58,9 +64,11 @@ store8 r0 r1
 mov r0 interruptHandlerLock
 store8 r0 r1
 
-; Clear child PID
+; Clear child PIDs
 mov r0 childPid
 mov r1 PidMax
+store8 r0 r1
+mov r0 pipeLeftPid
 store8 r0 r1
 
 ; Register suicide signal handler
@@ -241,27 +249,34 @@ store8 r0 r1
 
 label shellRunFdInputBackgroundCheckEnd
 
-; Parse input - check for first/next arg
-mov r0 inputBuf ; search for space
-label shellCheckNextArg
+; Parse input - check for a pipe ('|'), splitting the line into two commands if found
+mov r0 pipeRight
+mov r1 0
+store16 r0 r1
 
-mov r1 ' ' ; search for space
+mov r0 inputBuf
+mov r1 '|'
 call strchr
-
-cmp r1 r0 r0 ; no space?
+cmp r1 r0 r0
 skipneqz r1
-jmp shellRunFdExecInput
-
-mov r1 0 ; add null terminator (which acts as separator in argv string)
+jmp shellRunFdInputPipeCheckEnd
+mov r1 0 ; terminate first command
 store8 r0 r1
 inc r0
+call shellSkipSpaces
+mov r1 pipeRight
+store16 r1 r0
+label shellRunFdInputPipeCheckEnd
 
-mov r1 argc ; inc argc
-load8 r2 r1
-inc r2
-store8 r1 r2
+; Parse input - remove trailing spaces (e.g. before a removed '&' or comment)
+mov r0 inputBuf
+call shellTrimSpaces
 
-jmp shellCheckNextArg
+; Parse input - split into args
+mov r0 inputBuf
+call shellParseArgs
+mov r1 argc
+store8 r1 r0
 
 ; Exec input (inputBuf contains argv combined string)
 label shellRunFdExecInput
@@ -287,8 +302,16 @@ mov r0 0 ; exit
 ret
 label shellRunFdBuiltinNoExit
 
-; Otherwise try to run as program
+; Otherwise try to run as program (or pair of programs if piped)
+mov r0 pipeRight
+load16 r0 r0
+cmp r0 r0 r0
+skipeqz r0
+jmp shellRunFdExecPipe
 call shellForkExec
+jmp shellRunFdInputLoopStart
+label shellRunFdExecPipe
+call shellRunPipe
 
 ; Loop back to read next line
 jmp shellRunFdInputLoopStart
@@ -352,6 +375,230 @@ label shellForkExecError
 mov r0 forkErrorStr
 call puts0
 
+ret
+
+; argc=shellParseArgs(str=r0) - splits str in place at spaces (into the combined argv string format), returning number of args
+label shellParseArgs
+mov r2 1 ; we always have at least a command
+label shellParseArgsLoop
+push8 r2
+mov r1 ' '
+call strchr
+pop8 r2
+cmp r1 r0 r0 ; no more spaces?
+skipneqz r1
+jmp shellParseArgsEnd
+mov r1 0 ; add null terminator (which acts as separator in argv string)
+store8 r0 r1
+inc r0
+inc r2
+jmp shellParseArgsLoop
+label shellParseArgsEnd
+mov r0 r2
+ret
+
+; ptr=shellSkipSpaces(str=r0) - returns pointer to first non-space character in str
+label shellSkipSpaces
+load8 r1 r0
+mov r2 ' '
+cmp r2 r1 r2
+skipeq r2
+jmp shellSkipSpacesEnd
+inc r0
+jmp shellSkipSpaces
+label shellSkipSpacesEnd
+ret
+
+; shellTrimSpaces(str=r0) - removes any trailing spaces from str
+label shellTrimSpaces
+push16 r0
+call strlen
+pop16 r1
+label shellTrimSpacesLoop
+cmp r2 r0 r0 ; empty?
+skipneqz r2
+jmp shellTrimSpacesEnd
+add r2 r1 r0 ; check last character
+dec r2
+load8 r3 r2
+mov r4 ' '
+cmp r4 r3 r4
+skipeq r4
+jmp shellTrimSpacesEnd
+mov r3 0
+store8 r2 r3
+dec r0
+jmp shellTrimSpacesLoop
+label shellTrimSpacesEnd
+ret
+
+; shellRunPipe - runs the commands in inputBuf (already split into args) and pipeRight, with the first's stdout connected to the second's stdin
+label shellRunPipe
+; Open pipe
+mov r0 SyscallIdPipeOpen
+mov r1 pipeReadFd
+mov r2 pipeWriteFd
+syscall
+cmp r0 r0 r0
+skipeqz r0
+jmp shellRunPipeOpened
+mov r0 pipeErrorStr
+call puts0
+ret
+label shellRunPipeOpened
+
+; Grab pipe's path, so that the children can re-open it as their stdin/stdout
+mov r0 SyscallIdGetPath
+mov r1 pipeWriteFd
+load8 r1 r1
+mov r2 absBuf
+syscall
+
+; Fork for first command (which writes into the pipe)
+mov r0 SyscallIdFork
+syscall
+mov r1 PidMax
+cmp r1 r0 r1
+skipneq r1
+jmp shellRunPipeForkError
+skipneqz r1
+jmp shellRunPipeLeftChild
+mov r1 pipeLeftPid
+store8 r1 r0
+mov r1 childPid
+store8 r1 r0
+
+; Fork for second command (which reads from the pipe)
+mov r0 SyscallIdFork
+syscall
+mov r1 PidMax
+cmp r1 r0 r1
+skipneq r1
+jmp shellRunPipeForkError
+skipneqz r1
+jmp shellRunPipeRightChild
+mov r1 childPid
+store8 r1 r0
+
+; Parent - close our copies of the pipe (so the reader sees end of file once the writer is done)
+call shellRunPipeCloseFds
+
+; Wait for children to terminate (unless background set to true)
+mov r1 runInBackground
+load8 r1 r1
+cmp r1 r1 r1
+skipeqz r1
+jmp shellRunPipeRet
+
+mov r0 childPid ; reader first (ctrl+c is sent to childPid)
+load8 r0 r0
+call waitpid
+
+mov r0 pipeLeftPid ; then writer
+load8 r0 r0
+mov r1 childPid
+store8 r1 r0
+call waitpid
+
+mov r0 PidMax
+mov r1 childPid
+store8 r1 r0
+mov r1 pipeLeftPid
+store8 r1 r0
+
+; release interrupt lock (if set)
+mov r0 interruptHandlerLock
+call lockpost
+
+label shellRunPipeRet
+ret
+
+label shellRunPipeForkError
+mov r0 forkErrorStr
+call puts0
+; close pipe (any child already started will see end of file/a broken pipe) and wait for writer if started
+call shellRunPipeCloseFds
+mov r0 childPid
+load8 r0 r0
+mov r1 PidMax
+cmp r1 r0 r1
+skipneq r1
+jmp shellRunPipeRet
+call waitpid
+mov r0 PidMax
+mov r1 childPid
+store8 r1 r0
+ret
+
+label shellRunPipeLeftChild
+; Replace stdout with the write end of the pipe (open uses the lowest free fd, which is stdout once closed)
+mov r0 SyscallIdClose
+mov r1 FdStdout
+syscall
+mov r0 SyscallIdOpen
+mov r1 absBuf
+mov r2 FdModeWO
+syscall
+push8 r0
+call shellRunPipeCloseFds
+pop8 r0
+mov r1 FdStdout
+cmp r1 r0 r1
+skipeq r1
+jmp shellRunPipeChildError
+; Exec (args already parsed)
+mov r0 argc
+load8 r0 r0
+mov r1 inputBuf
+jmp shellRunPipeChildExec
+
+label shellRunPipeRightChild
+; Replace stdin with the read end of the pipe
+mov r0 SyscallIdClose
+mov r1 FdStdin
+syscall
+mov r0 SyscallIdOpen
+mov r1 absBuf
+mov r2 FdModeRO
+syscall
+push8 r0
+call shellRunPipeCloseFds
+pop8 r0
+mov r1 FdStdin
+cmp r1 r0 r1
+skipeq r1
+jmp shellRunPipeChildError
+; Parse args then exec
+mov r0 pipeRight
+load16 r0 r0
+push16 r0
+call shellParseArgs
+pop16 r1
+
+; exec (argc=r0, argv=r1) - only returns on error
+label shellRunPipeChildExec
+push16 r1
+call runpath
+mov r0 execErrorStr
+call puts0
+pop16 r0
+call puts0
+mov r0 '\n'
+call putc0
+label shellRunPipeChildError
+mov r0 SyscallIdExit
+mov r1 1
+syscall
+
+label shellRunPipeCloseFds
+mov r0 SyscallIdClose
+mov r1 pipeReadFd
+load8 r1 r1
+syscall
+mov r0 SyscallIdClose
+mov r1 pipeWriteFd
+load8 r1 r1
+syscall
 ret
 
 label shellCd
@@ -451,6 +698,16 @@ call lockwaittry
 cmp r0 r0 r0
 skipneqz r0
 jmp interruptHandlerRet
+; if running a pipe, first stop the writer (the other child is in childPid)
+mov r1 pipeLeftPid
+load8 r1 r1
+mov r0 childPid
+load8 r0 r0
+cmp r0 r0 r1 ; skip if writer is already the main child (i.e. the reader has finished)
+skipneq r0
+jmp interruptHandlerPipeEnd
+call interruptHandlerStopChild
+label interruptHandlerPipeEnd
 mov r1 childPid
 load8 r1 r1
 ; do we not even have a child?
@@ -458,6 +715,27 @@ mov r0 PidMax
 cmp r0 r1 r0
 skipneq r0
 jmp interruptHandlerReleaseLock
+call interruptHandlerStopChild
+; note: in this case lock is released when we return from waitpid
+jmp interruptHandlerRet
+; release lock
+label interruptHandlerReleaseLock
+mov r0 interruptHandlerLock
+call lockpost
+; done
+label interruptHandlerRet
+pop16 r5
+pop16 r2
+pop16 r1
+pop16 r0
+ret
+
+; interruptHandlerStopChild(pid=r1) - sends suicide signal to the given child, killing it if it has not exited after 5s (does nothing if pid is PidMax)
+label interruptHandlerStopChild
+mov r0 PidMax
+cmp r0 r1 r0
+skipneq r0
+jmp interruptHandlerStopChildRet
 ; send child suicide signal
 mov r0 SyscallIdSignal
 mov r2 SignalIdSuicide
@@ -476,20 +754,9 @@ jmp interruptHandlerWaitPidLoopStart
 mov r2 SyscallWaitpidStatusTimeout
 cmp r2 r0 r2
 skipeq r2
-jmp interruptHandlerRet
+jmp interruptHandlerStopChildRet
 ; kill child
 mov r0 SyscallIdKill
 syscall
-; note: in this case lock is released when we return from waitpid
-jmp interruptHandlerRet
-; release lock
-label interruptHandlerReleaseLock
-mov r0 interruptHandlerLock
-call lockpost
-; done
-label interruptHandlerRet
-pop16 r5
-pop16 r2
-pop16 r1
-pop16 r0
+label interruptHandlerStopChildRet
 ret

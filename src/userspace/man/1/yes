@@ -7,4 +7,4 @@ SYNOPSIS
       yes [STRING]
 
 DESCRIPTION
-      Prints lines of the given string, or 'y', until killed.
+      Prints lines of the given string, or 'y', until killed (or until writing fails, e.g. when piped into a command which has exited).

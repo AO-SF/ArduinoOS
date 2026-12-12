@@ -1,0 +1,10 @@
+echo hello pipe | cat -
+nosuch | cat -
+echo x | nosuch
+yes | true
+ls /bin # comment then trailing spaces   
+sleep 30 | cat -
+#wait 3
+
+echo after ctrl c
+ls /tmp

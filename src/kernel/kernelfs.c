@@ -438,6 +438,21 @@ bool kernelFsFileIsOpenByFd(KernelFsFd fd) {
 	return !kstrIsNull(kernelFsData.fdt[fd].path);
 }
 
+bool kernelFsDeviceIsOpenWithMode(KernelFsDeviceFunctor *functor, void *userData, KernelFsFdMode modeMask) {
+	for(KernelFsFd fd=0; fd<KernelFsFdMax; ++fd) {
+		// Skip unused fds and fds which are not a device itself
+		if (kstrIsNull(kernelFsData.fdt[fd].path) || !(kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag))
+			continue;
+
+		// Is this the device we are looking for, and open with a matching mode?
+		const KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+		if (device->common.functor==functor && device->common.userData==userData && (kernelFsGetFileMode(fd) & modeMask))
+			return true;
+	}
+
+	return false;
+}
+
 bool kernelFsFileIsDir(const char *path) {
 	assert(path!=NULL);
 
