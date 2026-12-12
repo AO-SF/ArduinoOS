@@ -152,3 +152,16 @@ void ktimeTimeMsToDate(KTime input, KDate *date) {
 	date->month=m;
 	date->day=d;
 }
+
+KTime ktimeDateToTimeMs(const KDate *date) {
+	// Inverse of the algorithm in ktimeTimeMsToDate (all values are non-negative as the year is at least 1970)
+	uint32_t y=date->year-(date->month<=2);
+	uint32_t era=y/400;
+	uint32_t yoe=y-era*400; // [0, 399]
+	uint32_t doy=(153*(uint32_t)(date->month>2 ? date->month-3 : date->month+9)+2)/5+date->day-1; // [0, 365]
+	uint32_t doe=yoe*365+yoe/4-yoe/100+doy; // [0, 146096]
+	uint32_t days=era*146097+doe-719468; // days since 1st jan 1970
+
+	uint32_t seconds=((days*24+date->hour)*60+date->minute)*60+date->second; // 32 bits (cheaper on the Arduino) is enough until 2106
+	return ((KTime)seconds)*1000+date->ms;
+}

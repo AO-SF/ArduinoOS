@@ -17,6 +17,8 @@ DESCRIPTION
 
       With -d, leaves the current network.
 
+      Once connected, the module fetches the time from the internet, which is used to set the system clock (in UTC, see date(1)).
+
       The password is not saved, so the network must be joined again after a restart.
 
 EXAMPLE

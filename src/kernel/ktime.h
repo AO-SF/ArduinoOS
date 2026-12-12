@@ -38,5 +38,6 @@ void ktimeSetRealMs(KTime ms); // if we get an update of the current real time t
 #endif
 
 void ktimeTimeMsToDate(KTime input, KDate *date);
+KTime ktimeDateToTimeMs(const KDate *date); // inverse of ktimeTimeMsToDate (date must be from 1970 to 2105)
 
 #endif

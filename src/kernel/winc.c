@@ -47,6 +47,7 @@
 #define WincHifOpWifiDisconnect 43
 #define WincHifOpWifiConStateChanged 44 // payload: state (0 disconnected, 1 connected), error code, 2 bytes padding
 #define WincHifOpWifiDhcpConf 50 // payload: IP address, gateway, DNS server, subnet mask, lease time (4 bytes each)
+#define WincHifOpWifiSysTime 27 // payload: 16 bit year, month, day, hour, minute, second (UTC, from the module's SNTP client, sent once online)
 
 // Layout of the connect request payload
 #define WincConnectOffsetPassword 0 // 65 bytes, null terminated
@@ -432,9 +433,16 @@ bool wincReadMacAddress(Winc *winc) {
 }
 
 void wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr, uint16_t len) {
-	uint8_t data[4];
+	uint8_t data[8];
 
-	if (group==WincHifGroupWifi && opcode==WincHifOpWifiConStateChanged && len>=4 && wincReadBlock(winc, addr, data, 4)) {
+	if (group==WincHifGroupWifi && opcode==WincHifOpWifiSysTime && len>=8 && wincReadBlock(winc, addr, data, 8)) {
+		// Set the kernel's real time (if the module's time looks sensible - it is 0 until SNTP has worked)
+		KDate date={.year=(((uint16_t)data[1])<<8)|data[0], .month=data[2], .day=data[3], .hour=data[4], .minute=data[5], .second=data[6], .ms=0};
+		if (date.year>=2020 && date.year<2200 && date.month>=1 && date.month<=12 && date.day>=1 && date.day<=31 && date.hour<24 && date.minute<60 && date.second<60) {
+			ktimeSetRealMs(ktimeDateToTimeMs(&date));
+			kernelLog(LogTypeInfo, kstrP("winc: set real time from network to %04"PRIu32"-%02u-%02u %02u:%02u:%02u UTC\n"), date.year, date.month, date.day, date.hour, date.minute, date.second);
+		}
+	} else if (group==WincHifGroupWifi && opcode==WincHifOpWifiConStateChanged && len>=4 && wincReadBlock(winc, addr, data, 4)) {
 		if (data[0]==1) {
 			winc->wifiState=WincWifiStateConnected;
 			winc->wifiError=0;
