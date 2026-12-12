@@ -1,6 +1,7 @@
 require lib/sys/sys.s
 
 requireend lib/std/int32/int32add.s
+requireend lib/std/int32/int32cmp.s
 requireend lib/std/int32/int32set.s
 requireend lib/std/io/fget.s
 requireend lib/std/io/fput.s
@@ -12,12 +13,16 @@ requireend lib/std/proc/openpath.s
 db usageStr 'usage: cp SOURCE DEST\n', 0
 db errorStrBadSource 'could not open source\n', 0
 db errorStrBadDest 'could not create/open dest\n', 0
+db errorStrDestSize 'could not create dest at the size of source (out of space?)\n', 0
+db errorStrRead 'could not read source\n', 0
+db errorStrWrite 'could not write dest\n', 0
 
 ab buf PathMax
 ab sourceFd 1
 ab destFd 1
 
 aw fileOffset 2 ; 32 bit integer
+aw sourceLen 2 ; 32 bit integer
 
 ; Register simple suicide handler
 require lib/std/proc/suicidehandler.s
@@ -68,6 +73,9 @@ mov r0 SyscallIdResizeFile32
 mov r1 buf
 mov r2 fileOffset
 syscall
+cmp r0 r0 r0
+skipneqz r0
+jmp couldNotSizeDest
 
 ; Open dest
 mov r0 buf
@@ -79,38 +87,51 @@ jmp couldNotOpenDest
 mov r1 destFd
 store8 r1 r0
 
-; Copy bytes from source file to dest file
+; Copy source file to dest file, a buffer at a time
+mov r0 sourceLen
+mov r1 fileOffset
+call int32set32
 mov r0 fileOffset
 mov r1 0
 call int32set16
 label cpCopyLoopStart
-; Read a byte from source
+; Read a chunk from source (fewer bytes, or none, at the end)
 mov r0 SyscallIdRead32
 mov r1 sourceFd
 load8 r1 r1
 mov r2 fileOffset
 mov r3 buf
-mov r4 1
+mov r4 PathMax
 syscall
-cmp r0 r0 r0
-skipneqz r0
+cmp r1 r0 r0
+skipneqz r1
 jmp cpCopyLoopEnd
-; Write byte
+; Write it, checking it was all written
+mov r4 r0
+push16 r4
 mov r0 SyscallIdWrite32
 mov r1 destFd
 load8 r1 r1
 mov r2 fileOffset
 mov r3 buf
-mov r4 1
 syscall
-cmp r0 r0 r0
-skipneqz r0
-jmp cpCopyLoopEnd
-; Loop again to copy next byte
+pop16 r4
+cmp r1 r0 r4
+skipeq r1
+jmp couldNotWrite
+; Advance and loop again for the next chunk
 mov r0 fileOffset
-call int32inc
+mov r1 r4
+call int32add16
 jmp cpCopyLoopStart
 label cpCopyLoopEnd
+; Check all of the source was read (a failed read looks like the end of the file)
+mov r0 fileOffset
+mov r1 sourceLen
+call int32Equal
+cmp r0 r0 r0
+skipneqz r0
+jmp couldNotRead
 
 ; Exit (note: no need to close files as they are reclaimed by the OS automatically)
 mov r0 0
@@ -129,6 +150,21 @@ mov r0 1
 call exit
 label couldNotOpenDest
 mov r0 errorStrBadDest
+call puts0
+mov r0 1
+call exit
+label couldNotSizeDest
+mov r0 errorStrDestSize
+call puts0
+mov r0 1
+call exit
+label couldNotRead
+mov r0 errorStrRead
+call puts0
+mov r0 1
+call exit
+label couldNotWrite
+mov r0 errorStrWrite
 call puts0
 mov r0 1
 call exit

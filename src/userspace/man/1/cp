@@ -8,3 +8,8 @@ SYNOPSIS
 
 DESCRIPTION
       Copy source file to dest (dest cannot be partial - it must specify a file not a directory)
+
+      Dest is created (or resized) to the size of source first, so if there is not enough space nothing is copied, and an existing dest is left as it was.
+
+EXIT STATUS
+      0 on success, 1 on error (each error is reported, e.g. when dest could not be made big enough).

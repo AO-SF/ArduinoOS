@@ -1,0 +1,6 @@
+/bin$ /bin$ 13 30 192 /etc/shutdown
+13 30 192 /tmp/x
+/bin$ could not create dest at the size of source (out of space?)
+/bin$ 5 29 172 /etc/startup
+/bin$ could not open source
+/bin$ 

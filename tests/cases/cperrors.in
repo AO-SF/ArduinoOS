@@ -1,0 +1,5 @@
+cp /etc/shutdown /tmp/x
+wc /etc/shutdown /tmp/x
+cp /bin/sh /etc/startup
+wc /etc/startup
+cp /nosuch /tmp/y
