@@ -274,13 +274,20 @@ bool processRunNextInstruction(Process *process) {
 					if (infoInstructions)
 						printf("Info: r%i=r%i&r%i (=%i&%i=%i)\n", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg, opA, opB, process->regs[info.d.alu.destReg]);
 				break;
-				case BytecodeInstructionAluTypeCmp: {
+				case BytecodeInstructionAluTypeCmp:
+				case BytecodeInstructionAluTypeCmpSigned: {
+					// For a signed comparison flip the sign bits, which maps -32768..32767 onto 0..65535 in order (the zero tests use the original value)
+					BytecodeWord rawA=opA;
+					if (info.d.alu.type==BytecodeInstructionAluTypeCmpSigned) {
+						opA^=0x8000u;
+						opB^=0x8000u;
+					}
 					BytecodeWord *d=&process->regs[info.d.alu.destReg];
 					*d=0;
 					*d|=(opA==opB)<<BytecodeInstructionAluCmpBitEqual;
-					*d|=(opA==0)<<BytecodeInstructionAluCmpBitEqualZero;
+					*d|=(rawA==0)<<BytecodeInstructionAluCmpBitEqualZero;
 					*d|=(opA!=opB)<<BytecodeInstructionAluCmpBitNotEqual;
-					*d|=(opA!=0)<<BytecodeInstructionAluCmpBitNotEqualZero;
+					*d|=(rawA!=0)<<BytecodeInstructionAluCmpBitNotEqualZero;
 					*d|=(opA<opB)<<BytecodeInstructionAluCmpBitLessThan;
 					*d|=(opA<=opB)<<BytecodeInstructionAluCmpBitLessEqual;
 					*d|=(opA>opB)<<BytecodeInstructionAluCmpBitGreaterThan;

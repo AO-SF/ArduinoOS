@@ -160,6 +160,7 @@ const AssemblerInstructionAluData assemblerInstructionAluData[]={
 	{.type=BytecodeInstructionAluTypeOr, .str="or", .ops=2},
 	{.type=BytecodeInstructionAluTypeAnd, .str="and", .ops=2},
 	{.type=BytecodeInstructionAluTypeCmp, .str="cmp", .ops=2},
+	{.type=BytecodeInstructionAluTypeCmpSigned, .str="cmps", .ops=2},
 	{.type=BytecodeInstructionAluTypeShiftLeft, .str="shl", .ops=2},
 	{.type=BytecodeInstructionAluTypeShiftRight, .str="shr", .ops=2},
 	{.type=BytecodeInstructionAluTypeSkip, .str="skipeq", .ops=0, .skipBit=BytecodeInstructionAluCmpBitEqual},
@@ -2202,6 +2203,9 @@ void assemblerProgramDebugInstructions(const AssemblerProgram *program) {
 					break;
 					case BytecodeInstructionAluTypeCmp:
 						printf("%s=cmp(%s,%s) (%s:%u '%s')\n", instruction->d.alu.dest, instruction->d.alu.opA, instruction->d.alu.opB, line->file, line->lineNum, line->original);
+					break;
+					case BytecodeInstructionAluTypeCmpSigned:
+						printf("%s=cmps(%s,%s) (%s:%u '%s')\n", instruction->d.alu.dest, instruction->d.alu.opA, instruction->d.alu.opB, line->file, line->lineNum, line->original);
 					break;
 					case BytecodeInstructionAluTypeShiftLeft:
 						printf("%s=%s<<%s (%s:%u '%s')\n", instruction->d.alu.dest, instruction->d.alu.opA, instruction->d.alu.opB, line->file, line->lineNum, line->original);

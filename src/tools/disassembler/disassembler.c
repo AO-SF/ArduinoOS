@@ -120,6 +120,9 @@ int main(int argc, char **argv) {
 					case BytecodeInstructionAluTypeCmp:
 						disassemblerPrint(addr, instruction, "r%u=cmp(r%u, r%u)", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
 					break;
+					case BytecodeInstructionAluTypeCmpSigned:
+						disassemblerPrint(addr, instruction, "r%u=cmps(r%u, r%u)", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+					break;
 					case BytecodeInstructionAluTypeShiftLeft:
 						disassemblerPrint(addr, instruction, "r%u=r%u<<r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
 					break;

@@ -229,6 +229,7 @@ typedef enum {
 	BytecodeInstructionAluTypeShiftRight,
 	BytecodeInstructionAluTypeSkip,
 	BytecodeInstructionAluTypeExtra,
+	BytecodeInstructionAluTypeCmpSigned, // as cmp, but the less/greater bits compare the operands as signed (two's complement) values. (type 15 is now the only spare ALU type)
 } BytecodeInstructionAluType;
 
 typedef struct {
