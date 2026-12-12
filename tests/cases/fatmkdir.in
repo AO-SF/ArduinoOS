@@ -1,0 +1,21 @@
+mount fat /media/t /media/f
+mkdir /media/f/logs
+ls /media/f
+cd /media/f/logs
+mkdir old new
+ls
+echo hello > old/a.txt
+cat /media/f/LOGS/OLD/A.TXT
+ls /media/f/logs/old
+mkdir old
+mkdir /media/f/missing/dir
+mkdir averylongname
+mkdir /tmp/dir
+mkdir
+rm /media/f/logs/new
+rm /media/f/logs/old
+rm /media/f/logs/old/a.txt
+rm /media/f/logs/old
+ls
+cd /
+unmount /media/f

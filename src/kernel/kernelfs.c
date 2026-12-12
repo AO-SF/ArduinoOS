@@ -637,6 +637,29 @@ bool kernelFsFileCreate(const char *path) {
 	return kernelFsFileCreateWithSize(path, 0);
 }
 
+bool kernelFsDirectoryCreate(const char *path) {
+	assert(path!=NULL);
+
+	++kernelFsLayoutGeneration;
+
+	// Invalid path?
+	if (!kernelFsPathIsValid(path))
+		return false;
+
+	// Only FAT volumes support sub-directories
+	char *fatSubPath;
+	KernelFsDevice *fatDevice=kernelFsGetFatDeviceFromPath(path, &fatSubPath);
+	if (fatDevice==NULL || !fatDevice->common.writable)
+		return false;
+
+	Fat fat;
+	if (!fatMountFast(&fat, &kernelFsFatReadWrapper, &kernelFsFatWriteWrapper, fatDevice))
+		return false;
+	bool res=fatDirCreate(&fat, kstrS(fatSubPath));
+	fatUnmount(&fat);
+	return res;
+}
+
 bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 	assert(path!=NULL);
 

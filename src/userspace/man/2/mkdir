@@ -1,0 +1,21 @@
+MKDIR(2) - System Calls
+
+NAME
+      mkdir - create a directory
+
+SYNOPSIS
+      r0 - id=277
+      r1 - path
+
+DESCRIPTION
+      Creates an empty directory at the given path (which may be relative to
+      the working directory). The parent directory must exist.
+
+      Only FAT volumes support directories. The new directory's name must be
+      a valid 8.3 name.
+
+RETURN VALUE
+      1 on success, 0 on failure (including if the path already exists).
+
+SEE ALSO
+      mkdir(1), delete(2)

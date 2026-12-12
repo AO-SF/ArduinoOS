@@ -67,6 +67,7 @@ uint16_t fatFileRead(const Fat *fs, KStr path, uint32_t readOffset, uint8_t *dat
 uint16_t fatFileWrite(const Fat *fs, KStr path, uint32_t writeOffset, const uint8_t *data, uint16_t len); // does not extend the file - see fatFileResize
 bool fatFileResize(const Fat *fs, KStr path, uint32_t newSize); // new space is zeroed
 bool fatFileCreate(const Fat *fs, KStr path, uint32_t size); // fails if path exists, or the name is not a valid 8.3 name
+bool fatDirCreate(const Fat *fs, KStr path); // as fatFileCreate but creates an empty directory
 bool fatFileDelete(const Fat *fs, KStr path); // directories must be empty
 
 #endif

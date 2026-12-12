@@ -562,6 +562,13 @@ bool processRunNextInstruction(Process *process) {
 							// This is not implemented - simply return invalid fd
 							process->regs[0]=0;
 						break;
+						case BytecodeSyscallIdMkdir:
+							if (infoSyscalls)
+								printf("Info: syscall(id=%i [mkdir] (unimplemented)\n", syscallId);
+
+							// This is not implemented - simply return failure
+							process->regs[0]=0;
+						break;
 						case BytecodeSyscallIdClose:
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [close] (unimplemented)\n", syscallId);

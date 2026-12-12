@@ -126,7 +126,7 @@ uint32_t fatGetFileDirEntryOffsetFromPathKStr(const Fat *fs, KStr path); // retu
 
 uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t offset, uint8_t *data, uint16_t len, bool write); // Returns number of bytes read/written (writes do not extend the file)
 bool fatFileResizeFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t newSize);
-
+bool fatCreateEntry(const Fat *fs, KStr path, uint8_t attributes, uint32_t *entryOffset, uint16_t *parentCluster); // adds a directory entry (with no clusters allocated) for a new file/directory at path, fails if path exists or the name is not a valid 8.3 name
 
 ////////////////////////////////////////////////////////////////////////////////
 // Public functions
@@ -144,7 +144,6 @@ bool fatMountFast(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 	uint16_t bpbRootEntCnt=0, bpbResvdSecCnt=0;
 	uint32_t bpbFatSz=0, bpbTotSec=0;
 	uint8_t bpbNumFats=0;
-
 
 	bool error=false;
 	error|=!fatReadBpbBytsPerSec(fs, &fs->bytesPerSector);
@@ -468,76 +467,10 @@ bool fatFileResize(const Fat *fs, KStr path, uint32_t newSize) {
 bool fatFileCreate(const Fat *fs, KStr path, uint32_t size) {
 	assert(!kstrIsNull(path));
 
-	if (fs->writeFunctor==NULL)
-		return false;
-
-	// Already exists?
-	if (fatGetFileDirEntryOffsetFromPathKStr(fs, path)!=0)
-		return false;
-
-	// Split path into parent directory and name
-	unsigned pathLen=kstrStrlen(path);
-	unsigned nameStart=0;
-	for(unsigned i=0; i<pathLen; ++i)
-		if (kstrGetChar(path, i)=='/')
-			nameStart=i+1;
-	if (pathLen-nameStart>=FATPATHMAX)
-		return false;
-
-	char name[FATPATHMAX];
-	for(unsigned i=nameStart; i<=pathLen; ++i)
-		name[i-nameStart]=kstrGetChar(path, i);
-
-	uint8_t entry[32];
-	memset(entry, 0, sizeof(entry));
-	if (!fatMakeShortName(name, entry, &entry[12])) {
-		kernelLog(LogTypeWarning, kstrP("fatFileCreate: name '%s' is not a valid 8.3 name (long names are not supported for new files)\n"), name);
-		return false;
-	}
-
-	// Find parent directory (excluding the slash before the name)
-	uint16_t dirCluster;
-	if (!fatGetDirCluster(fs, path, (nameStart>0 ? nameStart-1 : 0), &dirCluster))
-		return false;
-
-	// Look for a free entry in the parent directory
-	uint32_t entryOffset=0, lastOffset=0;
-	for(uint32_t offset=fatDirGetFirstEntryOffset(fs, dirCluster); offset!=0; offset=fatDirGetNextEntryOffset(fs, dirCluster, offset)) {
-		uint8_t firstByte;
-		if (!fatRead8(fs, offset, &firstByte))
-			return false;
-		if (firstByte==FatDirEntryNameFirstByteUnusedFinal || firstByte==FatDirEntryNameFirstByteUnusedDeleted) {
-			entryOffset=offset;
-			break;
-		}
-		lastOffset=offset;
-	}
-
-	// No free entries? Sub-directories can be extended with another cluster (the root directory is a fixed size)
-	if (entryOffset==0) {
-		if (dirCluster==0 || lastOffset==0) {
-			kernelLog(LogTypeWarning, kstrP("fatFileCreate: directory full\n"));
-			return false;
-		}
-
-		uint16_t newCluster=fatAllocCluster(fs);
-		if (newCluster==0)
-			return false;
-		uint16_t lastCluster=fatGetChainLastCluster(fs, dirCluster);
-		if (lastCluster==0 || !fatWriteZeros(fs, fatGetOffsetForCluster(fs, newCluster), fatGetClusterSize(fs)) || !fatWriteClusterEntry(fs, lastCluster, newCluster)) {
-			fatWriteClusterEntry(fs, newCluster, FatClusterValueFree);
-			return false;
-		}
-		entryOffset=fatGetOffsetForCluster(fs, newCluster);
-	}
-
-	// Write new entry (with no clusters allocated)
-	entry[11]=FatDirEntryAttributesArchive;
-	entry[16]=entry[24]=(FatDirEntryDefaultDate&0xFF); // creation and last write dates
-	entry[17]=entry[25]=(FatDirEntryDefaultDate>>8);
-	entry[18]=(FatDirEntryDefaultDate&0xFF); // last access date
-	entry[19]=(FatDirEntryDefaultDate>>8);
-	if (fatWrite(fs, entryOffset, entry, sizeof(entry))!=sizeof(entry))
+	// Add directory entry
+	uint32_t entryOffset;
+	uint16_t parentCluster;
+	if (!fatCreateEntry(fs, path, FatDirEntryAttributesArchive, &entryOffset, &parentCluster))
 		return false;
 
 	// Allocate space if needed
@@ -547,6 +480,50 @@ bool fatFileCreate(const Fat *fs, KStr path, uint32_t size) {
 	}
 
 	return true;
+}
+
+bool fatDirCreate(const Fat *fs, KStr path) {
+	assert(!kstrIsNull(path));
+
+	// Add directory entry
+	uint32_t entryOffset;
+	uint16_t parentCluster;
+	if (!fatCreateEntry(fs, path, FatDirEntryAttributesSubDir, &entryOffset, &parentCluster))
+		return false;
+
+	// Allocate and clear a cluster to hold the directory's entries
+	uint16_t cluster=fatAllocCluster(fs);
+	if (cluster==0) {
+		fatWrite8(fs, entryOffset, FatDirEntryNameFirstByteUnusedDeleted);
+		return false;
+	}
+	uint32_t clusterOffset=fatGetOffsetForCluster(fs, cluster);
+	if (!fatWriteZeros(fs, clusterOffset, fatGetClusterSize(fs)) || !fatWriteDirEntryFirstCluster(fs, entryOffset, cluster))
+		goto error;
+
+	// Add '.' and '..' entries (pointing at this directory and its parent, with 0 meaning the root directory), copying the dates etc from the new entry
+	uint8_t entry[32];
+	if (fatRead(fs, entryOffset, entry, sizeof(entry))!=sizeof(entry))
+		goto error;
+	memset(entry, ' ', 11);
+	entry[0]='.';
+	entry[12]=0; // case flags
+	entry[26]=(cluster&0xFF);
+	entry[27]=(cluster>>8);
+	if (fatWrite(fs, clusterOffset, entry, sizeof(entry))!=sizeof(entry))
+		goto error;
+	entry[1]='.';
+	entry[26]=(parentCluster&0xFF);
+	entry[27]=(parentCluster>>8);
+	if (fatWrite(fs, clusterOffset+32, entry, sizeof(entry))!=sizeof(entry))
+		goto error;
+
+	return true;
+
+	error:
+	fatWriteClusterEntry(fs, cluster, FatClusterValueFree);
+	fatWrite8(fs, entryOffset, FatDirEntryNameFirstByteUnusedDeleted);
+	return false;
 }
 
 bool fatFileDelete(const Fat *fs, KStr path) {
@@ -590,6 +567,86 @@ bool fatFileDelete(const Fat *fs, KStr path) {
 ////////////////////////////////////////////////////////////////////////////////
 // Private functions
 ////////////////////////////////////////////////////////////////////////////////
+
+bool fatCreateEntry(const Fat *fs, KStr path, uint8_t attributes, uint32_t *entryOffsetOut, uint16_t *parentCluster) {
+	assert(!kstrIsNull(path));
+
+	if (fs->writeFunctor==NULL)
+		return false;
+
+	// Already exists?
+	if (fatGetFileDirEntryOffsetFromPathKStr(fs, path)!=0)
+		return false;
+
+	// Split path into parent directory and name
+	unsigned pathLen=kstrStrlen(path);
+	unsigned nameStart=0;
+	for(unsigned i=0; i<pathLen; ++i)
+		if (kstrGetChar(path, i)=='/')
+			nameStart=i+1;
+	if (pathLen-nameStart>=FATPATHMAX)
+		return false;
+
+	char name[FATPATHMAX];
+	for(unsigned i=nameStart; i<=pathLen; ++i)
+		name[i-nameStart]=kstrGetChar(path, i);
+
+	uint8_t entry[32];
+	memset(entry, 0, sizeof(entry));
+	if (!fatMakeShortName(name, entry, &entry[12])) {
+		kernelLog(LogTypeWarning, kstrP("fat create: name '%s' is not a valid 8.3 name (long names are not supported for new files)\n"), name);
+		return false;
+	}
+
+	// Find parent directory (excluding the slash before the name)
+	uint16_t dirCluster;
+	if (!fatGetDirCluster(fs, path, (nameStart>0 ? nameStart-1 : 0), &dirCluster))
+		return false;
+	*parentCluster=dirCluster;
+
+	// Look for a free entry in the parent directory
+	uint32_t entryOffset=0, lastOffset=0;
+	for(uint32_t offset=fatDirGetFirstEntryOffset(fs, dirCluster); offset!=0; offset=fatDirGetNextEntryOffset(fs, dirCluster, offset)) {
+		uint8_t firstByte;
+		if (!fatRead8(fs, offset, &firstByte))
+			return false;
+		if (firstByte==FatDirEntryNameFirstByteUnusedFinal || firstByte==FatDirEntryNameFirstByteUnusedDeleted) {
+			entryOffset=offset;
+			break;
+		}
+		lastOffset=offset;
+	}
+
+	// No free entries? Sub-directories can be extended with another cluster (the root directory is a fixed size)
+	if (entryOffset==0) {
+		if (dirCluster==0 || lastOffset==0) {
+			kernelLog(LogTypeWarning, kstrP("fat create: directory full\n"));
+			return false;
+		}
+
+		uint16_t newCluster=fatAllocCluster(fs);
+		if (newCluster==0)
+			return false;
+		uint16_t lastCluster=fatGetChainLastCluster(fs, dirCluster);
+		if (lastCluster==0 || !fatWriteZeros(fs, fatGetOffsetForCluster(fs, newCluster), fatGetClusterSize(fs)) || !fatWriteClusterEntry(fs, lastCluster, newCluster)) {
+			fatWriteClusterEntry(fs, newCluster, FatClusterValueFree);
+			return false;
+		}
+		entryOffset=fatGetOffsetForCluster(fs, newCluster);
+	}
+
+	// Write new entry (with no clusters allocated)
+	entry[11]=attributes;
+	entry[16]=entry[24]=(FatDirEntryDefaultDate&0xFF); // creation and last write dates
+	entry[17]=entry[25]=(FatDirEntryDefaultDate>>8);
+	entry[18]=(FatDirEntryDefaultDate&0xFF); // last access date
+	entry[19]=(FatDirEntryDefaultDate>>8);
+	if (fatWrite(fs, entryOffset, entry, sizeof(entry))!=sizeof(entry))
+		return false;
+
+	*entryOffsetOut=entryOffset;
+	return true;
+}
 
 uint32_t fatRead(const Fat *fs, uint32_t addr, uint8_t *data, uint32_t len) {
 	return fs->readFunctor(addr, data, len, fs->userData);

@@ -109,6 +109,7 @@ KernelFsFileOffset kernelFsFileGetLenFd(KernelFsFd fd); // equivalent to kernelF
 
 bool kernelFsFileCreate(const char *path);
 bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size);
+bool kernelFsDirectoryCreate(const char *path); // only supported within FAT volumes (MiniFs has no sub-directories)
 bool kernelFsFileDelete(const char *path); // fails if file is open, or path is a non-empty directory (can remove devices files also, unmounting as required)
 
 bool kernelFsFileFlush(const char *path);

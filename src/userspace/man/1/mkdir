@@ -1,0 +1,14 @@
+MKDIR(1) - User Commands
+
+NAME
+      mkdir - make directories
+
+SYNOPSIS
+      mkdir DIR...
+
+DESCRIPTION
+      Creates each of the given directories. Their parent directories must already exist.
+
+      Only FAT volumes (e.g. an SD card mounted with 'mount fat') support directories; the built-in volumes such as /home and /tmp do not. As with other new files on FAT, names must be in 8.3 form (e.g. 'logs' or 'data.old'). Empty directories can be removed with rm.
+
+      Exits with status 1 if any directory could not be created.

@@ -1,5 +1,5 @@
 /bin$ hello world 
-/bin$ truncate cp kill unmount yes cat tty pwd sleep signal size shutdown echo sh init rm ls mount remount false true 
+/bin$ truncate cp kill mkdir unmount yes cat tty pwd sleep signal size shutdown echo sh init rm ls mount remount false true 
 /bin$ /home$ /home
 /home$ fib bomb pipetest blink blinkonce.sh blink.sh 
 /home$ 

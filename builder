@@ -43,6 +43,7 @@ echo "	Creating /bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/init.s ./tmp/mockups/binmockup/init
 ./bin/aosf-asm ./src/userspace/bin/kill.s ./tmp/mockups/binmockup/kill
 ./bin/aosf-asm ./src/userspace/bin/ls.s ./tmp/mockups/binmockup/ls
+./bin/aosf-asm ./src/userspace/bin/mkdir.s ./tmp/mockups/binmockup/mkdir
 ./bin/aosf-asm ./src/userspace/bin/mount.s ./tmp/mockups/binmockup/mount
 ./bin/aosf-asm ./src/userspace/bin/pwd.s ./tmp/mockups/binmockup/pwd
 ./bin/aosf-asm ./src/userspace/bin/remount.s ./tmp/mockups/binmockup/remount

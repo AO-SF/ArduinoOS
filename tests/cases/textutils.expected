@@ -1,7 +1,7 @@
 /bin$ 4 10 52 /media/t
 /bin$ 4 10 52 /media/t
 4 10 52 /media/t
-/bin$ 1 21 113
+/bin$ 1 22 119
 /bin$ line one
 second  line here
 /bin$ line one
@@ -15,7 +15,7 @@ y
 second  line here
 no newline at end
 /bin$ no newline at end
-/bin$ truncate cp kill unmount yes cat tty pwd sleep signal size shutdown echo sh init rm ls mount remount false true 
+/bin$ truncate cp kill mkdir unmount yes cat tty pwd sleep signal size shutdown echo sh init rm ls mount remount false true 
 /bin$ usage: grep PATTERN [FILE ...]
 /bin$ /bin$ could not open: /nosuch
 /bin$ second  line here

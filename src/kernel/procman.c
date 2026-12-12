@@ -1852,6 +1852,20 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			return true;
 		} break;
+		case BytecodeSyscallIdMkdir: {
+			uint16_t pathAddr=procData->regs[1];
+
+			char path[KernelFsPathMax];
+			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
+				kernelLog(LogTypeWarning, kstrP("failed during mkdir syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			kernelFsPathNormalise(path);
+
+			procData->regs[0]=kernelFsDirectoryCreate(path);
+
+			return true;
+		} break;
 		case BytecodeSyscallIdOpenAt: {
 			ProcManLocalFd dirLocalFd=procData->regs[1];
 			uint16_t pathAddr=procData->regs[2];
