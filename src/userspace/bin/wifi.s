@@ -12,6 +12,7 @@ requireend lib/std/time/sleep.s
 ; wifi slot -d - leave the current network
 
 const ConnectTimeout 30 ; seconds
+const ConnectAttempts 3 ; joining sometimes fails for no clear reason (the module reports a wrong password about 1 time in 8, then succeeds when tried again), so failures are retried
 
 db usageStr 'usage: wifi slot [ssid [password]]\n       wifi slot -d\n',0
 db disconnectArgStr '-d',0
@@ -32,6 +33,9 @@ db timeoutStr 'timed out: ',0
 ab slot 1
 ab ipBuf 4
 ab tries 1
+ab attempts 1
+aw ssidPtr 1
+aw passwordPtr 1
 
 ; Grab slot argument
 mov r0 SyscallIdArgvN
@@ -71,24 +75,34 @@ skipneqz r1
 jmp disconnect
 
 ; Otherwise connect - r0 is the SSID, grab optional password (0 if none)
-push16 r0
+mov r1 ssidPtr
+store16 r1 r0
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-mov r3 r0
-pop16 r2
+mov r1 passwordPtr
+store16 r1 r0
+mov r0 tries
+mov r1 ConnectTimeout
+store8 r0 r1
+mov r0 attempts
+mov r1 ConnectAttempts
+store8 r0 r1
+
+label connectAttempt
 mov r0 SyscallIdHwDeviceWinc1500Connect
 mov r1 slot
 load8 r1 r1
+mov r2 ssidPtr
+load16 r2 r2
+mov r3 passwordPtr
+load16 r3 r3
 syscall
 cmp r0 r0 r0
 skipneqz r0
 jmp connectFailed
 
-; Wait for result, checking once a second
-mov r0 tries
-mov r1 ConnectTimeout
-store8 r0 r1
+; Wait for result, checking once a second (up to ConnectTimeout seconds in total, across all attempts)
 label waitLoop
 mov r0 1
 call sleep
@@ -102,7 +116,7 @@ jmp success
 mov r1 SyscallWinc1500StateDisconnected
 cmp r1 r0 r1
 skipneq r1
-jmp failure
+jmp attemptFailed
 mov r0 tries
 load8 r1 r0
 dec r1
@@ -122,6 +136,16 @@ label success
 call printStatus
 mov r0 0
 call exit
+
+; Failed - try again if any attempts left
+label attemptFailed
+mov r0 attempts
+load8 r1 r0
+dec r1
+store8 r0 r1
+cmp r1 r1 r1
+skipeqz r1
+jmp connectAttempt
 
 label failure
 call printStatus
