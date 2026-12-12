@@ -23,7 +23,12 @@ typedef enum {
 	SpiClockSpeedDiv128,
 } SpiClockSpeed;
 
+// The default speed, used for /dev/spi and during SD card initialisation (which must be at most 400khz).
+// Faster speeds can be set temporarily by a driver which holds the SPI lock (see kernelSpiGrabLock), as releasing the lock restores the default.
+#define SpiClockSpeedDefault SpiClockSpeedDiv64 // 250khz with a 16mhz clock
+
 bool spiInit(SpiClockSpeed clockSpeed);
+void spiSetClockSpeed(SpiClockSpeed clockSpeed);
 
 // Note: the following functions should only be used directly from kernel space if the SPI bus is 'locked' first - see kernelSpiGrabLock.
 

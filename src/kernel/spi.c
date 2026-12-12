@@ -18,6 +18,20 @@ bool spiInit(SpiClockSpeed clockSpeed) {
 	pinSetMode(SpiPinSck, PinModeOutput);
 	pinWrite(SpiPinSck, false);
 
+	// Set following flags:
+	// * SPE - enable hardware SPI
+	// * MSTR - master mode
+	// With MSB first data order implied due to lack of DORD flag, among others.
+	SPCR|=(1<<SPE|1<<MSTR);
+#endif
+
+	spiSetClockSpeed(clockSpeed);
+
+	return true;
+}
+
+void spiSetClockSpeed(SpiClockSpeed clockSpeed) {
+#ifdef ARDUINO
 	// Derive speed flags
 	uint8_t clockSpeedFlags=(1u<<SPR1|0u<<SPR0); // default to SpiClockSpeedDiv64
 	switch(clockSpeed) {
@@ -35,14 +49,12 @@ bool spiInit(SpiClockSpeed clockSpeed) {
 		break;
 	}
 
-	// Set following flags:
-	// * SPE - enable hardware SPI
-	// * MSTR - master mode
-	// With MSB first data order implied due to lack of DORD flag, among others.
-	SPCR|=(1<<SPE|1<<MSTR|clockSpeedFlags);
+	// Update speed bits (leaving the others alone), and clear double speed bit
+	SPCR=(SPCR&~(1u<<SPR1|1u<<SPR0))|clockSpeedFlags;
+	SPSR&=~(1u<<SPI2X);
+#else
+	(void)clockSpeed;
 #endif
-
-	return true;
 }
 
 uint8_t spiTransmitByte(uint8_t value) {

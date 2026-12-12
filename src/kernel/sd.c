@@ -7,6 +7,8 @@
 #include "log.h"
 #include "sd.h"
 #include "spi.h"
+
+#define SdSpiClockSpeed SpiClockSpeedDiv4 // 4mhz with a 16mhz clock (SD cards support up to 25mhz once initialised)
 #include "util.h"
 
 typedef enum {
@@ -329,6 +331,10 @@ bool sdReadBlock(SdCard *card, uint32_t block, uint8_t *data) {
 		return false;
 	}
 
+	// Once initialised, cards can run much faster than the 400khz limit used during initialisation
+	// (the default speed is restored when the lock is released)
+	spiSetClockSpeed(SdSpiClockSpeed);
+
 	// Ensure MOSI is high initially
 	sdWriteDummyBytes();
 
@@ -396,6 +402,10 @@ bool sdWriteBlock(SdCard *card, uint32_t block, const uint8_t *data) {
 		kernelLog(LogTypeWarning, kstrP("sdWriteBlock failed: could not grab SPI bus lock (block=%"PRIu32")\n"), block);
 		return false;
 	}
+
+	// Once initialised, cards can run much faster than the 400khz limit used during initialisation
+	// (the default speed is restored when the lock is released)
+	spiSetClockSpeed(SdSpiClockSpeed);
 
 	// Ensure MOSI is high initially
 	sdWriteDummyBytes();

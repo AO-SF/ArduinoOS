@@ -312,6 +312,9 @@ void kernelSpiReleaseLock(void) {
 	if (kernelSpiSlaveSelectPin!=255)
 		pinWrite(kernelSpiSlaveSelectPin, true);
 
+	// Restore default bus speed in case the driver raised it
+	spiSetClockSpeed(SpiClockSpeedDefault);
+
 	// Close file
 	kernelFsFileClose(kernelSpiLockFd);
 
@@ -357,7 +360,7 @@ void kernelBoot(LogLevel logLevel) {
 	kernelLogSetLevel(logLevel);
 
 	// Init SPI bus (ready to map to /dev/spi).
-	if (!spiInit(SpiClockSpeedDiv64))
+	if (!spiInit(SpiClockSpeedDefault))
 		kernelFatalError(kstrP("could not initialise SPI\n"));
 
 	// Init terminal/serial interface (connected to /dev/ttyS0)
