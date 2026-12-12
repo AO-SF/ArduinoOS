@@ -1,0 +1,5 @@
+#!/bin/sh
+echo first=$1 second=$2 none=$3 dollar=$ word=$x nine=$9
+echo $1$2$1
+exit
+echo not reached

@@ -4,6 +4,7 @@ requireend lib/std/int32/int32add.s
 requireend lib/std/int32/int32set.s
 requireend lib/std/io/fget.s
 requireend lib/std/io/fput.s
+requireend lib/std/mem/memmove.s
 requireend lib/std/proc/exit.s
 requireend lib/std/proc/getabspath.s
 requireend lib/std/proc/getpwd.s
@@ -90,51 +91,27 @@ mov r1 SignalIdInterrupt
 mov r2 interruptHandlerTrampoline
 syscall
 
-; Check for scripts passed as arguments
-mov r1 1 ; child loop index
-label argLoopStart
-push8 r1
+; Script given? Run it (with any further arguments available as $1-$9), then exit
 mov r0 SyscallIdArgvN
+mov r1 1
 syscall
-
-; No argument?
 cmp r1 r0 r0
 skipneqz r1
-jmp argLoopEnd
-
-; Open file
+jmp noScript
 mov r1 FdModeRO
 call openpath
-
 mov r1 inputFd
 store8 r1 r0
-
-; Run script
 mov r0 0
 mov r1 interactiveMode
 store8 r1 r0
 call shellRunFd
-
-push8 r0 ; save return value
-
-; Close file
 mov r0 SyscallIdClose
 mov r1 inputFd
 load8 r1 r1
 syscall
-
-; shellRunFd return indicates we should exit?
-pop8 r0
-cmp r0 r0 r0
-skipneqz r0
 jmp finish
-
-; Advance to next arg
-pop8 r1
-inc r1
-jmp argLoopStart
-label argLoopEnd
-pop8 r1
+label noScript
 
 ; Call shellRunFd on stdin fd
 mov r0 FdStdin
@@ -265,6 +242,47 @@ store8 r0 r1
 ; Parse input - trim trailing newline (if any)
 mov r0 inputBuf
 call strtrimnewline
+
+; Substitute $1-$9 with the script's arguments (empty if not given)
+mov r0 inputBuf
+label shellSubstLoop
+load8 r1 r0
+cmp r2 r1 r1
+skipneqz r2
+jmp shellSubstEnd
+inc r0
+mov r2 '$'
+cmp r2 r1 r2
+skipeq r2
+jmp shellSubstLoop
+load8 r1 r0 ; character after '$'
+mov r2 '1'
+cmp r2 r1 r2
+skipge r2
+jmp shellSubstLoop
+mov r2 '9'
+cmp r2 r1 r2
+skiple r2
+jmp shellSubstLoop
+dec r0 ; back to '$'
+push16 r0
+dec48 r1 ; argument number (argv[1] is the script itself)
+inc r1
+mov r0 SyscallIdArgvN
+syscall
+mov r1 r0
+cmp r2 r1 r1
+skipneqz r2
+mov r1 emptyStr
+pop16 r0
+call shellSubst
+cmp r1 r0 r0
+skipeqz r1
+jmp shellSubstLoop
+mov r0 lineTooLongErrorStr
+call puts0
+jmp shellRunFdInputLoopStart
+label shellSubstEnd
 
 ; Trim trailing comment (if any)
 mov r0 inputBuf
@@ -460,6 +478,58 @@ label shellForkExecError
 mov r0 forkErrorStr
 call puts0
 
+ret
+
+; pos=shellSubst(pos=r0, arg=r1) - replaces the 2 characters at pos in inputBuf (e.g. '$1') with the string arg, returning a pointer to just after it (or 0 if the line would be too long)
+label shellSubst
+push16 r0
+push16 r1
+mov r0 r1
+call strlen
+push16 r0 ; arg length
+mov r0 r6
+dec6 r0
+load16 r0 r0 ; pos
+inc2 r0
+call strlen
+inc r0 ; rest of line's length, including terminator
+; Check it fits: pos-inputBuf+argLen+restLen<=inputBufLen
+pop16 r3 ; argLen
+pop16 r1 ; arg
+pop16 r4 ; pos
+mov r2 inputBuf
+sub r2 r4 r2
+add r2 r2 r3
+add r2 r2 r0
+push16 r4
+push16 r1
+push16 r3
+mov r1 inputBufLen
+cmp r1 r2 r1
+skiple r1
+jmp shellSubstTooLong
+; Move rest of line, then copy arg into the gap
+mov r2 r0
+mov r0 r4
+add r0 r0 r3
+mov r1 r4
+inc2 r1
+call memmove
+pop16 r2 ; argLen
+pop16 r1 ; arg
+pop16 r0 ; pos
+push16 r0
+push16 r2
+call memmove
+pop16 r2
+pop16 r0
+add r0 r0 r2
+ret
+label shellSubstTooLong
+pop16 r0
+pop16 r0
+pop16 r0
+mov r0 0
 ret
 
 ; argc=shellParseArgs(str=r0) - splits str in place at spaces (into the combined argv string format), returning number of args

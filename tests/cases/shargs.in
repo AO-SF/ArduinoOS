@@ -1,0 +1,5 @@
+/media/t alpha beta
+/media/t
+sh /media/t x y
+/media/t aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b
+echo still $1 interactive

@@ -4,10 +4,10 @@ NAME
       sh - basic shell
 
 SYNOPSIS
-      sh [SCRIPT1 [SCRIPT2 ...]]
+      sh [SCRIPT [ARG1 [ARG2 ...]]]
 
 DESCRIPTION
-      A basic shell interpreter. Runs the scripts given as arguments (if any), before reading from stdin. If any scripts call exit, no further scripts are ran, nor is stdin read. Supports cd and exit built-ins, as well as running a command in the background by appending an '&' character to it.
+      A basic shell interpreter. Runs the given script, if any, and then exits - otherwise reads commands from stdin. In a script, $1 to $9 are replaced by the script's arguments (or nothing, if not given), e.g. 'echo hello $1'. Scripts starting with '#!/bin/sh' can be run directly, e.g. './myscript arg1 arg2'. Supports cd and exit built-ins, as well as running a command in the background by appending an '&' character to it.
 
       Two commands can be joined with a pipe, e.g. 'ls /bin | cat -', so that the first command's output becomes the second's input (only a single '|' per line is supported). The second command sees end of file once the first exits, and if the second exits first, writes by the first fail. Pressing ctrl+c stops both commands.
 
