@@ -22,7 +22,7 @@ src/userspace/bin/    all userspace programs (*.s) and the assembly library (lib
 src/userspace/man/    man pages, by section (1 = commands, 2 = syscalls, 3 = library, 6 = games, 7 = misc); `builtin` lists the few built into flash on the Arduino. Section 1 is too big for one 32 KB MiniFs volume, so `builder` puts pages n-z in `/usr/man/1b`, which `man` also searches
 src/userspace/home/   files intended for the user's home directory
 src/userspace/usrgames/ data files for games (e.g. sokoban levels)
-packages/             optional extra programs (e.g. chess), each with an `install` script run by builder
+packages/             optional extra programs, each a directory with an `install` script run by builder (see packages/README; none are in the repo now, but local-only ones can be listed in .git/info/exclude)
 tests/                regression tests (see Testing)
 images/               diagrams used by README and the wiki
 ```

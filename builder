@@ -129,10 +129,12 @@ cp ./src/userspace/man/6/* ./tmp/mockups/usrman6mockup
 cp ./src/userspace/man/7/* ./tmp/mockups/usrman7mockup
 
 # Install packages
+# (each sub-directory with an install script - see packages/README)
 for filename in ./packages/*; do
-	cd $filename
-	./install "../../"
-	cd ../../
+	if [ -x "$filename/install" ]
+	then
+		(cd "$filename" && ./install "../../")
+	fi
 done
 
 # Create the extras folder, to be copied onto an SD card (see man 7 sdcard), holding every man page
