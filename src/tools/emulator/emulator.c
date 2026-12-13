@@ -60,8 +60,14 @@ void processDebug(const Process *process);
 int emulatorClz8(uint8_t x);
 int emulatorClz16(uint16_t x);
 
-uint64_t getMonotonicTimeMs(void);
+uint64_t getMonotonicTimeMs(void); // real time since start, or with --board-clock/--us-per-instruction the time the board would have taken
 uint64_t getRealTimeMs(void);
+
+// Simulated board clock (--board-clock or --us-per-instruction)
+bool boardClock=false;
+uint64_t boardClockFlatNs=0; // if non-zero (--us-per-instruction), every instruction takes this long
+uint64_t boardClockNs=0;
+uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionInfo *info);
 
 // Open files (local fds 3-8 map onto host files - stdin and stdout are fds 1 and 2). Paths are host paths (relative ones are relative to the
 // emulator's working directory, or for openat to the directory's path).
@@ -197,9 +203,11 @@ int main(int argc, char **argv) {
 
 	// Parse arguments
 	if (argc<2) {
-		printf("Usage: %s [--infosyscalls] [--infoinstructions] [--infostate] [--slow] [--passonexitstatus] [--count] [--profile FILE] inputfile [inputargs ...]\n", argv[0]);
+		printf("Usage: %s [--infosyscalls] [--infoinstructions] [--infostate] [--slow] [--passonexitstatus] [--count] [--profile FILE] [--board-clock] [--us-per-instruction N] inputfile [inputargs ...]\n", argv[0]);
 		printf("	--count: print the number of instructions executed (and skipped) to stderr at exit\n");
 		printf("	--profile FILE: at exit write each executed instruction address and its count (as text, 'ADDR COUNT' in hex and decimal) to FILE\n");
+		printf("	--board-clock: the monotonic time syscalls give the time the program would have taken on the Arduino (estimated from each instruction's measured cost) rather than real time\n");
+		printf("	--us-per-instruction N: as --board-clock, but every instruction takes N microseconds\n");
 		goto done;
 	}
 
@@ -221,6 +229,14 @@ int main(int argc, char **argv) {
 			printCount=true;
 		else if (strcmp(argv[i], "--profile")==0 && i+1<argc)
 			profilePath=argv[++i];
+		else if (strcmp(argv[i], "--board-clock")==0)
+			boardClock=true;
+		else if (strcmp(argv[i], "--us-per-instruction")==0 && i+1<argc) {
+			boardClock=true;
+			boardClockFlatNs=(uint64_t)(atof(argv[++i])*1000.0);
+			if (boardClockFlatNs==0)
+				boardClockFlatNs=1;
+		}
 		else
 			printf("Warning: unknown option '%s'\n", argv[i]);
 	}
@@ -347,6 +363,9 @@ bool processRunNextInstruction(Process *process) {
 
 	BytecodeInstructionInfo info;
 	bytecodeInstructionParse(&info, instruction);
+
+	if (boardClock)
+		boardClockNs+=(process->skipCounter>0 ? (boardClockFlatNs>0 ? 0 : 4100) : emuInstructionCostNs(process, &info)); // a taken skip costs ~16.6us on the board, including the instruction skipped
 
 	if (process->skipCounter>0) {
 		if (infoInstructions)
@@ -912,7 +931,6 @@ bool processRunNextInstruction(Process *process) {
 
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [timemonotonic16ms]\n", syscallId);
-							process->regs[0]=0;
 						break;
 						case BytecodeSyscallIdTimeMonotonic32s: {
 							uint16_t destPtr=process->regs[1];
@@ -1715,7 +1733,71 @@ int emulatorClz16(uint16_t x) {
 }
 
 uint64_t getMonotonicTimeMs(void) {
+	if (boardClock)
+		return boardClockNs/1000000u;
 	return getRealTimeMs()-bootTimeMs;
+}
+
+uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionInfo *info) {
+	// Approximate time each instruction takes on an Arduino Mega running the kernel, from chessbench (Chess repo bench.s) on the board on
+	// 2026-12-13 (kernel 49d3acb, 1000 iterations, with scheduling overheads included). Instructions which jump (write r7) cost more as
+	// the kernel's instruction prefetch is refilled.
+	if (boardClockFlatNs>0)
+		return boardClockFlatNs;
+
+	const uint64_t JumpNs=14500;
+	switch(info->type) {
+		case BytecodeInstructionTypeMemory:
+			switch(info->d.memory.type) {
+				case BytecodeInstructionMemoryTypeSet4: return 7300;
+				case BytecodeInstructionMemoryTypeLoad8: return (process->regs[info->d.memory.srcReg]<BytecodeMemoryRamAddr ? 11100 : 10500);
+				case BytecodeInstructionMemoryTypeStore8: return 10100;
+			}
+		break;
+		case BytecodeInstructionTypeAlu: {
+			bool jump=(info->d.alu.destReg==BytecodeRegisterIP && info->d.alu.type!=BytecodeInstructionAluTypeSkip && info->d.alu.type!=BytecodeInstructionAluTypeSkipCmp && info->d.alu.type!=BytecodeInstructionAluTypeExtra);
+			if (jump)
+				return JumpNs;
+			switch(info->d.alu.type) {
+				case BytecodeInstructionAluTypeMul:
+				case BytecodeInstructionAluTypeDiv:
+					return 12800;
+				case BytecodeInstructionAluTypeCmp:
+				case BytecodeInstructionAluTypeCmpSigned:
+					return 13100;
+				case BytecodeInstructionAluTypeSkip:
+				case BytecodeInstructionAluTypeSkipCmp:
+					return 12500;
+				case BytecodeInstructionAluTypeExtra:
+					switch(info->d.alu.opBReg) {
+						case BytecodeInstructionAluExtraTypeLoad16: return (process->regs[info->d.alu.opAReg]<BytecodeMemoryRamAddr ? 16300 : 15300);
+						case BytecodeInstructionAluExtraTypeStore16: return 15300;
+						case BytecodeInstructionAluExtraTypePush16: return 16900;
+						case BytecodeInstructionAluExtraTypePop16: return (info->d.alu.destReg==BytecodeRegisterIP ? 15400 : 16900); // ret is pop16 into r7
+						case BytecodeInstructionAluExtraTypeCall: return 15400;
+						case BytecodeInstructionAluExtraTypeXchg8: return 15000;
+						default: return 12100;
+					}
+				default:
+					return 12100;
+			}
+		} break;
+		case BytecodeInstructionTypeMisc:
+			switch(info->d.misc.type) {
+				case BytecodeInstructionMiscTypeNop: return 7300;
+				case BytecodeInstructionMiscTypeSyscall: return 30000; // simple ones (e.g. reading the time) - I/O takes longer
+				case BytecodeInstructionMiscTypeSet8: return (info->d.misc.d.set8.destReg==BytecodeRegisterIP ? JumpNs : 7400);
+				case BytecodeInstructionMiscTypeSet16: return (info->d.misc.d.set16.destReg==BytecodeRegisterIP ? JumpNs : 7400);
+				case BytecodeInstructionMiscTypeLoad8Abs: return 10500;
+				case BytecodeInstructionMiscTypeLoad16Abs: return 15300;
+				case BytecodeInstructionMiscTypeStore8Abs: return 10100;
+				case BytecodeInstructionMiscTypeStore16Abs: return 15300;
+				case BytecodeInstructionMiscTypeCallRel: return 15400;
+				default: return 12000;
+			}
+		break;
+	}
+	return 12000;
 }
 
 uint64_t getRealTimeMs(void) {
