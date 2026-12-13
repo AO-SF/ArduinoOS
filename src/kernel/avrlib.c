@@ -15,6 +15,22 @@ int16_t fprintf_PF(FILE *stream, uint_farptr_t format, ...) {
 	return res;
 }
 
+// 64 bit unsigned - converted by hand. Not inlined so that its buffer is not on the stack for every log message (logging can happen deep in a call chain)
+static __attribute__((noinline)) int16_t vfprintfPFU64(FILE *stream, uint64_t val, uint8_t padLen, char padChar) {
+	char digits[21];
+	uint8_t digitCount=0;
+	do {
+		digits[digitCount++]='0'+(val%10);
+		val/=10;
+	} while(val>0);
+	int16_t written=0;
+	for(; padLen>digitCount; --padLen)
+		written+=(fputc(padChar, stream)!=EOF);
+	while(digitCount>0)
+		written+=(fputc(digits[--digitCount], stream)!=EOF);
+	return written;
+}
+
 int16_t vfprintf_PF(FILE *stream, uint_farptr_t format, va_list ap) {
 	// Supports conversions of the form %[0][width][l|ll]type where width is a single digit, and type is one of: u i d x X c s p %
 	// (ll is only supported with u, as avr-libc's printf does not support 64 bit values at all).
@@ -59,21 +75,9 @@ int16_t vfprintf_PF(FILE *stream, uint_farptr_t format, va_list ap) {
 		int16_t subRes;
 		if (byte=='%')
 			subRes=(fputc('%', stream)!=EOF);
-		else if (longCount==2 && byte=='u') {
-			// 64 bit unsigned - convert by hand
-			uint64_t val=va_arg(ap, uint64_t);
-			char digits[21];
-			uint8_t digitCount=0;
-			do {
-				digits[digitCount++]='0'+(val%10);
-				val/=10;
-			} while(val>0);
-			subRes=0;
-			for(; padLen>digitCount; --padLen)
-				subRes+=(fputc(subFormat[1]=='0' ? '0' : ' ', stream)!=EOF);
-			while(digitCount>0)
-				subRes+=(fputc(digits[--digitCount], stream)!=EOF);
-		} else if (longCount==2)
+		else if (longCount==2 && byte=='u')
+			subRes=vfprintfPFU64(stream, va_arg(ap, uint64_t), padLen, (subFormat[1]=='0' ? '0' : ' '));
+		else if (longCount==2)
 			break; // unsupported
 		else if (byte=='s' || byte=='p')
 			subRes=fprintf(stream, subFormat, va_arg(ap, const void *));
