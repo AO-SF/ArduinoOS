@@ -82,7 +82,13 @@ int main(int argc, char **argv) {
 					break;
 				}
 			break;
-			case BytecodeInstructionTypeAlu:
+			case BytecodeInstructionTypeAlu: {
+				// Operand B is either a register or, for the 3 byte immediate form, a constant
+				char opBStr[8];
+				if (info.d.alu.immediate)
+					sprintf(opBStr, "%u", info.d.alu.immediateValue);
+				else
+					sprintf(opBStr, "r%u", info.d.alu.opBReg);
 				switch(info.d.alu.type) {
 					case BytecodeInstructionAluTypeInc:
 						if (info.d.alu.incDecValue==1)
@@ -97,37 +103,37 @@ int main(int argc, char **argv) {
 							disassemblerPrint(addr, instruction, "r%u-=%u", info.d.alu.destReg, info.d.alu.incDecValue);
 					break;
 					case BytecodeInstructionAluTypeAdd:
-						disassemblerPrint(addr, instruction, "r%u=r%u+r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u+%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeSub:
-						disassemblerPrint(addr, instruction, "r%u=r%u-r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u-%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeMul:
-						disassemblerPrint(addr, instruction, "r%u=r%u*r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u*%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeDiv:
-						disassemblerPrint(addr, instruction, "r%u=r%u/r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u/%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeXor:
-						disassemblerPrint(addr, instruction, "r%u=r%u^r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u^%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeOr:
-						disassemblerPrint(addr, instruction, "r%u=r%u|r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u|%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeAnd:
-						disassemblerPrint(addr, instruction, "r%u=r%u&r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u&%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeCmp:
-						disassemblerPrint(addr, instruction, "r%u=cmp(r%u, r%u)", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=cmp(r%u, %s)", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeCmpSigned:
-						disassemblerPrint(addr, instruction, "r%u=cmps(r%u, r%u)", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=cmps(r%u, %s)", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeShiftLeft:
-						disassemblerPrint(addr, instruction, "r%u=r%u<<r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u<<%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeShiftRight:
-						disassemblerPrint(addr, instruction, "r%u=r%u>>r%u", info.d.alu.destReg, info.d.alu.opAReg, info.d.alu.opBReg);
+						disassemblerPrint(addr, instruction, "r%u=r%u>>%s", info.d.alu.destReg, info.d.alu.opAReg, opBStr);
 					break;
 					case BytecodeInstructionAluTypeSkip:
 						disassemblerPrint(addr, instruction, "skip%u r%u (%s), dist %u", info.d.alu.opAReg, info.d.alu.destReg, byteCodeInstructionAluCmpBitStrings[info.d.alu.opAReg], info.d.alu.opBReg+1);
@@ -167,7 +173,7 @@ int main(int argc, char **argv) {
 						disassemblerPrint(addr, instruction, "unknown ALU operation");
 					break;
 				}
-			break;
+			} break;
 			case BytecodeInstructionTypeMisc:
 				switch(info.d.misc.type) {
 					case BytecodeInstructionMiscTypeNop:
@@ -190,6 +196,18 @@ int main(int argc, char **argv) {
 					break;
 					case BytecodeInstructionMiscTypeSet16:
 						disassemblerPrint(addr, instruction, "r%u=%u", info.d.misc.d.set16.destReg, info.d.misc.d.set16.value);
+					break;
+					case BytecodeInstructionMiscTypeLoad8Abs:
+						disassemblerPrint(addr, instruction, "r%u=*%u", info.d.misc.d.abs.reg, info.d.misc.d.abs.addr);
+					break;
+					case BytecodeInstructionMiscTypeLoad16Abs:
+						disassemblerPrint(addr, instruction, "r%u=[%u] (16 bit)", info.d.misc.d.abs.reg, info.d.misc.d.abs.addr);
+					break;
+					case BytecodeInstructionMiscTypeStore8Abs:
+						disassemblerPrint(addr, instruction, "*%u=r%u", info.d.misc.d.abs.addr, info.d.misc.d.abs.reg);
+					break;
+					case BytecodeInstructionMiscTypeStore16Abs:
+						disassemblerPrint(addr, instruction, "[%u]=r%u (16 bit)", info.d.misc.d.abs.addr, info.d.misc.d.abs.reg);
 					break;
 				}
 			break;

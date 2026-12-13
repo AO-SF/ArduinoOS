@@ -17,6 +17,7 @@ typedef uint32_t BytecodeDoubleWord;
 #define BytecodeMemoryProgmemSize ((BytecodeWord)0x8000u)
 #define BytecodeMemoryRamAddr ((BytecodeWord)(BytecodeMemoryProgmemAddr+BytecodeMemoryProgmemSize)) // ram in upper 32kb
 #define BytecodeMemoryRamSize ((BytecodeWord)(BytecodeMemoryTotalSize-BytecodeMemoryProgmemSize))
+#define BytecodeAbsAddrMax ((BytecodeWord)(BytecodeMemoryRamAddr+0x1FFFu)) // the absolute load/store instructions can access RAM addresses BytecodeMemoryRamAddr to this (13 bits)
 
 #define ByteCodeIllegalInstructionByte 0xC3 // invalid single byte instruction, can be used as a marker by assemblers and such
 
@@ -236,6 +237,8 @@ typedef struct {
 	BytecodeInstructionAluType type;
 	BytecodeRegister destReg, opAReg, opBReg;
 	uint8_t incDecValue; // post adjustment (i.e. true value)
+	bool immediate; // if true then opB is the constant immediateValue rather than register opBReg (3 byte 'ALU immediate' form, only for add, sub, mul, div, xor, or, and, cmp, cmps, shl and shr)
+	uint8_t immediateValue;
 } BytecodeInstructionAluInfo;
 
 typedef enum {
@@ -252,6 +255,10 @@ typedef enum {
 	BytecodeInstructionMiscTypeDebug,
 	BytecodeInstructionMiscTypeSet8,
 	BytecodeInstructionMiscTypeSet16,
+	BytecodeInstructionMiscTypeLoad8Abs, // reg=*addr, 8 bit load from an absolute address (BytecodeMemoryRamAddr to BytecodeAbsAddrMax)
+	BytecodeInstructionMiscTypeLoad16Abs, // reg=*addr, 16 bit load
+	BytecodeInstructionMiscTypeStore8Abs, // *addr=reg, 8 bit store
+	BytecodeInstructionMiscTypeStore16Abs, // *addr=reg, 16 bit store
 } BytecodeInstructionMiscType;
 
 typedef struct {
@@ -265,10 +272,16 @@ typedef struct {
 } BytecodeInstructionMiscSet16Info;
 
 typedef struct {
+	BytecodeRegister reg;
+	BytecodeWord addr;
+} BytecodeInstructionMiscAbsInfo;
+
+typedef struct {
 	BytecodeInstructionMiscType type;
 	union {
 		BytecodeInstructionMiscSet8Info set8;
 		BytecodeInstructionMiscSet16Info set16;
+		BytecodeInstructionMiscAbsInfo abs; // for the Load8Abs, Load16Abs, Store8Abs and Store16Abs types
 	} d;
 } BytecodeInstructionMiscInfo;
 
@@ -295,6 +308,9 @@ BytecodeInstruction1Byte bytecodeInstructionCreateMiscIllegal(void);
 BytecodeInstruction1Byte bytecodeInstructionCreateMiscDebug(void);
 BytecodeInstruction2Byte bytecodeInstructionCreateMiscSet8(BytecodeRegister destReg, uint8_t value);
 void bytecodeInstructionCreateMiscSet16(BytecodeInstruction3Byte instruction, BytecodeRegister destReg, uint16_t value);
+bool bytecodeInstructionAluTypeHasImmediateForm(BytecodeInstructionAluType type); // add, sub, mul, div, xor, or, and, cmp, cmps, shl and shr
+void bytecodeInstructionCreateAluImmediate(BytecodeInstruction3Byte instruction, BytecodeInstructionAluType type, BytecodeRegister destReg, BytecodeRegister opAReg, uint8_t value); // dest=opA OP value, type must have an immediate form
+void bytecodeInstructionCreateMiscAbs(BytecodeInstruction3Byte instruction, BytecodeInstructionMiscType type, BytecodeRegister reg, BytecodeWord addr); // type is one of the Abs types, addr must be in BytecodeMemoryRamAddr to BytecodeAbsAddrMax
 
 // Generic set instruction, converting to either set4, set8 or set16 as required.
 BytecodeInstructionLength bytecodeInstructionCreateSet(BytecodeInstruction3Byte instruction, BytecodeRegister destReg, uint16_t value); // returns length of instruction chosen

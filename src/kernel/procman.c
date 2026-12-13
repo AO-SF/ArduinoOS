@@ -1373,7 +1373,7 @@ static inline __attribute__((always_inline)) void procManFlashRead3(KernelFsFlas
 
 static inline __attribute__((always_inline)) uint8_t procManInstructionLength(uint8_t byte0) {
 	// As bytecodeInstructionParseLength, but inlined
-	return (byte0<0xD0 ? 1 : ((byte0>>3)!=0x1B ? 2 : 3));
+	return (byte0<0xC8 ? 1 : (byte0<0xD0 ? 3 : ((byte0>>3)!=0x1B ? 2 : 3)));
 }
 
 static inline bool procManProcessGetInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeInstruction3Byte *instruction) {
@@ -1575,6 +1575,8 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 	}
 
 	// Misc instructions
+	uint8_t type, destReg, opAReg, opBReg;
+	BytecodeWord opA, opB;
 	if (byte0<0xE0) {
 		if (byte0>=0xD8) {
 			regs[byte0&7]=(((uint16_t)byte1)<<8)|byte2; // set16
@@ -1584,24 +1586,78 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 			regs[byte0&7]=byte1; // set8
 			return ProcManFastResultDone;
 		}
+		if (byte0>=0xCC) {
+			// Absolute load/store
+			BytecodeWord addr=BytecodeMemoryRamAddr+((((uint16_t)(byte1&0x1F))<<8)|byte2);
+			uint8_t reg=(byte1>>5);
+			switch(byte0&3) {
+				case BytecodeInstructionMiscTypeLoad8Abs-BytecodeInstructionMiscTypeLoad8Abs: {
+					uint8_t value;
+					if (!procManProcessFastRead(process, procData, prefetchData, addr, &value, 1))
+						return ProcManFastResultNotHandled;
+					regs[reg]=value;
+					return ProcManFastResultDone;
+				}
+				case BytecodeInstructionMiscTypeLoad16Abs-BytecodeInstructionMiscTypeLoad8Abs: {
+					uint8_t parts[2];
+					if (!procManProcessFastRead(process, procData, prefetchData, addr, parts, 2))
+						return ProcManFastResultNotHandled;
+					regs[reg]=(((BytecodeWord)parts[0])<<8)|parts[1];
+					return ProcManFastResultDone;
+				}
+				case BytecodeInstructionMiscTypeStore8Abs-BytecodeInstructionMiscTypeLoad8Abs: {
+					uint8_t *ptr=procManProcessFastRamPtr(process, procData, prefetchData, addr, 1);
+					if (ptr==NULL)
+						return ProcManFastResultNotHandled;
+					*ptr=regs[reg];
+					return ProcManFastResultDone;
+				}
+				default: { // store16
+					uint8_t *ptr=procManProcessFastRamPtr(process, procData, prefetchData, addr, 2);
+					if (ptr==NULL)
+						return ProcManFastResultNotHandled;
+					ptr[0]=(regs[reg]>>8);
+					ptr[1]=(regs[reg]&0xFF);
+					return ProcManFastResultDone;
+				}
+			}
+		}
+		if (byte0>=0xC8) {
+			// ALU immediate - opB is a constant
+			type=(((byte0&3)<<2)|(byte1>>6));
+			if (!((0x4FFCu>>type)&1)) // no immediate form (illegal - see bytecodeInstructionAluTypeHasImmediateForm)
+				return ProcManFastResultNotHandled;
+			destReg=((byte1>>3)&7);
+			opAReg=(byte1&7);
+			opBReg=0;
+			opA=regs[opAReg];
+			opB=byte2;
+			goto alu;
+		}
 		if (byte0==0xC0) // nop
 			return ProcManFastResultDone;
 		return ProcManFastResultNotHandled;
 	}
 
 	// ALU instructions
-	uint8_t type=((byte0>>1)&0xF);
-	uint8_t destReg=(((byte0&1)<<2)|(byte1>>6));
-	uint8_t opAReg=((byte1>>3)&7);
-	uint8_t opBReg=(byte1&7);
-	BytecodeWord opA=regs[opAReg];
-	BytecodeWord opB=regs[opBReg];
+	type=((byte0>>1)&0xF);
+	destReg=(((byte0&1)<<2)|(byte1>>6));
+	opAReg=((byte1>>3)&7);
+	opBReg=(byte1&7);
+	opA=regs[opAReg];
+	opB=regs[opBReg];
+	alu:
 	switch(type) {
 		case BytecodeInstructionAluTypeInc: regs[destReg]+=(byte1&63)+1; return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeDec: regs[destReg]-=(byte1&63)+1; return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeAdd: regs[destReg]=opA+opB; return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeSub: regs[destReg]=opA-opB; return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeMul: regs[destReg]=opA*opB; return ProcManFastResultDone;
+		case BytecodeInstructionAluTypeDiv:
+			if (opB==0)
+				return ProcManFastResultNotHandled; // so the general function can log it and kill the process
+			regs[destReg]=opA/opB;
+			return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeXor: regs[destReg]=opA^opB; return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeOr: regs[destReg]=opA|opB; return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeAnd: regs[destReg]=opA&opB; return ProcManFastResultDone;
@@ -1692,7 +1748,7 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 			return ProcManFastResultNotHandled;
 	}
 
-	return ProcManFastResultNotHandled; // e.g. div (which must check for division by zero)
+	return ProcManFastResultNotHandled;
 }
 
 bool procManProcessExecInstruction(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeInstruction3Byte instruction, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus) {
@@ -1763,7 +1819,7 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 	assert(exitStatus!=NULL);
 
 	BytecodeWord opA=procData->regs[info->d.alu.opAReg];
-	BytecodeWord opB=procData->regs[info->d.alu.opBReg];
+	BytecodeWord opB=(info->d.alu.immediate ? info->d.alu.immediateValue : procData->regs[info->d.alu.opBReg]);
 	switch(info->d.alu.type) {
 		case BytecodeInstructionAluTypeInc:
 			procData->regs[info->d.alu.destReg]+=info->d.alu.incDecValue;
@@ -1967,6 +2023,36 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 		break;
 		case BytecodeInstructionMiscTypeSet16:
 			procData->regs[info->d.misc.d.set16.destReg]=info->d.misc.d.set16.value;
+			return true;
+		break;
+		case BytecodeInstructionMiscTypeLoad8Abs: {
+			uint8_t value;
+			if (!procManProcessMemoryReadByte(process, procData, info->d.misc.d.abs.addr, &value)) {
+				kernelLog(LogTypeWarning, kstrP("failed during load8 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			procData->regs[info->d.misc.d.abs.reg]=value;
+			return true;
+		} break;
+		case BytecodeInstructionMiscTypeLoad16Abs:
+			if (!procManProcessMemoryReadWord(process, procData, info->d.misc.d.abs.addr, &procData->regs[info->d.misc.d.abs.reg])) {
+				kernelLog(LogTypeWarning, kstrP("failed during load16 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			return true;
+		break;
+		case BytecodeInstructionMiscTypeStore8Abs:
+			if (!procManProcessMemoryWriteByte(process, procData, info->d.misc.d.abs.addr, procData->regs[info->d.misc.d.abs.reg])) {
+				kernelLog(LogTypeWarning, kstrP("failed during store8 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			return true;
+		break;
+		case BytecodeInstructionMiscTypeStore16Abs:
+			if (!procManProcessMemoryWriteWord(process, procData, info->d.misc.d.abs.addr, procData->regs[info->d.misc.d.abs.reg])) {
+				kernelLog(LogTypeWarning, kstrP("failed during store16 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
 			return true;
 		break;
 	}

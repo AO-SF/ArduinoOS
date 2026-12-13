@@ -16,8 +16,11 @@ const char *byteCodeInstructionAluCmpBitStrings[BytecodeInstructionAluCmpBitNB]=
 #endif
 
 BytecodeInstructionLength bytecodeInstructionParseLength(BytecodeInstruction3Byte instruction) {
-	if (instruction[0]<0xD0)
+	// Note: procman.c has an inlined copy of this (procManInstructionLength)
+	if (instruction[0]<0xC8)
 		return BytecodeInstructionLength1Byte;
+	else if (instruction[0]<0xD0)
+		return BytecodeInstructionLength3Byte; // ALU immediate and absolute load/store
 	else if ((instruction[0]>>3)!=0x1B)
 		return BytecodeInstructionLength2Byte;
 	else
@@ -47,6 +50,31 @@ void bytecodeInstructionParse(BytecodeInstructionInfo *info, BytecodeInstruction
 		info->d.alu.opAReg=((upper16>>3)&0x7);
 		info->d.alu.opBReg=(upper16&0x7);
 		info->d.alu.incDecValue=(upper16&63)+1;
+		info->d.alu.immediate=false;
+		info->d.alu.immediateValue=0;
+	} else if ((instruction[0]>>3)==0x19) {
+		// 3 byte ALU immediate (110010tt.ttdddaaa.vvvvvvvv) or absolute load/store (110011oo.rrraaaaa.aaaaaaaa) instruction
+		if (!(instruction[0] & 0x4)) {
+			BytecodeInstructionAluType type=(((instruction[0]&3)<<2)|(instruction[1]>>6));
+			if (bytecodeInstructionAluTypeHasImmediateForm(type)) {
+				info->type=BytecodeInstructionTypeAlu;
+				info->d.alu.type=type;
+				info->d.alu.destReg=((instruction[1]>>3)&0x7);
+				info->d.alu.opAReg=(instruction[1]&0x7);
+				info->d.alu.opBReg=0;
+				info->d.alu.incDecValue=0;
+				info->d.alu.immediate=true;
+				info->d.alu.immediateValue=instruction[2];
+			} else {
+				info->type=BytecodeInstructionTypeMisc;
+				info->d.misc.type=BytecodeInstructionMiscTypeIllegal;
+			}
+		} else {
+			info->type=BytecodeInstructionTypeMisc;
+			info->d.misc.type=BytecodeInstructionMiscTypeLoad8Abs+(instruction[0]&0x3);
+			info->d.misc.d.abs.reg=(instruction[1]>>5);
+			info->d.misc.d.abs.addr=BytecodeMemoryRamAddr+((((uint16_t)(instruction[1]&0x1F))<<8)|instruction[2]);
+		}
 	} else {
 		// Otherwise this is a misc instruction.
 		info->type=BytecodeInstructionTypeMisc;
@@ -61,9 +89,11 @@ void bytecodeInstructionParse(BytecodeInstructionInfo *info, BytecodeInstruction
 				info->d.misc.d.set8.destReg=(instruction[0]&0x7);
 				info->d.misc.d.set8.value=instruction[1];
 			}
-		} else
-			// Otherwise we have a short misc instruction
-			info->d.misc.type=BytecodeInstructionMiscTypeNop+(instruction[0] & 0xF);
+		} else {
+			// Otherwise we have a short misc instruction (0xC5-0xC7 are unused)
+			uint8_t n=(instruction[0] & 0xF);
+			info->d.misc.type=(n<=BytecodeInstructionMiscTypeDebug ? BytecodeInstructionMiscTypeNop+n : BytecodeInstructionMiscTypeIllegal);
+		}
 	}
 }
 
@@ -127,6 +157,46 @@ void bytecodeInstructionCreateMiscSet16(BytecodeInstruction3Byte instruction, By
 	instruction[0]=(0xD8|destReg);
 	instruction[1]=(value>>8);
 	instruction[2]=(value&0xFF);
+}
+
+bool bytecodeInstructionAluTypeHasImmediateForm(BytecodeInstructionAluType type) {
+	switch(type) {
+		case BytecodeInstructionAluTypeAdd:
+		case BytecodeInstructionAluTypeSub:
+		case BytecodeInstructionAluTypeMul:
+		case BytecodeInstructionAluTypeDiv:
+		case BytecodeInstructionAluTypeXor:
+		case BytecodeInstructionAluTypeOr:
+		case BytecodeInstructionAluTypeAnd:
+		case BytecodeInstructionAluTypeCmp:
+		case BytecodeInstructionAluTypeCmpSigned:
+		case BytecodeInstructionAluTypeShiftLeft:
+		case BytecodeInstructionAluTypeShiftRight:
+			return true;
+		default:
+			return false;
+	}
+}
+
+void bytecodeInstructionCreateAluImmediate(BytecodeInstruction3Byte instruction, BytecodeInstructionAluType type, BytecodeRegister destReg, BytecodeRegister opAReg, uint8_t value) {
+	assert(bytecodeInstructionAluTypeHasImmediateForm(type));
+	assert(destReg<BytecodeRegisterNB);
+	assert(opAReg<BytecodeRegisterNB);
+
+	instruction[0]=(0xC8|(((uint8_t)type)>>2));
+	instruction[1]=(((((uint8_t)type)&3)<<6)|(destReg<<3)|opAReg);
+	instruction[2]=value;
+}
+
+void bytecodeInstructionCreateMiscAbs(BytecodeInstruction3Byte instruction, BytecodeInstructionMiscType type, BytecodeRegister reg, BytecodeWord addr) {
+	assert(type>=BytecodeInstructionMiscTypeLoad8Abs && type<=BytecodeInstructionMiscTypeStore16Abs);
+	assert(reg<BytecodeRegisterNB);
+	assert(addr>=BytecodeMemoryRamAddr && addr<=BytecodeAbsAddrMax);
+
+	uint16_t offset=addr-BytecodeMemoryRamAddr;
+	instruction[0]=(0xCC|(type-BytecodeInstructionMiscTypeLoad8Abs));
+	instruction[1]=((reg<<5)|(offset>>8));
+	instruction[2]=(offset&0xFF);
 }
 
 BytecodeInstructionLength bytecodeInstructionCreateSet(BytecodeInstruction3Byte instruction, BytecodeRegister destReg, uint16_t value) {

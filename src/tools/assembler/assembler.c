@@ -382,6 +382,10 @@ int assemblerGetConstSymbolInstructionIndex(const AssemblerProgram *program, con
 int assemblerGetConstSymbolValue(const AssemblerProgram *program, const char *symbol); // Returns -1 if symbol not found, otherwise contains 16 bit value
 
 BytecodeRegister assemblerRegisterFromStr(const char *str); // Returns BytecodeRegisterNB on failure
+bool assemblerResolveValue(const AssemblerProgram *program, const char *str, int *value); // number (decimal or 0x hex), character constant, constant, or address of a label, define or allocation. Returns false if not found (only valid once addresses are known)
+bool assemblerAluIsImmediate(const AssemblerInstruction *instruction); // ALU instruction whose operand B is a constant rather than a register (3 byte ALU immediate form)
+bool assemblerAluIsAbs(const AssemblerInstruction *instruction); // load16/store16 instruction with an address rather than a register
+bool assemblerGenerateAbs(const AssemblerProgram *program, AssemblerInstruction *instruction, const AssemblerLine *line, BytecodeInstructionMiscType type, const char *regStr, const char *addrStr); // absolute load/store, returns false on error (after printing it)
 
 bool assemblerProgramAddIncludeDir(AssemblerProgram *program, const char *dir);
 
@@ -495,6 +499,8 @@ int main(int argc, char **argv) {
 		strcpy(assemblerLine->original, autoLine);
 		assemblerLine->modified=malloc(strlen(autoLine)+1);
 		strcpy(assemblerLine->modified, autoLine);
+		*strchr(assemblerLine->modified, ';')='\0'; // comment is only for the original line (for errors and debugging)
+		assemblerLine->modified[strlen(assemblerLine->modified)-1]='\0'; // (space before the comment)
 		assemblerInsertLine(program, assemblerLine, autoLineNext);
 		stackSetLineIndex=autoLineNext++;
 	}
@@ -1380,8 +1386,15 @@ bool assemblerProgramParseLines(AssemblerProgram *program) {
 			// TODO: Better error checking for bad constant (currently just defaults to 0)
 
 			int constValue;
-			if ((constValue=assemblerGetConstSymbolValue(program, valueStr))==-1)
-				constValue=atoi(valueStr);
+			if ((constValue=assemblerGetConstSymbolValue(program, valueStr))==-1) {
+				char *end;
+				long parsed=strtol(valueStr, &end, 0); // decimal or 0x hex
+				if (!isdigit(valueStr[0]) || *end!='\0' || parsed>65535) {
+					printf("error - bad value '%s' for constant (%s:%u '%s')\n", valueStr, assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+					return false;
+				}
+				constValue=parsed;
+			}
 
 			AssemblerInstruction *instruction=&program->instructions[program->instructionsNext++];
 			instruction->lineIndex=i;
@@ -1504,7 +1517,11 @@ bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *progra
 				if (isdigit(instruction->d.mov.src[0])) {
 					// Integer - use set4, set8 or set16 instruction as needed
 					BytecodeRegister destReg=assemblerRegisterFromStr(instruction->d.mov.dest);
-					unsigned value=atoi(instruction->d.mov.src);
+					int value;
+					if (!assemblerResolveValue(program, instruction->d.mov.src, &value)) {
+						printf("error - bad number '%s' (%s:%u '%s')\n", instruction->d.mov.src, line->file, line->lineNum, line->original);
+						return false;
+					}
 					if (value<16 && destReg<4)
 						instruction->machineCodeLen=1; // will use set4 instruction
 					else if (value<256)
@@ -1575,7 +1592,7 @@ bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *progra
 				instruction->machineCodeInstructions=1;
 			break;
 			case AssemblerInstructionTypeAlu:
-				instruction->machineCodeLen=2; // all ALU instructions take 2 bytes
+				instruction->machineCodeLen=((assemblerAluIsImmediate(instruction) || assemblerAluIsAbs(instruction)) ? 3 : 2); // ALU instructions take 2 bytes, except with a constant or absolute address
 				instruction->machineCodeInstructions=1;
 			break;
 			case AssemblerInstructionTypeJmp:
@@ -1605,11 +1622,11 @@ bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *progra
 				instruction->machineCodeInstructions=1;
 			break;
 			case AssemblerInstructionTypeStore8:
-				instruction->machineCodeLen=1;
+				instruction->machineCodeLen=(assemblerRegisterFromStr(instruction->d.store8.dest)==BytecodeRegisterNB ? 3 : 1); // 3 bytes if storing to an absolute address
 				instruction->machineCodeInstructions=1;
 			break;
 			case AssemblerInstructionTypeLoad8:
-				instruction->machineCodeLen=1;
+				instruction->machineCodeLen=(assemblerRegisterFromStr(instruction->d.load8.src)==BytecodeRegisterNB ? 3 : 1); // 3 bytes if loading from an absolute address
 				instruction->machineCodeInstructions=1;
 			break;
 			case AssemblerInstructionTypeXchg8:
@@ -1736,8 +1753,9 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				BytecodeRegister srcReg;
 				int defineAddr, allocationAddr, constValue, labelAddr;
 				if (isdigit(instruction->d.mov.src[0])) {
-					// Integer - use set4, set8 or set16 instruction as needed
-					unsigned value=atoi(instruction->d.mov.src);
+					// Integer - use set4, set8 or set16 instruction as needed (checked in the previous pass)
+					int value=0;
+					assemblerResolveValue(program, instruction->d.mov.src, &value);
 					bytecodeInstructionCreateSet(instruction->machineCode, destReg, value);
 				} else if ((srcReg=assemblerRegisterFromStr(instruction->d.mov.src))!=BytecodeRegisterNB) {
 					// Register - use dest=src|src as a copy
@@ -1792,6 +1810,16 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 					}
 				}
 
+				// Absolute address form of load16 ('load16 rD addr') and store16 ('store16 addr rS')?
+				if (assemblerAluIsAbs(instruction)) {
+					bool isLoad=(instruction->d.alu.extraType==BytecodeInstructionAluExtraTypeLoad16);
+					const char *regStr=(isLoad ? instruction->d.alu.dest : instruction->d.alu.opA);
+					const char *addrStr=(isLoad ? instruction->d.alu.opA : instruction->d.alu.dest);
+					if (!assemblerGenerateAbs(program, instruction, line, (isLoad ? BytecodeInstructionMiscTypeLoad16Abs : BytecodeInstructionMiscTypeStore16Abs), regStr, addrStr))
+						return false;
+					break;
+				}
+
 				// Verify dest is a valid register
 				BytecodeRegister destReg=assemblerRegisterFromStr(instruction->d.alu.dest);
 				if (destReg==BytecodeRegisterNB) {
@@ -1799,12 +1827,34 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 					return false;
 				}
 
-				// Read operand registers
-				// TODO: This better (i.e. check how many we expect and error if not enough)
+				// Read operand registers (operands which are not registers used to silently become r0)
 				BytecodeRegister opAReg=assemblerRegisterFromStr(instruction->d.alu.opA);
 				BytecodeRegister opBReg=assemblerRegisterFromStr(instruction->d.alu.opB);
+				if (instruction->d.alu.opA!=NULL && opAReg==BytecodeRegisterNB) {
+					printf("error - expected register (r0-r7) as operand A, instead got '%s' (%s:%u '%s')\n", instruction->d.alu.opA, line->file, line->lineNum, line->original);
+					return false;
+				}
 				if (opAReg==BytecodeRegisterNB)
 					opAReg=0;
+
+				// Constant operand B? (3 byte ALU immediate form)
+				if (assemblerAluIsImmediate(instruction)) {
+					int value;
+					if (!assemblerResolveValue(program, instruction->d.alu.opB, &value)) {
+						printf("error - expected register (r0-r7) or constant as operand B, instead got '%s' (%s:%u '%s')\n", instruction->d.alu.opB, line->file, line->lineNum, line->original);
+						return false;
+					}
+					if (value<0 || value>255) {
+						printf("error - constant operand B must be 0-255 (use a register for others), instead got %i (%s:%u '%s')\n", value, line->file, line->lineNum, line->original);
+						return false;
+					}
+					bytecodeInstructionCreateAluImmediate(instruction->machineCode, instruction->d.alu.type, destReg, opAReg, value);
+					break;
+				}
+				if (instruction->d.alu.opB!=NULL && opBReg==BytecodeRegisterNB) {
+					printf("error - expected register (r0-r7) as operand B, instead got '%s' (%s:%u '%s')\n", instruction->d.alu.opB, line->file, line->lineNum, line->original);
+					return false;
+				}
 				if (opBReg==BytecodeRegisterNB)
 					opBReg=0;
 
@@ -2039,6 +2089,13 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				instruction->machineCode[1]=(pop16Op&0xFF);
 			} break;
 			case AssemblerInstructionTypeStore8: {
+				// Absolute address form?
+				if (assemblerRegisterFromStr(instruction->d.store8.dest)==BytecodeRegisterNB) {
+					if (!assemblerGenerateAbs(program, instruction, line, BytecodeInstructionMiscTypeStore8Abs, instruction->d.store8.src, instruction->d.store8.dest))
+						return false;
+					break;
+				}
+
 				// Verify dest and src are valid registers
 				BytecodeRegister destReg=assemblerRegisterFromStr(instruction->d.store8.dest);
 				if (destReg==BytecodeRegisterNB) {
@@ -2056,6 +2113,13 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				instruction->machineCode[0]=bytecodeInstructionCreateMemory(BytecodeInstructionMemoryTypeStore8, destReg, srcReg);
 			} break;
 			case AssemblerInstructionTypeLoad8: {
+				// Absolute address form?
+				if (assemblerRegisterFromStr(instruction->d.load8.src)==BytecodeRegisterNB) {
+					if (!assemblerGenerateAbs(program, instruction, line, BytecodeInstructionMiscTypeLoad8Abs, instruction->d.load8.dest, instruction->d.load8.src))
+						return false;
+					break;
+				}
+
 				// Verify dest and src are valid registers
 				BytecodeRegister destReg=assemblerRegisterFromStr(instruction->d.load8.dest);
 				if (destReg==BytecodeRegisterNB) {
@@ -2334,7 +2398,8 @@ bool assemblerProgramWriteMachineCode(const AssemblerProgram *program, const cha
 	return true;
 
 	error:
-	fclose(file);
+	if (file!=NULL)
+		fclose(file);
 	return false;
 }
 
@@ -2460,5 +2525,85 @@ bool assemblerProgramAddIncludeDir(AssemblerProgram *program, const char *dir) {
 	if (program->assemblerIncludeDirsNext>=AssemblerIncludeDirMax)
 		return false;
 	strcpy(program->assemblerIncludeDirs[program->assemblerIncludeDirsNext++], dir);
+	return true;
+}
+
+bool assemblerResolveValue(const AssemblerProgram *program, const char *str, int *value) {
+	if (str==NULL || str[0]=='\0')
+		return false;
+
+	// Number
+	if (isdigit(str[0])) {
+		char *end;
+		long result=strtol(str, &end, 0);
+		if (*end!='\0' || result>65535)
+			return false;
+		*value=result;
+		return true;
+	}
+
+	// Character constant (as for mov)
+	if (str[0]=='\'') {
+		size_t len=strlen(str);
+		if (len==3 && str[2]=='\'' && str[1]!='\\') {
+			*value=(unsigned char)str[1];
+			return true;
+		}
+		if (len==4 && str[1]=='\\' && str[3]=='\'') {
+			switch(str[2]) {
+				case 'n': *value='\n'; return true;
+				case 'r': *value='\r'; return true;
+				case 't': *value='\t'; return true;
+			}
+		}
+		return false;
+	}
+
+	// Symbols
+	int result;
+	if ((result=assemblerGetConstSymbolValue(program, str))!=-1 ||
+	    (result=assemblerGetAllocationSymbolAddr(program, str))!=-1 ||
+	    (result=assemblerGetDefineSymbolAddr(program, str))!=-1 ||
+	    (result=assemblerGetLabelSymbolAddr(program, str))!=-1) {
+		*value=result;
+		return true;
+	}
+
+	return false;
+}
+
+bool assemblerAluIsImmediate(const AssemblerInstruction *instruction) {
+	return (instruction->type==AssemblerInstructionTypeAlu && bytecodeInstructionAluTypeHasImmediateForm(instruction->d.alu.type) &&
+	        instruction->d.alu.opB!=NULL && assemblerRegisterFromStr(instruction->d.alu.opB)==BytecodeRegisterNB);
+}
+
+bool assemblerAluIsAbs(const AssemblerInstruction *instruction) {
+	if (instruction->type!=AssemblerInstructionTypeAlu || instruction->d.alu.type!=BytecodeInstructionAluTypeExtra)
+		return false;
+	if (instruction->d.alu.extraType==BytecodeInstructionAluExtraTypeLoad16)
+		return (assemblerRegisterFromStr(instruction->d.alu.opA)==BytecodeRegisterNB);
+	if (instruction->d.alu.extraType==BytecodeInstructionAluExtraTypeStore16)
+		return (assemblerRegisterFromStr(instruction->d.alu.dest)==BytecodeRegisterNB);
+	return false;
+}
+
+bool assemblerGenerateAbs(const AssemblerProgram *program, AssemblerInstruction *instruction, const AssemblerLine *line, BytecodeInstructionMiscType type, const char *regStr, const char *addrStr) {
+	BytecodeRegister reg=assemblerRegisterFromStr(regStr);
+	if (reg==BytecodeRegisterNB) {
+		printf("error - expected register (r0-r7), instead got '%s' (%s:%u '%s')\n", regStr, line->file, line->lineNum, line->original);
+		return false;
+	}
+
+	int addr;
+	if (!assemblerResolveValue(program, addrStr, &addr)) {
+		printf("error - expected register (r0-r7) or address, instead got '%s' (%s:%u '%s')\n", addrStr, line->file, line->lineNum, line->original);
+		return false;
+	}
+	if (addr<BytecodeMemoryRamAddr || addr>BytecodeAbsAddrMax) {
+		printf("error - absolute address must be in RAM, 0x%04X-0x%04X (e.g. a variable from ab/aw), instead got 0x%04X (%s:%u '%s')\n", BytecodeMemoryRamAddr, BytecodeAbsAddrMax, addr, line->file, line->lineNum, line->original);
+		return false;
+	}
+
+	bytecodeInstructionCreateMiscAbs(instruction->machineCode, type, reg, addr);
 	return true;
 }

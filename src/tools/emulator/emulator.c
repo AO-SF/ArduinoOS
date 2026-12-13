@@ -255,7 +255,9 @@ bool processRunNextInstruction(Process *process) {
 		break;
 		case BytecodeInstructionTypeAlu: {
 			int opA=process->regs[info.d.alu.opAReg];
-			int opB=process->regs[info.d.alu.opBReg];
+			int opB=(info.d.alu.immediate ? info.d.alu.immediateValue : process->regs[info.d.alu.opBReg]);
+			if (infoInstructions && info.d.alu.immediate)
+				printf("Info: (ALU immediate, operand B below is the constant %u, not a register)\n", info.d.alu.immediateValue);
 			switch(info.d.alu.type) {
 				case BytecodeInstructionAluTypeInc: {
 					int pre=process->regs[info.d.alu.destReg];
@@ -1531,6 +1533,31 @@ bool processRunNextInstruction(Process *process) {
 					if (infoInstructions)
 						printf("Info: r%i=%u\n", info.d.misc.d.set16.destReg, info.d.misc.d.set16.value);
 				break;
+				case BytecodeInstructionMiscTypeLoad8Abs: {
+					BytecodeWord addr=info.d.misc.d.abs.addr;
+					process->regs[info.d.misc.d.abs.reg]=process->memory[addr];
+					if (infoInstructions)
+						printf("Info: r%i=*%u (=%u)\n", info.d.misc.d.abs.reg, addr, process->regs[info.d.misc.d.abs.reg]);
+				} break;
+				case BytecodeInstructionMiscTypeLoad16Abs: {
+					BytecodeWord addr=info.d.misc.d.abs.addr;
+					process->regs[info.d.misc.d.abs.reg]=(((BytecodeWord)process->memory[addr])<<8)|process->memory[(BytecodeWord)(addr+1)];
+					if (infoInstructions)
+						printf("Info: r%i=[%u] (16 bit) (=%u)\n", info.d.misc.d.abs.reg, addr, process->regs[info.d.misc.d.abs.reg]);
+				} break;
+				case BytecodeInstructionMiscTypeStore8Abs: {
+					BytecodeWord addr=info.d.misc.d.abs.addr;
+					process->memory[addr]=(process->regs[info.d.misc.d.abs.reg]&0xFF);
+					if (infoInstructions)
+						printf("Info: *%u=r%i (=%u)\n", addr, info.d.misc.d.abs.reg, process->regs[info.d.misc.d.abs.reg]);
+				} break;
+				case BytecodeInstructionMiscTypeStore16Abs: {
+					BytecodeWord addr=info.d.misc.d.abs.addr;
+					process->memory[addr]=(process->regs[info.d.misc.d.abs.reg]>>8);
+					process->memory[(BytecodeWord)(addr+1)]=(process->regs[info.d.misc.d.abs.reg]&0xFF);
+					if (infoInstructions)
+						printf("Info: [%u]=r%i (16 bit) (=%u)\n", addr, info.d.misc.d.abs.reg, process->regs[info.d.misc.d.abs.reg]);
+				} break;
 			}
 		break;
 	}
