@@ -32,8 +32,10 @@ db cdStr 'cd', 0
 db exitStr 'exit', 0
 db emptyStr 0
 db homeDir '/home', 0
-db shellQuoteSpecials ' ;|<>&#$', 0
-db shellQuoteBoundaries ' ;|<>&', 0 ; characters which end a word ; characters given special codes 1-8 while quoted (see shellQuote)
+db rootStr '/', 0
+db shellQuoteSpecials ' ;|<>&#$*', 0 ; characters given special codes 1-9 while quoted (see shellQuote)
+db spaceStr 32, 0
+db shellQuoteBoundaries ' ;|<>&', 0 ; characters which end a word
 
 const inputBufLen 128
 ab inputBuf inputBufLen
@@ -63,6 +65,15 @@ ab nextOp 1 ; as segOp, for the next command
 aw lastStatus 1 ; exit status of the last command run, for $? (and the shell's own exit status)
 ab statusBuf 6
 aw quoteOpenPos 1 ; where the current quote was opened (see shellQuote)
+aw replaceRemove 1 ; (see shellReplace)
+aw globWord 1 ; the word being expanded (see shellGlob)
+ab globLen 1
+ab globNameOff 1 ; offset of the part of the word after its last '/' (0 if none)
+ab globFd 1
+ab globN 1
+ab globCount 1
+aw globStarP 1 ; (see shellGlobMatch)
+aw globStarN 1
 
 aw redirectInPath 1 ; pointer to file name after '<' in inputBuf (or 0 if none)
 aw redirectOutPath 1 ; pointer to file name after '>' or '>>' in inputBuf (or 0 if none)
@@ -308,10 +319,15 @@ jmp shellRunFdInputLoopStart
 call shellSkipSpaces
 store16 cmdStart r0
 
-; Substitute $? with the last command's exit status
+; Substitute $? with the last command's exit status, and expand words containing '*'
 call shellSubstStatus
+skipneq r0 0
+jmp shellSegTooLong
+load16 r0 cmdStart
+call shellGlob
 skipeq r0 0
 jmp shellSegSubstOk
+label shellSegTooLong
 mov r0 lineTooLongErrorStr
 call puts0
 jmp shellRunFdInputLoopStart
@@ -537,20 +553,26 @@ ret
 
 ; pos=shellSubst(pos=r0, arg=r1) - replaces the 2 characters at pos in inputBuf (e.g. '$1') with the string arg, returning a pointer to just after it (or 0 if the line would be too long)
 label shellSubst
+mov r2 2
+
+; pos=shellReplace(pos=r0, str=r1, removeLen=r2) - replaces removeLen characters at pos in inputBuf with str, returning a pointer to just after it (or 0 if the line would be too long)
+label shellReplace
+store16 replaceRemove r2
 push16 r0
 push16 r1
 mov r0 r1
 call strlen
-push16 r0 ; arg length
+push16 r0 ; str length
 mov r0 r6
 dec6 r0
 load16 r0 r0 ; pos
-inc2 r0
+load16 r1 replaceRemove
+add r0 r0 r1
 call strlen
-inc r0 ; rest of line's length, including terminator
-; Check it fits: pos-inputBuf+argLen+restLen<=inputBufLen
-pop16 r3 ; argLen
-pop16 r1 ; arg
+inc r0 ; rest of line's length (after the characters removed), including terminator
+; Check it fits: pos-inputBuf+strLen+restLen<=inputBufLen
+pop16 r3 ; strLen
+pop16 r1 ; str
 pop16 r4 ; pos
 mov r2 inputBuf
 sub r2 r4 r2
@@ -561,16 +583,17 @@ push16 r1
 push16 r3
 cmp r1 r2 inputBufLen
 skiple r1
-jmp shellSubstTooLong
-; Move rest of line, then copy arg into the gap
+jmp shellReplaceTooLong
+; Move rest of line, then copy str into the gap
 mov r2 r0
 mov r0 r4
 add r0 r0 r3
 mov r1 r4
-inc2 r1
+load16 r3 replaceRemove
+add r1 r1 r3
 call memmove
-pop16 r2 ; argLen
-pop16 r1 ; arg
+pop16 r2 ; strLen
+pop16 r1 ; str
 pop16 r0 ; pos
 push16 r0
 push16 r2
@@ -579,14 +602,14 @@ pop16 r2
 pop16 r0
 add r0 r0 r2
 ret
-label shellSubstTooLong
+label shellReplaceTooLong
 pop16 r0
 pop16 r0
 pop16 r0
 mov r0 0
 ret
 
-; shellQuote(str=r0) - removes quotes (single or double) from str, replacing the special characters within them (see shellQuoteSpecials) by codes 1-8, so that they are not treated as special. shellUnquote restores them once a command has been split into arguments.
+; shellQuote(str=r0) - removes quotes (single or double) from str, replacing the special characters within them (see shellQuoteSpecials) by codes 1-9, so that they are not treated as special. shellUnquote restores them once a command has been split into arguments.
 label shellQuote
 mov r2 0 ; quote character we are within (0 if none)
 label shellQuoteLoop
@@ -625,7 +648,7 @@ label shellQuoteInside
 skipeq r2 r1
 jmp shellQuoteNext
 mov r2 0
-; Empty quotes forming a whole word (e.g. '""' or "$1" with no argument given) become code 9, which shellParseArgs turns into an empty argument
+; Empty quotes forming a whole word (e.g. '""' or "$1" with no argument given) become code 11, which shellParseArgs turns into an empty argument
 load16 r3 quoteOpenPos
 skipeq r3 r0
 jmp shellQuoteRemove
@@ -652,7 +675,7 @@ load8 r3 r3
 skipeq r3 32 ; (space)
 jmp shellQuoteRemove
 label shellQuoteEmpty
-mov r3 9
+mov r3 11
 store8 r0 r3
 jmp shellQuoteNext
 label shellQuoteRemove
@@ -678,7 +701,7 @@ ret
 load8 r2 r0
 skipge r2 1
 jmp shellUnquoteNext
-skiple r2 8
+skiple r2 9
 jmp shellUnquoteNext
 mov r3 shellQuoteSpecials
 add r3 r3 r2
@@ -747,6 +770,241 @@ label shellSubstStatusDone
 mov r0 1
 ret
 
+; r0=shellGlob(str=r0) - replaces each word containing '*' in the command starting at str (up to a ';', '&' or '||') by the paths which match it - names in the current directory, or full paths if the word has a directory part (e.g. /tmp/*.txt). A '*' matches any characters, and only the part after the last '/' can have one. Words with no matches are left as they are. Returns 0 if the line would be too long (non-zero otherwise).
+label shellGlob
+call shellSkipSpaces
+load8 r1 r0
+skipneq r1 0
+jmp shellGlobDone
+skipneq r1 ';'
+jmp shellGlobDone
+skipneq r1 '&'
+jmp shellGlobDone
+skipeq r1 '|'
+jmp shellGlobNotOr
+mov r2 r0
+inc r2
+load8 r2 r2
+skipneq r2 '|'
+jmp shellGlobDone
+label shellGlobNotOr
+; Find end of word (into r4), noting whether it has a '*' (r2) and the address after its last '/' (r3, 0 if none)
+store16 globWord r0
+mov r2 0
+mov r3 0
+mov r4 r0
+label shellGlobScan
+load8 r1 r4
+push8 r1
+call shellIsWordEnd
+skipeq r1 0
+jmp shellGlobScanEnd
+pop8 r1
+skipneq r1 '*'
+mov r2 1
+skipeq r1 '/'
+jmp shellGlobScanNext
+mov r3 r4
+inc r3
+label shellGlobScanNext
+inc r4
+jmp shellGlobScan
+label shellGlobScanEnd
+pop8 r1
+load16 r0 globWord
+sub r1 r4 r0
+skipeq r1 0
+jmp shellGlobWordNotEmpty
+inc r4 ; (an operator such as a single '|' or '<' - step over it)
+label shellGlobWordNotEmpty
+store8 globLen r1
+mov r0 r4
+skipneq r2 0
+jmp shellGlob ; no '*' - on to the next word
+load16 r0 globWord
+mov r1 0
+skipeq r3 0
+sub r1 r3 r0
+store8 globNameOff r1
+; Open the directory: the word up to its last '/' ('/' itself if that is the word's first character), or the current directory
+skipneq r1 0
+jmp shellGlobOpenPwd
+skipneq r1 1
+jmp shellGlobOpenRoot
+add r1 r0 r1
+dec r1 ; the last '/', temporarily replaced by a terminator
+push16 r1
+mov r2 0
+store8 r1 r2
+mov r1 r0
+mov r0 SyscallIdOpen
+mov r2 FdModeRO
+syscall
+pop16 r1
+mov r2 '/'
+store8 r1 r2
+jmp shellGlobOpened
+label shellGlobOpenRoot
+mov r1 rootStr
+jmp shellGlobOpenPath
+label shellGlobOpenPwd
+call getpwd
+mov r1 r0
+label shellGlobOpenPath
+mov r0 SyscallIdOpen
+mov r2 FdModeRO
+syscall
+label shellGlobOpened
+store8 globFd r0
+skipneq r0 0
+jmp shellGlobNoMatches
+mov r0 0
+store8 globN r0
+store8 globCount r0
+; Check each entry in the directory in turn
+label shellGlobChildLoop
+mov r0 SyscallIdDirGetChildN
+load8 r1 globFd
+load8 r2 globN
+mov r3 absBuf
+syscall
+skipneq r0 0
+jmp shellGlobChildrenDone
+load8 r2 globN
+inc r2
+store8 globN r2
+mov r0 absBuf
+mov r1 '/'
+call strrchr
+inc r0 ; name
+push16 r0
+load16 r1 globWord
+load8 r2 globNameOff
+add r1 r1 r2
+load16 r2 globWord
+load8 r3 globLen
+add r2 r2 r3
+call shellGlobMatch
+pop16 r1
+skipneq r0 0
+jmp shellGlobChildLoop
+; Matched - insert the name (or the full path, if the word has a directory part) and a space before the word
+load8 r0 globNameOff
+skipeq r0 0
+mov r1 absBuf
+load16 r0 globWord
+mov r2 0
+call shellReplace
+skipneq r0 0
+jmp shellGlobTooLong
+mov r1 spaceStr
+mov r2 0
+call shellReplace
+skipneq r0 0
+jmp shellGlobTooLong
+store16 globWord r0
+load8 r0 globCount
+inc r0
+store8 globCount r0
+jmp shellGlobChildLoop
+label shellGlobChildrenDone
+mov r0 SyscallIdClose
+load8 r1 globFd
+syscall
+load8 r0 globCount
+skipneq r0 0
+jmp shellGlobNoMatches
+; Remove the word itself
+load16 r0 globWord
+mov r1 emptyStr
+load8 r2 globLen
+call shellReplace
+jmp shellGlob
+label shellGlobNoMatches
+load16 r0 globWord
+load8 r1 globLen
+add r0 r0 r1
+jmp shellGlob
+label shellGlobTooLong
+mov r0 SyscallIdClose
+load8 r1 globFd
+syscall
+mov r0 0
+ret
+label shellGlobDone
+mov r0 1
+ret
+
+; r0=shellGlobMatch(name=r0, pattern=r1, patternEnd=r2) - returns 1 if name matches the pattern (in which '*' matches any characters), 0 otherwise
+label shellGlobMatch
+mov r3 0
+store16 globStarP r3
+label shellGlobMatchLoop
+skiplt r1 r2
+jmp shellGlobMatchPatternEnd
+load8 r3 r1
+skipeq r3 '*'
+jmp shellGlobMatchChar
+inc r1
+store16 globStarP r1
+store16 globStarN r0
+jmp shellGlobMatchLoop
+label shellGlobMatchChar
+load8 r4 r0
+skipeq r4 r3
+jmp shellGlobMatchMismatch
+inc r0
+inc r1
+jmp shellGlobMatchLoop
+label shellGlobMatchPatternEnd
+load8 r4 r0
+skipneq r4 0
+jmp shellGlobMatchYes
+label shellGlobMatchMismatch
+; Let the last '*' match one more character, if there is one
+load16 r3 globStarP
+skipneq r3 0
+jmp shellGlobMatchNo
+load16 r0 globStarN
+load8 r4 r0
+skipneq r4 0
+jmp shellGlobMatchNo
+inc r0
+store16 globStarN r0
+mov r1 r3
+jmp shellGlobMatchLoop
+label shellGlobMatchYes
+mov r0 1
+ret
+label shellGlobMatchNo
+mov r0 0
+ret
+
+; r1=shellIsWordEnd(c=r1) - returns 1 if c ends a word (the end of the string, a space or an operator), 0 otherwise. Preserves other registers.
+label shellIsWordEnd
+skipneq r1 0
+jmp shellIsWordEndYes
+push16 r2
+push16 r3
+mov r2 shellQuoteBoundaries
+label shellIsWordEndLoop
+load8 r3 r2
+skipneq r3 0
+jmp shellIsWordEndNo
+inc r2
+skipeq r3 r1
+jmp shellIsWordEndLoop
+pop16 r3
+pop16 r2
+label shellIsWordEndYes
+mov r1 1
+ret
+label shellIsWordEndNo
+pop16 r3
+pop16 r2
+mov r1 0
+ret
+
 ; shellSplit(str=r0) - finds the end of the command starting at str (a ';', '&', '&&' or '||', or the end of the line) and null-terminates it, setting segEnd, segNext (0 if no more commands), nextOp and runInBackground
 label shellSplit
 mov r1 0
@@ -806,14 +1064,14 @@ mov r1 0
 store16 segNext r1
 ret
 
-; argc=shellParseArgs(str=r0) - splits str in place into the combined argv string format (arguments separated by null terminators), returning the number of args. A run of spaces separates two arguments, and code 9 (from empty quotes - see shellQuote) is dropped, leaving its argument empty. str must not start or end with a space.
+; argc=shellParseArgs(str=r0) - splits str in place into the combined argv string format (arguments separated by null terminators), returning the number of args. A run of spaces separates two arguments, and code 11 (from empty quotes - see shellQuote) is dropped, leaving its argument empty. str must not start or end with a space.
 label shellParseArgs
 mov r1 r0 ; write pointer (r0 reads)
 mov r2 1 ; we always have at least a command
 label shellParseArgsLoop
 load8 r3 r0
 inc r0
-skipneq r3 9 ; empty quotes - nothing to write
+skipneq r3 11 ; empty quotes - nothing to write
 jmp shellParseArgsLoop
 skipeq r3 32 ; (space)
 jmp shellParseArgsWrite

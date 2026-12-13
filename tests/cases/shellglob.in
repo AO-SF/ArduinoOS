@@ -1,0 +1,12 @@
+echo /etc/*
+echo /etc/s*
+echo /etc/*up
+echo /etc/*t*
+echo /etc/zz*
+echo "/etc/*" '*'
+cd /etc; echo *; echo s*t*p; cd /bin
+echo a > /tmp/x1; echo b > /tmp/x2; echo c > /tmp/y1
+cat /tmp/x*
+rm /tmp/x* /tmp/y1; ls /tmp
+echo /*
+ls /bin | grep -c s*

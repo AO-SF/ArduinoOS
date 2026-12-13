@@ -1,0 +1,17 @@
+/bin$ /etc/startup /etc/shutdown
+/bin$ /etc/startup /etc/shutdown
+/bin$ /etc/startup
+/bin$ /etc/startup /etc/shutdown
+/bin$ /etc/zz*
+/bin$ /etc/* *
+/bin$ startup shutdown
+startup
+/bin$ /bin$ a
+b
+/bin$ proc0 proc1 proc2 
+/bin$ /dev /lib /media /usr /tmp /bin /etc /home
+/bin$ signal:0
+size:0
+shutdown:0
+sh:0
+/bin$ 
