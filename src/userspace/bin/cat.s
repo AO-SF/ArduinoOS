@@ -24,7 +24,7 @@ pop8 r0
 inc r0
 jmp loopstart
 
-; Exit
+label success
 mov r0 0
 call exit
 
@@ -39,10 +39,13 @@ mov r1 r0
 mov r0 SyscallIdArgvN
 syscall
 
-; No arg found?
-
-skipneq r0 0
-jmp error
+; No arg found? Then finished - unless there were no arguments at all, which means read stdin
+skipeq r0 0
+jmp catArgNFound
+skipeq r1 1
+jmp success
+mov r0 dashStr
+label catArgNFound
 
 ; Check for dash to mean use stdin
 push16 r0

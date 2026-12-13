@@ -1,6 +1,6 @@
-/bin$ /bin$ still running 
+/bin$ /bin$ still running
 /bin$ proc0 proc1 proc2 
-/bin$ 378b
-/bin$ /bin$ /bin$ back on ram 
-/bin$ proc0 proc1 proc2 
+/bin$ 386b
+/bin$ /bin$ /bin$ back on ram
+/bin$ proc0 proc1 proc3 
 /bin$ 

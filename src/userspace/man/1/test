@@ -1,0 +1,27 @@
+TEST(1) - User Commands
+
+NAME
+      test - check a condition
+
+SYNOPSIS
+      test [!] EXPRESSION
+
+DESCRIPTION
+      Exits with status 0 if the expression is true and 1 if it is false, for use with the shell's '&&' and '||', e.g. 'test -d /media/sd || sdmount 0 D26 D28 D29 D30'. A leading '!' reverses the result. With no expression the result is false.
+
+      STRING              true if STRING is not empty
+      -n STRING           true if STRING is not empty
+      -z STRING           true if STRING is empty
+      -e PATH             true if PATH exists
+      -f PATH             true if PATH exists and is not a directory
+      -d PATH             true if PATH is a directory
+      A = B, A != B       true if the strings are equal (or not)
+      A -eq B             true if the numbers are equal (also -ne, -lt, -le, -gt and -ge)
+
+      Use quotes for strings which may be empty, e.g. 'test -n "$1"'. Numbers are unsigned 16 bit values.
+
+EXIT STATUS
+      0 if true, 1 if false, 2 if the expression is not understood.
+
+SEE ALSO
+      sh(1)

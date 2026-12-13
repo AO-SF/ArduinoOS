@@ -1,11 +1,12 @@
 /bin$ /bin$ /bin$ BIG.TXT SUBDIR logs 
 /bin$ /media/f/logs$ /media/f/logs$ old new 
-/media/f/logs$ /media/f/logs$ hello 
+/media/f/logs$ /media/f/logs$ hello
 /media/f/logs$ a.txt 
 /media/f/logs$ could not create directory: old
 /media/f/logs$ could not create directory: /media/f/missing/dir
 /media/f/logs$ could not create directory: averylongname
 /media/f/logs$ could not create directory: /tmp/dir
 /media/f/logs$ usage: mkdir dir...
-/media/f/logs$ /media/f/logs$ /media/f/logs$ /media/f/logs$ /media/f/logs$ 
+/media/f/logs$ /media/f/logs$ rm: could not remove /media/f/logs/old
+/media/f/logs$ /media/f/logs$ /media/f/logs$ 
 /media/f/logs$ /$ /$ 

@@ -1,7 +1,7 @@
-/bin$ hello pipe 
+/bin$ hello pipe
 /bin$ could not exec: nosuch
 /bin$ could not exec: nosuch
-/bin$ /bin$ truncate cp kill mkdir unmount yes cat tty pwd sleep signal size shutdown echo sh init rm ls mount remount false true 
-/bin$ /bin$ /bin$ after ctrl c 
+/bin$ /bin$ truncate cp kill mkdir unmount yes cat tty pwd sleep signal size shutdown echo sh init test mv rm ls mount remount false true 
+/bin$ /bin$ /bin$ after ctrl c
 /bin$ proc0 proc1 proc2 
 /bin$ 

@@ -17,6 +17,8 @@ requireend lib/std/str/strlen.s
 requireend lib/std/str/strchr.s
 requireend lib/std/str/strrchr.s
 requireend lib/std/str/strcmp.s
+requireend lib/std/str/inttostr.s
+requireend lib/std/str/strtoint.s
 requireend lib/std/str/strtrimnewline.s
 
 db prompt '$ ', 0
@@ -30,6 +32,8 @@ db cdStr 'cd', 0
 db exitStr 'exit', 0
 db emptyStr 0
 db homeDir '/home', 0
+db shellQuoteSpecials ' ;|<>&#$', 0
+db shellQuoteBoundaries ' ;|<>&', 0 ; characters which end a word ; characters given special codes 1-8 while quoted (see shellQuote)
 
 const inputBufLen 128
 ab inputBuf inputBufLen
@@ -51,6 +55,15 @@ ab pipeLeftPid 1
 
 ab childPid 1
 
+aw cmdStart 1 ; start of the current command in inputBuf (a line can hold several, separated by ';', '&', '&&' or '||')
+aw segEnd 1 ; end of the current command (its null terminator)
+aw segNext 1 ; start of the next command on the line (or 0 if none)
+ab segOp 1 ; how the current command was joined to the previous one: 0 for ';' or '&' (always run), 1 for '&&' (run if it succeeded), 2 for '||' (run if it failed)
+ab nextOp 1 ; as segOp, for the next command
+aw lastStatus 1 ; exit status of the last command run, for $? (and the shell's own exit status)
+ab statusBuf 6
+aw quoteOpenPos 1 ; where the current quote was opened (see shellQuote)
+
 aw redirectInPath 1 ; pointer to file name after '<' in inputBuf (or 0 if none)
 aw redirectOutPath 1 ; pointer to file name after '>' or '>>' in inputBuf (or 0 if none)
 ab redirectAppend 1 ; 1 if '>>' was used
@@ -70,6 +83,9 @@ label start
 mov r1 0
 store8 suicideHandlerLock r1
 store8 interruptHandlerLock r1
+
+mov r1 0
+store16 lastStatus r1
 
 ; Clear child PIDs
 mov r1 PidMax
@@ -117,8 +133,8 @@ store8 interactiveMode r0
 call shellRunFd
 
 label finish
-; Exit (success)
-mov r0 0
+; Exit with the last command's status
+load16 r0 lastStatus
 call exit
 
 ; Exit (failure)
@@ -268,16 +284,11 @@ call puts0
 jmp shellRunFdInputLoopStart
 label shellSubstEnd
 
-; Trim trailing comment (if any)
+; Handle quotes (so that the special characters within them become plain text) and remove any comment
 mov r0 inputBuf
-mov r1 '#'
-call strrchr
-cmp r1 r0 r0
-skipneqz r1
-jmp shellRunFdInputCommentRemoved
-mov r1 0
-store8 r0 r1
-label shellRunFdInputCommentRemoved
+call shellQuote
+mov r0 inputBuf
+call shellStripComment
 
 ; Check for an empty line
 load8 r0 inputBuf
@@ -285,35 +296,59 @@ load8 r0 inputBuf
 skipneq r0 0
 jmp shellRunFdInputLoopStart
 
-; Parse input - check for trailing '&' to indicate background
-mov r1 0
-store8 runInBackground r1
-
+; Run each command on the line in turn
 mov r0 inputBuf
-call strlen
-
+store16 segNext r0
+mov r0 0
+store8 segOp r0
+label shellSegLoop
+load16 r0 segNext
 skipneq r0 0
-jmp shellRunFdInputBackgroundCheckEnd
-mov r1 inputBuf
-add r0 r0 r1
-dec r0
-load8 r3 r0
+jmp shellRunFdInputLoopStart
+call shellSkipSpaces
+store16 cmdStart r0
 
-cmp r2 r3 '&'
-skipeq r2
-jmp shellRunFdInputBackgroundCheckEnd
-mov r1 0 ; remove & from inputBuf
-store8 r0 r1
-mov r1 1
-store8 runInBackground r1
+; Substitute $? with the last command's exit status
+call shellSubstStatus
+skipeq r0 0
+jmp shellSegSubstOk
+mov r0 lineTooLongErrorStr
+call puts0
+jmp shellRunFdInputLoopStart
+label shellSegSubstOk
 
-label shellRunFdInputBackgroundCheckEnd
+; Find the end of this command (also deciding whether it is to run in the background)
+load16 r0 cmdStart
+call shellSplit
+
+; Skip it if joined by '&&' and the previous command failed, or by '||' and it succeeded
+load8 r0 segOp
+load8 r1 nextOp
+store8 segOp r1
+skipneq r0 0
+jmp shellSegRun
+load16 r1 lastStatus
+skipneq r0 1
+jmp shellSegAnd
+skipneq r1 0
+jmp shellSegLoop
+jmp shellSegRun
+label shellSegAnd
+skipeq r1 0
+jmp shellSegLoop
+label shellSegRun
+
+; Ignore empty commands (e.g. after a trailing ';')
+load16 r0 cmdStart
+load8 r0 r0
+skipneq r0 0
+jmp shellSegLoop
 
 ; Parse input - check for a pipe ('|'), splitting the line into two commands if found
 mov r1 0
 store16 pipeRight r1
 
-mov r0 inputBuf
+load16 r0 cmdStart
 mov r1 '|'
 call strchr
 
@@ -330,7 +365,7 @@ label shellRunFdInputPipeCheckEnd
 mov r1 0
 store16 redirectInPath r1
 store16 redirectOutPath r1
-mov r0 inputBuf
+load16 r0 cmdStart
 call shellParseRedirects
 load16 r0 pipeRight
 
@@ -338,38 +373,51 @@ skipeq r0 0
 call shellParseRedirects
 
 ; Parse input - remove trailing spaces (e.g. before a removed '&', comment or redirection)
-mov r0 inputBuf
+load16 r0 cmdStart
 call shellTrimSpaces
 load16 r0 pipeRight
 cmp r1 r0 r0
 skipeqz r1
 call shellTrimSpaces
 
-; Parse input - split into args
-mov r0 inputBuf
+; Parse input - split into args, then restore any quoted special characters (those in the second command of a pipe are restored by its child, after splitting)
+load16 r0 cmdStart
 call shellParseArgs
 store8 argc r0
+load16 r0 cmdStart
+load16 r1 pipeRight
+skipneq r1 0
+load16 r1 segEnd
+call shellUnquote
 
 ; Exec input (inputBuf contains argv combined string)
 label shellRunFdExecInput
 
 ; Check for cd builtin
-mov r0 inputBuf
+load16 r0 cmdStart
 mov r1 cdStr
 call strcmp
 
 skipeq r0 0
 jmp shellRunFdBuiltinNoCd
 call shellCd
-jmp shellRunFdInputLoopStart
+store16 lastStatus r0
+jmp shellSegLoop
 label shellRunFdBuiltinNoCd
-; Check for exit builtin
-mov r0 inputBuf
+; Check for exit builtin (with an optional exit status, otherwise the last command's)
+load16 r0 cmdStart
 mov r1 exitStr
 call strcmp
 
 skipeq r0 0
 jmp shellRunFdBuiltinNoExit
+load8 r1 argc
+skipge r1 2
+ret ; (r0 is 0: exit)
+load16 r0 cmdStart
+inc5 r0 ; skip 'exit' and its terminator
+call strtoint
+store16 lastStatus r0
 mov r0 0 ; exit
 ret
 label shellRunFdBuiltinNoExit
@@ -385,15 +433,18 @@ call shellIsScriptEnd
 skipeq r0 0
 jmp shellForkExecForkChild
 call shellForkExec
-jmp shellRunFdInputLoopStart
+jmp shellSegLoop
 label shellRunFdExecPipe
 call shellRunPipe
 
-; Loop back to read next line
-jmp shellRunFdInputLoopStart
+; Loop back for the next command on the line (then the next line)
+jmp shellSegLoop
 
-; r0=shellIsScriptEnd() - returns 1 if running a script, not in the background, and there is nothing after the current line
+; r0=shellIsScriptEnd() - returns 1 if running a script, not in the background, and there is nothing after the current command
 label shellIsScriptEnd
+load16 r0 segNext
+skipeq r0 0
+jmp shellIsScriptEndFalse
 load8 r0 interactiveMode
 
 skipeq r0 0
@@ -438,13 +489,13 @@ call shellApplyRedirectOut
 
 ; Call exec
 load8 r0 argc
-mov r1 inputBuf
+load16 r1 cmdStart
 call runpath
 
 ; exec only returns in error
 mov r0 execErrorStr
 call puts0
-mov r0 inputBuf
+load16 r0 cmdStart
 call puts0
 mov r0 '\n'
 call putc0
@@ -454,12 +505,15 @@ syscall
 
 label shellForkExecForkParent
 ; Wait for child to terminate (unless background set to true)
+mov r1 0
+store16 lastStatus r1
 load8 r1 runInBackground
 cmp r1 r1 r1
 skipeqz r1
 jmp shellRunFdRet
 
 call waitpid ; childs PID in r0
+store16 lastStatus r0
 
 mov r0 PidMax
 mov r1 childPid
@@ -474,6 +528,8 @@ ret
 
 label shellForkExecError
 ; Print error
+mov r0 1
+store16 lastStatus r0
 mov r0 forkErrorStr
 call puts0
 
@@ -530,23 +586,254 @@ pop16 r0
 mov r0 0
 ret
 
-; argc=shellParseArgs(str=r0) - splits str in place at spaces (into the combined argv string format), returning number of args
+; shellQuote(str=r0) - removes quotes (single or double) from str, replacing the special characters within them (see shellQuoteSpecials) by codes 1-8, so that they are not treated as special. shellUnquote restores them once a command has been split into arguments.
+label shellQuote
+mov r2 0 ; quote character we are within (0 if none)
+label shellQuoteLoop
+load8 r1 r0
+skipneq r1 0
+ret
+skipneq r1 '"'
+jmp shellQuoteChar
+skipneq r1 39 ; single quote
+jmp shellQuoteChar
+skipneq r2 0
+jmp shellQuoteNext
+; Within quotes - replace special characters by their codes
+mov r3 shellQuoteSpecials
+label shellQuoteMapLoop
+load8 r4 r3
+skipneq r4 0
+jmp shellQuoteNext
+inc r3
+skipeq r4 r1
+jmp shellQuoteMapLoop
+mov r4 shellQuoteSpecials
+sub r4 r3 r4
+store8 r0 r4
+label shellQuoteNext
+inc r0
+jmp shellQuoteLoop
+label shellQuoteChar
+; A quote character opens a quote, closes the current one, or is plain text within the other kind
+skipeq r2 0
+jmp shellQuoteInside
+mov r2 r1
+store16 quoteOpenPos r0
+jmp shellQuoteRemove
+label shellQuoteInside
+skipeq r2 r1
+jmp shellQuoteNext
+mov r2 0
+; Empty quotes forming a whole word (e.g. '""' or "$1" with no argument given) become code 9, which shellParseArgs turns into an empty argument
+load16 r3 quoteOpenPos
+skipeq r3 r0
+jmp shellQuoteRemove
+mov r3 r0
+inc r3
+load8 r3 r3
+skipneq r3 0
+jmp shellQuoteEmptyNextOk
+mov r4 shellQuoteBoundaries
+label shellQuoteBoundaryLoop
+load8 r1 r4
+skipneq r1 0
+jmp shellQuoteRemove ; followed by part of the same word
+inc r4
+skipeq r1 r3
+jmp shellQuoteBoundaryLoop
+label shellQuoteEmptyNextOk
+mov r3 inputBuf
+skipneq r0 r3
+jmp shellQuoteEmpty
+mov r3 r0
+dec r3
+load8 r3 r3
+skipeq r3 32 ; (space)
+jmp shellQuoteRemove
+label shellQuoteEmpty
+mov r3 9
+store8 r0 r3
+jmp shellQuoteNext
+label shellQuoteRemove
+push8 r2
+push16 r0
+inc r0
+call strlen
+inc r0 ; (including terminator)
+mov r2 r0
+pop16 r0
+push16 r0
+mov r1 r0
+inc r1
+call memmove
+pop16 r0
+pop8 r2
+jmp shellQuoteLoop
+
+; shellUnquote(start=r0, end=r1) - restores the special characters replaced by shellQuote between start and end
+label shellUnquote
+skiplt r0 r1
+ret
+load8 r2 r0
+skipge r2 1
+jmp shellUnquoteNext
+skiple r2 8
+jmp shellUnquoteNext
+mov r3 shellQuoteSpecials
+add r3 r3 r2
+dec r3
+load8 r2 r3
+store8 r0 r2
+label shellUnquoteNext
+inc r0
+jmp shellUnquote
+
+; shellStripComment(str=r0) - removes a comment from str: from a '#' at the start of a word to the end
+label shellStripComment
+mov r2 ' ' ; previous character (the start of the line counts as a space)
+label shellStripCommentLoop
+load8 r1 r0
+skipneq r1 0
+ret
+skipeq r1 '#'
+jmp shellStripCommentNext
+skipeq r2 32 ; (space)
+jmp shellStripCommentNext
+mov r1 0
+store8 r0 r1
+ret
+label shellStripCommentNext
+mov r2 r1
+inc r0
+jmp shellStripCommentLoop
+
+; r0=shellSubstStatus(str=r0) - replaces each '$?' in the command starting at str (up to a ';', '&' or '||') by lastStatus, returning 0 if the line would be too long (non-zero otherwise)
+label shellSubstStatus
+load8 r1 r0
+skipneq r1 0
+jmp shellSubstStatusDone
+skipneq r1 ';'
+jmp shellSubstStatusDone
+skipneq r1 '&'
+jmp shellSubstStatusDone
+mov r2 r0
+inc r2
+load8 r2 r2 ; next character
+skipeq r1 '|'
+jmp shellSubstStatusNotBar
+skipneq r2 '|'
+jmp shellSubstStatusDone
+label shellSubstStatusNotBar
+skipeq r1 '$'
+jmp shellSubstStatusNext
+skipeq r2 '?'
+jmp shellSubstStatusNext
+push16 r0
+mov r0 statusBuf
+load16 r1 lastStatus
+mov r2 0
+call inttostr
+pop16 r0
+mov r1 statusBuf
+call shellSubst
+skipneq r0 0
+ret
+jmp shellSubstStatus
+label shellSubstStatusNext
+inc r0
+jmp shellSubstStatus
+label shellSubstStatusDone
+mov r0 1
+ret
+
+; shellSplit(str=r0) - finds the end of the command starting at str (a ';', '&', '&&' or '||', or the end of the line) and null-terminates it, setting segEnd, segNext (0 if no more commands), nextOp and runInBackground
+label shellSplit
+mov r1 0
+store8 runInBackground r1
+store8 nextOp r1
+label shellSplitLoop
+load8 r1 r0
+skipneq r1 0
+jmp shellSplitEndOfLine
+skipneq r1 ';'
+jmp shellSplitOne
+skipneq r1 '&'
+jmp shellSplitAmp
+skipneq r1 '|'
+jmp shellSplitBar
+label shellSplitNext
+inc r0
+jmp shellSplitLoop
+label shellSplitBar
+; '||' (a single '|' is a pipe, handled later)
+mov r2 r0
+inc r2
+load8 r1 r2
+skipeq r1 '|'
+jmp shellSplitNext
+mov r1 2
+store8 nextOp r1
+jmp shellSplitTwo
+label shellSplitAmp
+mov r2 r0
+inc r2
+load8 r1 r2
+skipeq r1 '&'
+jmp shellSplitBackground
+mov r1 1
+store8 nextOp r1
+label shellSplitTwo
+mov r1 0
+store8 r0 r1
+store16 segEnd r0
+inc2 r0
+store16 segNext r0
+ret
+label shellSplitBackground
+mov r1 1
+store8 runInBackground r1
+label shellSplitOne
+mov r1 0
+store8 r0 r1
+store16 segEnd r0
+inc r0
+store16 segNext r0
+ret
+label shellSplitEndOfLine
+store16 segEnd r0
+mov r1 0
+store16 segNext r1
+ret
+
+; argc=shellParseArgs(str=r0) - splits str in place into the combined argv string format (arguments separated by null terminators), returning the number of args. A run of spaces separates two arguments, and code 9 (from empty quotes - see shellQuote) is dropped, leaving its argument empty. str must not start or end with a space.
 label shellParseArgs
+mov r1 r0 ; write pointer (r0 reads)
 mov r2 1 ; we always have at least a command
 label shellParseArgsLoop
-push8 r2
-mov r1 ' '
-call strchr
-pop8 r2
-cmp r1 r0 r0 ; no more spaces?
-skipneqz r1
-jmp shellParseArgsEnd
-mov r1 0 ; add null terminator (which acts as separator in argv string)
-store8 r0 r1
+load8 r3 r0
 inc r0
+skipneq r3 9 ; empty quotes - nothing to write
+jmp shellParseArgsLoop
+skipeq r3 32 ; (space)
+jmp shellParseArgsWrite
+label shellParseArgsSpaces
+load8 r3 r0
+skipeq r3 32 ; (space)
+jmp shellParseArgsSeparator
+inc r0
+jmp shellParseArgsSpaces
+label shellParseArgsSeparator
+mov r3 0
+store8 r1 r3
+inc r1
 inc r2
 jmp shellParseArgsLoop
-label shellParseArgsEnd
+label shellParseArgsWrite
+store8 r1 r3
+inc r1
+skipeq r3 0
+jmp shellParseArgsLoop
 mov r0 r2
 ret
 
@@ -631,7 +918,9 @@ store8 childPid r0
 ; Parent - close our copies of the pipe (so the reader sees end of file once the writer is done)
 call shellRunPipeCloseFds
 
-; Wait for children to terminate (unless background set to true)
+; Wait for children to terminate (unless background set to true) - the exit status is the second command's
+mov r1 0
+store16 lastStatus r1
 load8 r1 runInBackground
 cmp r1 r1 r1
 skipeqz r1
@@ -639,6 +928,7 @@ jmp shellRunPipeRet
 
 load8 r0 childPid
 call waitpid
+store16 lastStatus r0
 
 load8 r0 pipeLeftPid
 store8 childPid r0
@@ -657,6 +947,8 @@ label shellRunPipeRet
 ret
 
 label shellRunPipeForkError
+mov r0 1
+store16 lastStatus r0
 mov r0 forkErrorStr
 call puts0
 ; close pipe (any child already started will see end of file/a broken pipe) and wait for writer if started
@@ -690,7 +982,7 @@ jmp shellRunPipeChildError
 call shellApplyRedirectIn
 ; Exec (args already parsed)
 load8 r0 argc
-mov r1 inputBuf
+load16 r1 cmdStart
 jmp shellRunPipeChildExec
 
 label shellRunPipeRightChild
@@ -708,13 +1000,16 @@ pop8 r0
 cmp r1 r0 FdStdin
 skipeq r1
 jmp shellRunPipeChildError
-; Apply any output redirection (input comes from the pipe)
-call shellApplyRedirectOut
-; Parse args then exec
+; Parse args, restore any quoted special characters, apply any output redirection (input comes from the pipe), then exec
 load16 r0 pipeRight
-push16 r0
 call shellParseArgs
-pop16 r1
+push8 r0
+load16 r0 pipeRight
+load16 r1 segEnd
+call shellUnquote
+call shellApplyRedirectOut
+pop8 r0
+load16 r1 pipeRight
 
 ; exec (argc=r0, argv=r1) - only returns on error
 label shellRunPipeChildExec
@@ -898,8 +1193,8 @@ load8 r0 argc
 skipneq r0 0
 jmp shellCdHome
 
-mov r0 inputBuf ; grab path
-inc3 r0 ; skip 'cd '
+load16 r0 cmdStart ; grab path
+inc3 r0 ; skip 'cd' and its terminator
 call strlen
 
 skipneq r0 0
@@ -917,7 +1212,7 @@ jmp shellCdIsDir
 ; Make sure path is absolute
 label shellCdMakeAbs
 mov r0 absBuf
-mov r1 inputBuf
+load16 r1 cmdStart
 inc3 r1
 call getabspath
 
@@ -940,6 +1235,7 @@ mov r0 absBuf
 call puts0
 mov r0 '\n'
 call putc0
+mov r0 1 ; failure status
 ret
 
 ; Update environment variables
@@ -952,6 +1248,7 @@ mov r0 SyscallIdEnvSetPwd
 mov r1 pwdBuf
 syscall
 
+mov r0 0 ; success status
 ret
 
 label suicideHandler

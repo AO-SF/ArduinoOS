@@ -1,0 +1,35 @@
+/bin$ one
+two
+/bin$ status 1
+/bin$ or-ran
+/bin$ and-ran
+/bin$ 1
+/bin$ 0
+/bin$ a  b;c|d x # y it's e#f
+/bin$ a b c
+/bin$  x  y
+/bin$ abcdef
+/bin$ quoted > not redirect
+/bin$ truncate cp kill mkdir unmount yes cat tty pwd sleep signal size shutdown echo sh init test mv rm ls mount remount false true 
+pipe-ok
+/bin$ piped
+0
+/bin$ no such directory: /nonexistent
+cd-failed 1
+/bin$ /usr
+/bin$ 1
+/bin$ 0
+/bin$ file-tests-ok
+/bin$ compare-tests-ok
+/bin$ usage: test [!] [STR | -e/-f/-d/-z/-n ARG | A =/!= B | A -eq/-ne/-lt/-le/-gt/-ge B]
+2
+/bin$ hello
+moved
+/bin$ hello
+/bin$ could not open source
+1
+/bin$ copied-into-dir
+/bin$ rm: could not remove /tmp/nope
+1
+/bin$ 1
+/bin$ 

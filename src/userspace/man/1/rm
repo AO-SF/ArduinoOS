@@ -1,10 +1,13 @@
 RM(1) - User Commands
 
 NAME
-      rm - remove file
+      rm - remove files
 
 SYNOPSIS
-      rm file
+      rm PATH...
 
 DESCRIPTION
-      Deletes given file, which can be a directory (in which case it must be empty to succeed).
+      Deletes each given file, which can be a directory (in which case it must be empty to succeed). Each path which cannot be removed is reported.
+
+EXIT STATUS
+      0 if every path was removed, 1 otherwise.

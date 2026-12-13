@@ -1,7 +1,7 @@
 /bin$ /bin$ /bin$ 60 60 600 /media/f/LOG.TXT
-/bin$ /bin$ 61 62 609 /media/f/log.txt
-/bin$ the end 
+/bin$ /bin$ 61 62 608 /media/f/log.txt
+/bin$ the end
 /bin$ /bin$ INNER.TXT list 
-/bin$ /bin$ short 
-/bin$ 1 1 7 /media/f/log.txt
+/bin$ /bin$ short
+/bin$ 1 1 6 /media/f/log.txt
 /bin$ /bin$ 

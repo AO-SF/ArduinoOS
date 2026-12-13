@@ -7,6 +7,9 @@ SYNOPSIS
       cat [FILE1 [FILE2 ...]]
 
 DESCRIPTION
-      Write each file to stdout in turn, effectively concatenating them.
+      Write each file to stdout in turn, effectively concatenating them. With no files, reads stdin (e.g. 'ls /bin | cat').
 
       If a dash '-' is passed as a file then reads from stdin.
+
+EXIT STATUS
+      0 on success, 1 if a file could not be read.

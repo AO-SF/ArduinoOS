@@ -1,0 +1,16 @@
+MV(1) - User Commands
+
+NAME
+      mv - move (rename) a file
+
+SYNOPSIS
+      mv SOURCE DEST
+
+DESCRIPTION
+      Moves source to dest, by copying it (as cp does - so dest can be a directory, and works across volumes) then removing source. Moving a file onto itself does nothing.
+
+EXIT STATUS
+      0 on success, 1 on error (each error is reported). If the copy fails, source is left as it was.
+
+SEE ALSO
+      cp(1), rm(1)

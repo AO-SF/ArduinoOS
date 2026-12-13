@@ -1,10 +1,10 @@
-/bin$ first=alpha second=beta none= dollar=$ word=$x nine= 
-alphabetaalpha 
-/bin$ first= second= none= dollar=$ word=$x nine= 
+/bin$ first=alpha second=beta none= dollar=$ word=$x nine=
+alphabetaalpha
+/bin$ first= second= none= dollar=$ word=$x nine=
 
-/bin$ first=x second=y none= dollar=$ word=$x nine= 
-xyx 
+/bin$ first=x second=y none= dollar=$ word=$x nine=
+xyx
 /bin$ could not exec: echo
 line too long
-/bin$ still  interactive 
+/bin$ still interactive
 /bin$ 

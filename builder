@@ -57,11 +57,13 @@ echo "	Creating /bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/signal.s ./tmp/mockups/binmockup/signal
 ./bin/aosf-asm ./src/userspace/bin/size.s ./tmp/mockups/binmockup/size
 ./bin/aosf-asm ./src/userspace/bin/sleep.s ./tmp/mockups/binmockup/sleep
+./bin/aosf-asm ./src/userspace/bin/test.s ./tmp/mockups/binmockup/test
 ./bin/aosf-asm ./src/userspace/bin/true.s ./tmp/mockups/binmockup/true
 ./bin/aosf-asm ./src/userspace/bin/truncate.s ./tmp/mockups/binmockup/truncate
 ./bin/aosf-asm ./src/userspace/bin/tty.s ./tmp/mockups/binmockup/tty
 ./bin/aosf-asm ./src/userspace/bin/unmount.s ./tmp/mockups/binmockup/unmount
 ./bin/aosf-asm ./src/userspace/bin/yes.s ./tmp/mockups/binmockup/yes
+./bin/aosf-asm ./src/userspace/bin/cp.s ./tmp/mockups/binmockup/mv
 
 echo "	Creating /etc mockup..."
 cp ./src/userspace/bin/startup.sh ./tmp/mockups/etcmockup/startup

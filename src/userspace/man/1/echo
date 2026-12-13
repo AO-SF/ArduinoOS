@@ -4,7 +4,7 @@ NAME
       echo - print arguments to stdout
 
 SYNOPSIS
-      echo [STRING1 [STRING2 ...]]
+      echo [-n] [STRING1 [STRING2 ...]]
 
 DESCRIPTION
-      Print each argument to stdout in term, with a space character printed between each.
+      Print each argument to stdout in turn, with a space character printed between each, followed by a newline (unless -n is given).

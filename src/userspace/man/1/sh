@@ -15,4 +15,8 @@ DESCRIPTION
 
       A command's input can be read from a file with '< FILE', and its output written to a file with '> FILE' (creating or emptying it first) or '>> FILE' (appending), e.g. 'ls /bin > /media/sd/list.txt'. Redirections go after the command's arguments. With a pipe, '<' applies to the first command and '>' to the second, e.g. 'grep x < in | head > out'.
 
-      Text after a '#' is ignored, as are trailing spaces. Lines longer than 127 characters are rejected.
+      A line can hold several commands: separated by ';' they run in turn, 'A && B' runs B only if A succeeded (exit status 0) and 'A || B' runs B only if A failed - e.g. 'test -d /media/sd || sdmount 0 D26 D28 D29 D30'. A command followed by '&' runs in the background, e.g. 'sleep 5 & echo started'. '$?' is replaced by the exit status of the last command run (in a pipe, the second command's). The 'exit' built-in can be given a status (e.g. 'exit 1'), otherwise the shell exits with the last command's.
+
+      Quotes (single or double) group words into a single argument and stop the characters within them being special, e.g. echo "a  b; c" or 'grep "two words" file'. An empty pair of quotes gives an empty argument, e.g. 'test -n "$1"'. Arguments are otherwise separated by any number of spaces.
+
+      A '#' at the start of a word starts a comment, which is ignored, as are trailing spaces. Lines longer than 127 characters are rejected.

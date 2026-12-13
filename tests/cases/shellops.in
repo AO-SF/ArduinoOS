@@ -1,0 +1,26 @@
+echo one; echo two
+false && echo BAD; echo status $?
+false || echo or-ran
+true && echo and-ran || echo BAD
+false; echo $?
+true; echo $?
+echo "a  b;c|d" 'x # y' "it's" e#f # comment
+echo a   b    c
+echo "" x '' y
+echo -n abc; echo def
+echo "quoted > not redirect" > /tmp/q; cat /tmp/q; rm /tmp/q
+ls /bin | grep sh && echo pipe-ok
+echo piped | cat; echo $?
+cd /nonexistent || echo cd-failed $?
+cd /usr; pwd; cd /bin
+test -n ""; echo $?
+test "" = ""; echo $?
+test -d /tmp && test -f /etc/startup && test ! -e /nope && echo file-tests-ok
+test 3 -lt 10 && test 10 -ge 10 && test a != b && echo compare-tests-ok
+test 1 -foo 2; echo $?
+echo hello > /tmp/a; mv /tmp/a /tmp/b; cat /tmp/b; test -e /tmp/a || echo moved
+mv /tmp/b /tmp/b; cat /tmp/b
+mv /tmp/nope /tmp/c; echo $?
+cp /etc/startup /home; test -f /home/startup && echo copied-into-dir; rm /home/startup
+rm /tmp/b /tmp/nope; echo $?
+cat /nope; echo $?

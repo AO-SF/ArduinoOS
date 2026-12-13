@@ -4,10 +4,10 @@ NAME
       cp - copy files
 
 SYNOPSIS
-      cp source dest
+      cp SOURCE DEST
 
 DESCRIPTION
-      Copy source file to dest (dest cannot be partial - it must specify a file not a directory)
+      Copy source file to dest. If dest is a directory, the copy is put in it, with the source's file name.
 
       Dest is created (or resized) to the size of source first, so if there is not enough space nothing is copied, and an existing dest is left as it was.
 

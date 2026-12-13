@@ -50,6 +50,7 @@ typedef enum {
 	ProcManProcessStateWaitingWrite32,
 	ProcManProcessStateWaitingReadLine,
 	ProcManProcessStateExiting,
+	ProcManProcessStateExited, // as unused (the pid is free), but holding the exit status for a waitpid made after the process died (e.g. by a shell, after a short command has already exited)
 	ProcManProcessStateNB,
 } ProcManProcessState;
 
@@ -102,6 +103,10 @@ typedef struct {
 } ProcManProcessStateWaitingWriteData; // used for both write and write32
 
 typedef struct {
+	uint16_t status;
+} ProcManProcessStateExitedData;
+
+typedef struct {
 	uint16_t instructionCounter; // reset regularly
 	KernelFsFd progmemFd, procFd;
 	uint8_t state:4; // ProcManProcessState
@@ -112,6 +117,7 @@ typedef struct {
 		ProcManProcessStateWaitingRead32Data waitingRead32;
 		ProcManProcessStateWaitingWriteData waitingWrite; // also used by ProcManProcessStateWaitingWrite32
 		ProcManProcessStateWaitingReadLineData waitingReadLine;
+		ProcManProcessStateExitedData exited;
 	} stateData;
 #ifndef ARDUINO
 	ProfileCounter profilingCounts[BytecodeMemoryProgmemSize];
@@ -539,7 +545,9 @@ void procManProcessKill(ProcManPid pid, ProcManExitStatus exitStatus, ProcManPro
 	// Turn off terminal raw mode if this process turned it on (otherwise e.g. the shell would be left unusable after a crash)
 	ttyProcessExited(pid);
 
-	// Check if any processes are waiting due to waitpid syscall
+	// Check if any processes are waiting due to waitpid syscall (if none, keep the exit status for a later waitpid)
+	process->state=ProcManProcessStateExited;
+	process->stateData.exited.status=exitStatus;
 	for(ProcManPid waiterPid=0; waiterPid<ProcManPidMax; ++waiterPid) {
 		ProcManProcess *waiterProcess=procManGetProcessByPid(waiterPid);
 		if (waiterProcess!=NULL && waiterProcess->state==ProcManProcessStateWaitingWaitpid && waiterProcess->stateData.waitingWaitpid.pid==pid) {
@@ -550,6 +558,7 @@ void procManProcessKill(ProcManPid pid, ProcManExitStatus exitStatus, ProcManPro
 			} else {
 				kernelLog(LogTypeInfo, kstrP("process %u died - woke process %u from waitpid syscall\n"), pid, waiterPid);
 				waiterProcess->state=ProcManProcessStateActive;
+				process->state=ProcManProcessStateUnused;
 			}
 		}
 	}
@@ -601,7 +610,8 @@ void procManProcessTick(ProcManPid pid) {
 	// Inspect state of the process
 	if (!interrupted)
 	switch(process->state) {
-		case ProcManProcessStateUnused: {
+		case ProcManProcessStateUnused:
+		case ProcManProcessStateExited: {
 			// Process is unused (probably shouldn't pass the check above in this case anyway)
 			return;
 		} break;
@@ -891,8 +901,12 @@ const char *procManGetExecPathFromProcess(const ProcManProcess *process) {
 
 ProcManPid procManFindUnusedPid(void) {
 	// Given that fork uses return pid 0 to indicate child process, we have to make sure the first process created uses pid 0, and exists for as long as the system is running (so that fork can never return)
+	// (preferring pids with no exit status waiting to be collected)
 	for(ProcManPid i=0; i<ProcManPidMax; ++i)
 		if (procManData.processes[i].state==ProcManProcessStateUnused)
+			return i;
+	for(ProcManPid i=0; i<ProcManPidMax; ++i)
+		if (procManData.processes[i].state==ProcManProcessStateExited)
 			return i;
 	return ProcManPidMax;
 }
@@ -2175,9 +2189,13 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeWord waitPid=procData->regs[1];
 			BytecodeWord timeout=procData->regs[2];
 
-			// If given pid does not represent a process, return immediately
+			// If given pid does not represent a process, return immediately - with its exit status if it has already exited (and not been waited for)
 			if (waitPid>=ProcManPidMax || procManGetProcessByPid(waitPid)==NULL) {
 				procData->regs[0]=ProcManExitStatusNoProcess;
+				if (waitPid<ProcManPidMax && procManData.processes[waitPid].state==ProcManProcessStateExited) {
+					procData->regs[0]=procManData.processes[waitPid].stateData.exited.status;
+					procManData.processes[waitPid].state=ProcManProcessStateUnused;
+				}
 			} else {
 				// Otherwise indicate process is waiting for this pid to die
 				process->state=ProcManProcessStateWaitingWaitpid;
@@ -2213,6 +2231,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				KStr kstr=kstrP("???");
 				switch(qProcess->state) {
 					case ProcManProcessStateUnused:
+					case ProcManProcessStateExited:
 						kstr=kstrP("unused");
 					break;
 					case ProcManProcessStateActive:
