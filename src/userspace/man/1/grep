@@ -4,9 +4,17 @@ NAME
       grep - print lines containing a string
 
 SYNOPSIS
-      grep PATTERN [FILE1 [FILE2 ...]]
+      grep [-i] [-v] [-c] [-n] PATTERN [FILE1 [FILE2 ...]]
 
 DESCRIPTION
-      Print lines of the given files (or stdin if none, or for '-') which contain PATTERN, a plain case-sensitive string. Lines over 127 characters are truncated.
+      Print lines of the given files (or stdin if none, or for '-') which contain PATTERN, a plain string (quote it if it has spaces, e.g. grep "two words" FILE). Lines over 127 characters are truncated. With more than one file, each line printed is preceded by the file's path and a ':'.
 
-      Exits with 0 if any line matched, 1 if none did, or 2 on error.
+      -i    ignore case (for A-Z)
+      -v    print the lines which do not contain PATTERN
+      -c    print just the number of matching lines (for each file)
+      -n    precede each line printed by its line number and a ':'
+
+      Options can be combined, e.g. -in.
+
+EXIT STATUS
+      0 if any line matched, 1 if none did, or 2 on error.

@@ -1,0 +1,16 @@
+ls -l /etc
+ls -l / | grep -c d
+ls /etc/startup
+ls -l /etc/startup
+ls /nope; echo $?
+grep -n line /usr/man/1/ed | head -n 2
+grep -c line /usr/man/1/ed
+grep -i "LINE EDITOR" /usr/man/1/ed
+grep -c -i LINE /usr/man/1/ed /usr/man/1/cat
+grep -vn e /usr/man/1/cat
+ls /bin | grep -c -v zzz
+grep -x a; echo $?
+wc -l /usr/man/1/ed
+wc -wc /usr/man/1/ed /usr/man/1/cat
+ls /bin | wc -w
+wc -q; echo $?

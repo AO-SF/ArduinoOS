@@ -16,7 +16,7 @@ second  line here
 no newline at end
 /bin$ no newline at end
 /bin$ truncate cp kill mkdir unmount yes cat tty pwd sleep signal size shutdown echo sh init test mv rm ls mount remount false true 
-/bin$ usage: grep PATTERN [FILE ...]
+/bin$ usage: grep [-i] [-v] [-c] [-n] PATTERN [FILE ...]
 /bin$ /bin$ could not open: /nosuch
 /bin$ second  line here
 /bin$ 1 2 9

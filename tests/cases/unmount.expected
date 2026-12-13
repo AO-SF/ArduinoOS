@@ -1,4 +1,5 @@
 /bin$ could not unmount (not mounted, or in use)
 /bin$ could not unmount (not mounted, or in use)
 /bin$ could not unmount (not mounted, or in use)
-/bin$ /bin$ /bin$ could not unmount (not mounted, or in use)
+/bin$ /bin$ ls: no such file or directory: /home
+/bin$ could not unmount (not mounted, or in use)

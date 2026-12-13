@@ -10,6 +10,12 @@ requireend lib/std/str/strcmp.s
 
 db dashStr '-',0
 db openErrorStr 'could not open: ',0
+db usageStr 'usage: wc [-l] [-w] [-c] [FILE ...]\n',0
+db optionChars 'lwc',0 ; option letters, in the order of their bits in show
+
+ab show 1 ; which counts to print: bit 0 lines, bit 1 words, bit 2 bytes
+ab firstArg 1
+ab printedCount 1 ; (for the spaces between counts)
 
 ab fd 1
 aw lineCount 1
@@ -23,11 +29,61 @@ ab buf BufLen
 ; Register simple suicide handler
 require lib/std/proc/suicidehandler.s
 
+; Parse options (arguments starting with '-', each holding one or more option letters) - with none, all counts are shown
+mov r0 0
+store8 show r0
+mov r1 1
+label optionsLoop
+push8 r1
+mov r0 SyscallIdArgvN
+syscall
+pop8 r1
+skipneq r0 0
+jmp optionsEnd
+load8 r2 r0
+skipeq r2 '-'
+jmp optionsEnd
+inc r0
+load8 r2 r0
+skipneq r2 0
+jmp optionsEnd ; (a lone '-' means stdin)
+label optionLetterLoop
+load8 r2 r0
+skipneq r2 0
+jmp optionsNext
+mov r3 optionChars
+mov r4 1
+label optionFindLoop
+load8 r5 r3
+skipneq r5 0
+jmp usage
+skipneq r5 r2 ; (no calls in this loop, so r5 is free)
+jmp optionFound
+inc r3
+add r4 r4 r4
+jmp optionFindLoop
+label optionFound
+load8 r3 show
+or r3 r3 r4
+store8 show r3
+inc r0
+jmp optionLetterLoop
+label optionsNext
+inc r1
+jmp optionsLoop
+label optionsEnd
+store8 firstArg r1
+load8 r0 show
+skipneq r0 0
+mov r0 7
+store8 show r0
+
 ; No file arguments? Use stdin
 mov r0 SyscallIdArgc
 syscall
 
-skiplt r0 2
+load8 r1 firstArg
+skiple r0 r1
 jmp wcArgs
 mov r0 dashStr
 call wcPath
@@ -35,7 +91,7 @@ jmp done
 
 ; Loop over args in turn
 label wcArgs
-mov r0 1 ; 0 is program name
+load8 r0 firstArg
 label wcArgsLoop
 push8 r0
 mov r1 r0
@@ -52,6 +108,30 @@ jmp wcArgsLoop
 label done
 mov r0 0
 call exit
+
+label usage
+mov r0 usageStr
+call puts0
+mov r0 1
+call exit
+
+; wcPrintCount(x=r0, bit=r1) - prints x (preceded by a space if not the first) if bit is set in show
+label wcPrintCount
+load8 r2 show
+and r2 r2 r1
+skipneq r2 0
+ret
+push16 r0
+load8 r0 printedCount
+skipeq r0 0
+call wcPrintSpace
+mov r0 1
+store8 printedCount r0
+pop16 r0
+jmp putdec
+label wcPrintSpace
+mov r0 ' '
+jmp putc0
 
 ; wcPath(path=r0) - count lines, words and bytes in given file (or stdin if path is '-'), and print them
 label wcPath
@@ -155,18 +235,19 @@ jmp wcCharLoop
 label wcLoopEnd
 
 ; Print counts
+mov r0 0
+store8 printedCount r0
 load16 r0 lineCount
-call putdec
-mov r0 ' '
-call putc0
+mov r1 1
+call wcPrintCount
 load16 r0 wordCount
-call putdec
-mov r0 ' '
-call putc0
+mov r1 2
+call wcPrintCount
 mov r0 fileOffset
 inc2 r0
 load16 r0 r0
-call putdec
+mov r1 4
+call wcPrintCount
 
 ; Print path and close file (unless stdin)
 load8 r0 fd

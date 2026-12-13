@@ -1,0 +1,33 @@
+/bin$ -     172 startup
+-     192 shutdown
+/bin$ 8
+/bin$ /etc/startup
+/bin$ -     172 /etc/startup
+/bin$ ls: no such file or directory: /nope
+1
+/bin$ 4:      ed - line editor
+10:      Edits FILE (creating it if needed) with commands read from stdin, one per line - a subset of the standard Unix ed. On sta
+/bin$ 22
+/bin$       ed - line editor
+/bin$ /usr/man/1/ed:22
+/usr/man/1/cat:0
+/bin$ 2:
+3:NAME
+5:
+6:SYNOPSIS
+7:      cat [FILE1 [FILE2 ...]]
+8:
+9:DESCRIPTION
+11:
+13:
+14:EXIT STATUS
+/bin$ 1
+/bin$ usage: grep [-i] [-v] [-c] [-n] PATTERN [FILE ...]
+2
+/bin$ 57 /usr/man/1/ed
+/bin$ 446 2722 /usr/man/1/ed
+65 384 /usr/man/1/cat
+/bin$ 24
+/bin$ usage: wc [-l] [-w] [-c] [FILE ...]
+1
+/bin$ 

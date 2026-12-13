@@ -4,7 +4,12 @@ NAME
       ls - display directory contents
 
 SYNOPSIS
-      ls [dir]
+      ls [-l] [PATH]
 
 DESCRIPTION
-      List files in given directory, or present working directory if no directory given.
+      List files in the given directory, or the present working directory if none given. Given a file rather than a directory, just shows that file.
+
+      -l    one entry per line, each preceded by its type ('d' for a directory, '-' for anything else) and size in bytes (files only).
+
+EXIT STATUS
+      0 on success, 1 if PATH does not exist.
