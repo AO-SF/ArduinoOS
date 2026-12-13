@@ -133,6 +133,14 @@ bool fatCreateEntry(const Fat *fs, KStr path, uint8_t attributes, uint32_t *entr
 // Public functions
 ////////////////////////////////////////////////////////////////////////////////
 
+// Last child found by fatDirGetChildN (also cleared by fatLookupCacheInvalidate)
+FatReadFunctor *fatChildCacheReadFunctor;
+void *fatChildCacheUserData;
+uint16_t fatChildCacheDirCluster;
+uint16_t fatChildCacheChildI;
+uint8_t fatChildCacheMaxNameLen;
+uint32_t fatChildCacheOffset=0; // offset of child fatChildCacheChildI's entry, 0 if cache is empty
+
 bool fatMountFast(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFunctor, void *functorUserData) {
 	// Set Fat struct fields
 	fs->readFunctor=readFunctor;
@@ -351,10 +359,10 @@ bool fatIsDir(const Fat *fs, const char *path) {
 
 bool fatDirIsEmpty(const Fat *fs, KStr path) {
 	char childPath[FATPATHMAX]; // TODO: try to avoid allocating this buffer
-	return !fatDirGetChildN(fs, path, 0, childPath);
+	return !fatDirGetChildN(fs, path, 0, childPath, FATPATHMAX-1);
 }
 
-bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath[FATPATHMAX]) {
+bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath[FATPATHMAX], uint8_t maxNameLen) {
 	assert(childNum<FATMAXFILES);
 
 	// Find first cluster of this directory
@@ -362,9 +370,16 @@ bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath
 	if (!fatGetDirCluster(fs, path, kstrStrlen(path), &dirCluster))
 		return false;
 
-	// Loop over directory entries
+	// Loop over directory entries - continuing from the last child found if it was in this directory and before this one
+	// (so listing a directory, child by child, reads each entry once rather than every earlier entry again for each child)
 	unsigned childI=0;
-	for(uint32_t offset=fatDirGetFirstEntryOffset(fs, dirCluster); offset!=0; offset=fatDirGetNextEntryOffset(fs, dirCluster, offset)) {
+	uint32_t offset=fatDirGetFirstEntryOffset(fs, dirCluster);
+	if (fatChildCacheOffset!=0 && fatChildCacheReadFunctor==fs->readFunctor && fatChildCacheUserData==fs->userData && fatChildCacheDirCluster==dirCluster &&
+	    fatChildCacheMaxNameLen==maxNameLen && fatChildCacheChildI<=childNum) {
+		childI=fatChildCacheChildI;
+		offset=fatChildCacheOffset;
+	}
+	for(; offset!=0; offset=fatDirGetNextEntryOffset(fs, dirCluster, offset)) {
 		// Read filename
 		switch(fatReadDirEntryName(fs, offset, childPath)) {
 			case FatReadDirEntryNameResultError:
@@ -391,10 +406,19 @@ bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath
 
 		if ((attributes & FatDirEntryAttributesVolumeLabel))
 			continue;
+		if (strlen(childPath)>maxNameLen)
+			continue;
 
 		// Nth child?
-		if (childI==childNum)
+		if (childI==childNum) {
+			fatChildCacheReadFunctor=fs->readFunctor;
+			fatChildCacheUserData=fs->userData;
+			fatChildCacheDirCluster=dirCluster;
+			fatChildCacheMaxNameLen=maxNameLen;
+			fatChildCacheChildI=childI;
+			fatChildCacheOffset=offset;
 			return true;
+		}
 		++childI;
 	}
 
@@ -1331,6 +1355,7 @@ uint32_t fatLookupCacheOffset=0; // 0 if cache is empty
 
 void fatLookupCacheInvalidate(void) {
 	fatLookupCacheOffset=0;
+	fatChildCacheOffset=0;
 }
 
 uint32_t fatGetFileDirEntryOffsetFromPathKStr(const Fat *fs, KStr path) {

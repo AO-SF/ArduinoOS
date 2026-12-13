@@ -1,0 +1,11 @@
+mount fat /media/t /media/f
+ls /media/f/manydir
+ls /media/f/manydir | wc
+echo new > /media/f/manydir/new.txt
+ls /media/f/manydir | wc
+cd /media/f/manydir
+ls | wc
+cat f37.txt
+ls /media/f
+cd /
+unmount /media/f

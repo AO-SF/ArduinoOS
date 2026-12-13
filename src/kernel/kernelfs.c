@@ -2192,21 +2192,12 @@ bool kernelFsFatGetChildN(KernelFsDevice *device, KStr subPath, unsigned childNu
 	strcat(childPath, "/");
 	size_t dirLen=strlen(childPath);
 
-	// Loop over children, skipping any whose full path would be too long
+	// Find child, skipping any whose full path would be too long
 	bool res=false;
-	unsigned found=0;
-	for(unsigned i=0; i<FATMAXFILES; ++i) {
-		char name[FATPATHMAX];
-		if (!fatDirGetChildN(&fat, subPath, i, name))
-			break;
-		if (dirLen+strlen(name)>=KernelFsPathMax)
-			continue;
-		if (found==childNum) {
-			strcpy(childPath+dirLen, name);
-			res=true;
-			break;
-		}
-		++found;
+	char name[FATPATHMAX];
+	if (dirLen<KernelFsPathMax-1 && fatDirGetChildN(&fat, subPath, childNum, name, KernelFsPathMax-1-dirLen)) {
+		strcpy(childPath+dirLen, name);
+		res=true;
 	}
 
 	fatUnmount(&fat);

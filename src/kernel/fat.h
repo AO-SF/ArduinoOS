@@ -54,7 +54,7 @@ void fatDebug(const Fat *fs);
 
 bool fatIsDir(const Fat *fs, const char *path);
 bool fatDirIsEmpty(const Fat *fs, KStr path);
-bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath[FATPATHMAX]); // n<FATMAXFILES, no gaps
+bool fatDirGetChildN(const Fat *fs, KStr path, unsigned childNum, char childPath[FATPATHMAX], uint8_t maxNameLen); // n<FATMAXFILES, no gaps. Children whose names are longer than maxNameLen are skipped (not counted). Asking for children in increasing order is fast (each continues from the previous one)
 
 bool fatFileExists(const Fat *fs, KStr path);
 
