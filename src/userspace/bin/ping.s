@@ -69,8 +69,8 @@ store16 count r0
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp pingLoop
 call strtoint
 cmp r1 r0 r0
@@ -84,8 +84,8 @@ mov r0 SyscallIdHwDeviceWinc1500PingStart
 load8 r1 slot
 load16 r2 hostPtr
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp startFailed
 load16 r1 sent
 inc r1
@@ -107,11 +107,11 @@ shr r0 r0 8
 cmp r1 r0 SyscallWinc1500PingErrorHostNotFound
 skipneq r1
 jmp dnsFailed
-cmp r1 r0 SyscallWinc1500PingErrorUnreachable
-skipneq r1
+
+skipneq r0 SyscallWinc1500PingErrorUnreachable
 jmp printUnreachable
-cmp r1 r0 r0
-skipeqz r1
+
+skipeq r0 0
 jmp printTimeout
 
 ; Reply - print IP and time
@@ -162,8 +162,8 @@ call putdec
 mov r0 receivedStr
 call puts0
 load16 r0 received
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp exitFailure
 mov r0 0
 call exit

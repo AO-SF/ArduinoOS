@@ -26,8 +26,8 @@ require lib/std/proc/suicidehandler.s
 ; No file arguments? Use stdin
 mov r0 SyscallIdArgc
 syscall
-cmp r1 r0 2
-skiplt r1
+
+skiplt r0 2
 jmp wcArgs
 mov r0 dashStr
 call wcPath
@@ -41,8 +41,8 @@ push8 r0
 mov r1 r0
 mov r0 SyscallIdArgvN
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp done
 call wcPath
 pop8 r0
@@ -109,8 +109,8 @@ add r4 r4 r3 ; end pointer
 
 ; Loop over characters (r3 points to the next one)
 label wcCharLoop
-cmp r0 r3 r4
-skiplt r0
+
+skiplt r3 r4
 jmp wcLoop
 load8 r0 r3
 inc r3
@@ -127,15 +127,15 @@ label wcNotNewline
 
 ; Whitespace (any control character or space)?
 mov r1 ' '
-cmp r1 r0 r1
-skipgt r1
+
+skipgt r0 r1
 jmp wcSpace
 
 ; Non-whitespace - start of a new word?
 mov r2 inWord
 load8 r1 r2
-cmp r1 r1 r1
-skipeqz r1
+
+skipeq r1 0
 jmp wcNext
 mov r1 1
 store8 r2 r1

@@ -45,8 +45,8 @@ push16 r0
 mov r1 fakeStr
 call strcmp
 pop16 r1
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp slotIsFake
 mov r0 r1
 call strtoint
@@ -76,8 +76,8 @@ store16 interval r1
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp intervalDone
 call strtoint
 cmp r1 r0 r0
@@ -88,8 +88,8 @@ label intervalDone
 
 ; A real sensor needs a couple of seconds after registering before its first reading
 load8 r0 slot
-cmp r0 r0 FakeSlot
-skipneq r0
+
+skipneq r0 FakeSlot
 jmp loopStart
 mov r0 3
 call sleep
@@ -112,8 +112,8 @@ push16 r0
 
 ; Read values (temperature in r0, humidity in r1, both times 10)
 load8 r0 slot
-cmp r0 r0 FakeSlot
-skipneq r0
+
+skipneq r0 FakeSlot
 jmp readFake
 load8 r0 slot
 call dht22GetTemperature
@@ -150,8 +150,8 @@ sub r2 r0 r1 ; length
 load16 r0 pathPtr
 mov r1 lineBuf
 call fputappend
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp writeError
 
 ; Wait for next sample
@@ -175,8 +175,8 @@ call exit
 label putFixed1
 ; Negative?
 mov r2 32768
-cmp r2 r1 r2
-skipge r2
+
+skipge r1 r2
 jmp putFixed1Positive
 mov r2 '-'
 store8 r0 r2
@@ -227,8 +227,8 @@ ret
 
 ; clamp(x=r0, min=r1, max=r2) - returns x limited to [min,max] (all positive)
 label clamp
-cmp r3 r0 r1
-skipge r3
+
+skipge r0 r1
 mov r0 r1
 cmp r3 r0 r2
 skiple r3

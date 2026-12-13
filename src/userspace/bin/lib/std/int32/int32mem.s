@@ -25,8 +25,8 @@ mov r1 int32MemPrintBytesPerGb
 call int32LessThan
 mov r1 r0
 pop16 r0
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp int32MemPrintGb
 ; Check for >=1mb
 push16 r0
@@ -34,8 +34,8 @@ mov r1 int32MemPrintBytesPerMb
 call int32LessThan
 mov r1 r0
 pop16 r0
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp int32MemPrintMb
 ; Check for >=1kb
 push16 r0

@@ -92,8 +92,8 @@ syscall
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp noScript
 mov r1 FdModeRO
 call openpath
@@ -193,8 +193,8 @@ label shellRunFdInputNoEof
 
 ; Line too long? (buffer filled without reaching a newline)
 call shellInputIsPartialLine
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp shellRunFdInputLenOk
 
 ; Discard rest of line (until newline or EOF) and print error
@@ -213,8 +213,8 @@ cmp r1 r0 r0
 skipneqz r1
 jmp shellRunFdInputTooLong ; EOF
 call shellInputIsPartialLine
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellRunFdInputDiscard
 label shellRunFdInputTooLong
 mov r0 lineTooLongErrorStr
@@ -238,12 +238,12 @@ cmp r2 r1 r1
 skipneqz r2
 jmp shellSubstEnd
 inc r0
-cmp r2 r1 '$'
-skipeq r2
+
+skipeq r1 '$'
 jmp shellSubstLoop
 load8 r1 r0 ; character after '$'
-cmp r2 r1 '1'
-skipge r2
+
+skipge r1 '1'
 jmp shellSubstLoop
 cmp r2 r1 '9'
 skiple r2
@@ -281,8 +281,8 @@ label shellRunFdInputCommentRemoved
 
 ; Check for an empty line
 load8 r0 inputBuf
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp shellRunFdInputLoopStart
 
 ; Parse input - check for trailing '&' to indicate background
@@ -291,8 +291,8 @@ store8 runInBackground r1
 
 mov r0 inputBuf
 call strlen
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp shellRunFdInputBackgroundCheckEnd
 mov r1 inputBuf
 add r0 r0 r1
@@ -316,8 +316,8 @@ store16 pipeRight r1
 mov r0 inputBuf
 mov r1 '|'
 call strchr
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp shellRunFdInputPipeCheckEnd
 mov r1 0 ; terminate first command
 store8 r0 r1
@@ -333,8 +333,8 @@ store16 redirectOutPath r1
 mov r0 inputBuf
 call shellParseRedirects
 load16 r0 pipeRight
-cmp r1 r0 r0
-skipeqz r1
+
+skipeq r0 0
 call shellParseRedirects
 
 ; Parse input - remove trailing spaces (e.g. before a removed '&', comment or redirection)
@@ -357,8 +357,8 @@ label shellRunFdExecInput
 mov r0 inputBuf
 mov r1 cdStr
 call strcmp
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellRunFdBuiltinNoCd
 call shellCd
 jmp shellRunFdInputLoopStart
@@ -367,8 +367,8 @@ label shellRunFdBuiltinNoCd
 mov r0 inputBuf
 mov r1 exitStr
 call strcmp
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellRunFdBuiltinNoExit
 mov r0 0 ; exit
 ret
@@ -381,8 +381,8 @@ skipeqz r0
 jmp shellRunFdExecPipe
 ; The last line of a script (unless in the background) is run in place of the shell, rather than in a child, saving a process (and memory in /tmp) - e.g. for httpd's CGI scripts
 call shellIsScriptEnd
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellForkExecForkChild
 call shellForkExec
 jmp shellRunFdInputLoopStart
@@ -395,12 +395,12 @@ jmp shellRunFdInputLoopStart
 ; r0=shellIsScriptEnd() - returns 1 if running a script, not in the background, and there is nothing after the current line
 label shellIsScriptEnd
 load8 r0 interactiveMode
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellIsScriptEndFalse
 load8 r0 runInBackground
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellIsScriptEndFalse
 ; Try to read a byte after the current line
 mov r0 SyscallIdRead32
@@ -409,8 +409,8 @@ mov r2 readOffset
 mov r3 peekByte
 mov r4 1
 syscall
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellIsScriptEndFalse
 mov r0 1
 ret
@@ -592,8 +592,8 @@ mov r0 SyscallIdPipeOpen
 mov r1 pipeReadFd
 mov r2 pipeWriteFd
 syscall
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellRunPipeOpened
 mov r0 pipeErrorStr
 call puts0
@@ -683,8 +683,8 @@ syscall
 push8 r0
 call shellRunPipeCloseFds
 pop8 r0
-cmp r1 r0 FdStdout
-skipeq r1
+
+skipeq r0 FdStdout
 jmp shellRunPipeChildError
 ; Apply any input redirection (output goes into the pipe)
 call shellApplyRedirectIn
@@ -747,11 +747,11 @@ load8 r1 r0
 cmp r2 r1 r1
 skipneqz r2
 ret
-cmp r2 r1 '<'
-skipneq r2
+
+skipneq r1 '<'
 jmp shellParseRedirectsFound
-cmp r2 r1 '>'
-skipneq r2
+
+skipneq r1 '>'
 jmp shellParseRedirectsFound
 inc r0
 jmp shellParseRedirects
@@ -788,15 +788,15 @@ load8 r1 r0
 cmp r2 r1 r1
 skipneqz r2
 ret
-cmp r2 r1 '<'
-skipneq r2
+
+skipneq r1 '<'
 jmp shellParseRedirects
 cmp r2 r1 '>'
 skipneq r2
 jmp shellParseRedirects
 mov r2 ' '
-cmp r2 r1 r2
-skipeq r2
+
+skipeq r1 r2
 jmp shellParseRedirectsNameNext
 mov r1 0
 store8 r0 r1
@@ -832,13 +832,13 @@ push16 r0
 ; Create or empty file (unless appending to an existing file). Failure is ignored here as e.g. character devices cannot be resized, but open will still catch any real problem.
 mov r1 r0
 load8 r0 redirectAppend
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp shellApplyRedirectOutResize
 mov r0 SyscallIdFileExists
 syscall
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellApplyRedirectOutOpen
 mov r0 r6
 dec2 r0
@@ -894,15 +894,15 @@ syscall
 label shellCd
 ; If path is missing or empty, use '/home'
 load8 r0 argc
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp shellCdHome
 
 mov r0 inputBuf ; grab path
 inc3 r0 ; skip 'cd '
 call strlen
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp shellCdHome
 
 ; Otherwise use given argument
@@ -930,8 +930,8 @@ mov r0 SyscallIdIsDir
 mov r1 absBuf
 syscall
 
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp shellCdUpdateEnvVars
 
 mov r0 dirNotFoundErrorStr
@@ -984,21 +984,21 @@ push16 r5
 ; are we already doing this?
 mov r0 interruptHandlerLock
 call lockwaittry
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp interruptHandlerRet
 ; if running a pipe, first stop the writer (the other child is in childPid)
 load8 r1 pipeLeftPid
 load8 r0 childPid
-cmp r0 r0 r1 ; skip if writer is already the main child (i.e. the reader has finished)
-skipneq r0
+
+skipneq r0 r1 ; skip if writer is already the main child (i.e. the reader has finished)
 jmp interruptHandlerPipeEnd
 call interruptHandlerStopChild
 label interruptHandlerPipeEnd
 load8 r1 childPid
 ; do we not even have a child?
-cmp r0 r1 PidMax
-skipneq r0
+
+skipneq r1 PidMax
 jmp interruptHandlerReleaseLock
 call interruptHandlerStopChild
 ; note: in this case lock is released when we return from waitpid
@@ -1031,8 +1031,8 @@ mov r2 5
 syscall
 ; interrupted by another signal? if so, try again
 mov r2 SyscallWaitpidStatusInterrupted
-cmp r2 r0 r2
-skipneq r2
+
+skipneq r0 r2
 jmp interruptHandlerWaitPidLoopStart
 ; if not timed out, no need to kill
 mov r2 SyscallWaitpidStatusTimeout

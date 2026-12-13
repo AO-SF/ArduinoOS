@@ -38,8 +38,8 @@ mov r0 SyscallIdResizeFile32
 mov r2 newSize
 syscall
 
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp failure
 
 ; Exit

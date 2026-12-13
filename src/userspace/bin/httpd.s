@@ -84,24 +84,24 @@ label signalHandlerEnd
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 call strtoint
 store8 slot r0
 mov r1 r0
 mov r0 SyscallIdHwDeviceGetType
 syscall
-cmp r1 r0 SyscallHwDeviceTypeWinc1500
-skipeq r1
+
+skipeq r0 SyscallHwDeviceTypeWinc1500
 jmp noDevice
 
 ; Grab dir
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 store16 dirPtr r0
 
@@ -111,12 +111,12 @@ store16 port r0
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp portDone
 call strtoint
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 store16 port r0
 label portDone
@@ -128,8 +128,8 @@ load16 r2 port
 syscall
 store16 listenNum r0
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp listenFailed
 mov r0 devPath
 mov r1 devPathStr
@@ -139,8 +139,8 @@ mov r0 devPath
 mov r1 FdModeRO
 call fopen
 store8 listenFd r0
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp listenFailed
 
 mov r0 listeningStr
@@ -158,8 +158,8 @@ mov r2 0
 mov r3 buf
 mov r4 1
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp listenerClosed
 load8 r0 buf
 store8 connNum r0
@@ -173,8 +173,8 @@ mov r0 devPath
 mov r1 FdModeRW
 call fopen
 store8 connFd r0
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp connDone
 
 ; Read request line (e.g. 'GET /index.html HTTP/1.1')
@@ -183,16 +183,16 @@ mov r1 0
 mov r2 line
 mov r3 LineMax
 call fgets
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp connDone
 ; Only GET is supported
 mov r0 line
 mov r1 getStr
 mov r2 4
 call memcmp
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp badRequest
 ; Terminate path at the first space, '?', CR or newline (and the query string after any '?' likewise)
 mov r1 0
@@ -202,17 +202,17 @@ inc4 r0
 label pathEndLoop
 load8 r1 r0
 mov r2 ' '
-cmp r2 r1 r2
-skipneq r2
+
+skipneq r1 r2
 jmp pathEndFound
 cmp r2 r1 '?'
 skipneq r2
 jmp pathQuery
-cmp r2 r1 '\r'
-skipneq r2
+
+skipneq r1 '\r'
 jmp pathEndFound
-cmp r2 r1 '\n'
-skipneq r2
+
+skipneq r1 '\n'
 jmp pathEndFound
 cmp r2 r1 r1
 skipneqz r2
@@ -232,14 +232,14 @@ store16 queryPtr r0
 label queryEndLoop
 load8 r1 r0
 mov r2 ' '
-cmp r2 r1 r2
-skipneq r2
+
+skipneq r1 r2
 jmp queryEndFound
-cmp r2 r1 '\r'
-skipneq r2
+
+skipneq r1 '\r'
 jmp queryEndFound
-cmp r2 r1 '\n'
-skipneq r2
+
+skipneq r1 '\n'
 jmp queryEndFound
 cmp r2 r1 r1
 skipneqz r2
@@ -266,12 +266,12 @@ skipeq r2
 jmp badRequest
 label dotDotLoop
 load8 r1 r0
-cmp r2 r1 r1
-skipneqz r2
+
+skipneq r1 0
 jmp dotDotDone
 inc r0
-cmp r2 r1 '.'
-skipeq r2
+
+skipeq r1 '.'
 jmp dotDotLoop
 load8 r1 r0
 cmp r2 r1 '.'
@@ -287,15 +287,15 @@ mov r1 0
 mov r2 fullPath ; (used as a scratch buffer)
 mov r3 LineMax
 call fgets
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp headersDone
 load8 r0 fullPath
-cmp r1 r0 '\r'
-skipneq r1
+
+skipneq r0 '\r'
 jmp headersDone
-cmp r1 r0 '\n'
-skipneq r1
+
+skipneq r0 '\n'
 jmp headersDone
 jmp headerLoop
 label headersDone
@@ -310,8 +310,8 @@ call strlen
 pop16 r1
 add r0 r0 r1
 add r0 r0 11
-cmp r1 r0 FullPathMax
-skipgt r1
+
+skipgt r0 FullPathMax
 jmp fullPathFits
 jmp badRequest
 label fullPathFits
@@ -330,8 +330,8 @@ mov r1 fullPath
 add r0 r0 r1
 dec r0
 load8 r0 r0
-cmp r1 r0 '/'
-skipeq r1
+
+skipeq r0 '/'
 jmp fullPathDone
 mov r0 fullPath
 mov r1 indexStr
@@ -344,8 +344,8 @@ inc4 r0
 mov r1 cgiPrefixStr
 mov r2 9
 call memcmp
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp runCgi
 
 ; Open file
@@ -353,8 +353,8 @@ mov r0 fullPath
 mov r1 FdModeRO
 call fopen
 store8 fileFd r0
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp notFound
 
 ; Send headers, with content type based on the extension
@@ -364,14 +364,14 @@ mov r0 fullPath
 mov r1 '.'
 call strrchr
 mov r4 r0
-cmp r0 r4 r4
-skipneqz r0
+
+skipneq r4 0
 jmp typeDefault
 mov r3 typeTable
 label typeLoop
 load8 r0 r3
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp typeDefault
 push16 r3
 push16 r4
@@ -383,17 +383,17 @@ pop16 r3
 label typeSkipExt
 load8 r1 r3
 inc r3
-cmp r1 r1 r1
-skipeqz r1
+
+skipeq r1 0
 jmp typeSkipExt
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp typeFound
 label typeSkipType
 load8 r1 r3
 inc r3
-cmp r1 r1 r1
-skipeqz r1
+
+skipeq r1 0
 jmp typeSkipType
 jmp typeLoop
 label typeFound
@@ -417,8 +417,8 @@ mov r2 fileOffset
 mov r3 buf
 mov r4 BufSize
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp sendDone
 push16 r0
 mov r1 r0
@@ -432,8 +432,8 @@ mov r3 buf
 push16 r4
 syscall
 pop16 r4
-cmp r1 r0 r4
-skipneq r1
+
+skipneq r0 r4
 jmp sendLoop ; whole buffer written - otherwise connection lost
 label sendDone
 load8 r0 fileFd
@@ -450,8 +450,8 @@ label runCgi
 mov r0 SyscallIdFileExists
 mov r1 fullPath
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp notFound
 ; Check the arguments fit after the path
 mov r0 fullPath
@@ -467,8 +467,8 @@ pop16 r1
 push16 r1
 add r0 r0 r1
 inc r0
-cmp r1 r0 FullPathMax
-skipgt r1
+
+skipgt r0 FullPathMax
 jmp cgiArgsFit
 pop16 r0
 jmp badRequest
@@ -489,8 +489,8 @@ inc r1
 cmp r3 r2 r2
 skipneqz r3
 jmp cgiCopyEnd
-cmp r3 r2 '&'
-skipeq r3
+
+skipeq r2 '&'
 jmp cgiCopyChar
 mov r2 0 ; '&' ends an argument
 inc r4
@@ -512,11 +512,11 @@ call connPuts
 ; Run it in a child, with stdout replaced by the connection
 mov r0 SyscallIdFork
 syscall
-cmp r1 r0 PidMax
-skipneq r1
+
+skipneq r0 PidMax
 jmp cgiFailed
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp cgiChild
 ; Parent - wait for it to finish, then close the connection
 pop8 r1
@@ -586,12 +586,12 @@ label exitClose
 call connClose
 load16 r0 listenNum
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp exitFailure
 load8 r0 listenFd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp exitCloseNoFile
 call fclose
 label exitCloseNoFile
@@ -628,8 +628,8 @@ cmp r1 r0 255
 skipneq r1
 ret
 load8 r0 connFd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp connCloseNoFile
 call fclose
 label connCloseNoFile
@@ -648,22 +648,22 @@ ret
 label queryCharAllowed
 mov r1 r0
 mov r0 1
-cmp r2 r1 'a'
-skipge r2
+
+skipge r1 'a'
 jmp queryCharNotLower
 cmp r2 r1 'z'
 skipgt r2
 ret
 label queryCharNotLower
-cmp r2 r1 'A'
-skipge r2
+
+skipge r1 'A'
 jmp queryCharNotUpper
 cmp r2 r1 'Z'
 skipgt r2
 ret
 label queryCharNotUpper
-cmp r2 r1 '0'
-skipge r2
+
+skipge r1 '0'
 jmp queryCharNotDigit
 cmp r2 r1 '9'
 skipgt r2

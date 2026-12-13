@@ -110,11 +110,11 @@ store16 r1 r0
 ; Parse arguments: ed [-s] FILE
 mov r0 SyscallIdArgc
 syscall
-cmp r1 r0 2
-skipneq r1
+
+skipneq r0 2
 jmp edArgsOne
-cmp r1 r0 3
-skipeq r1
+
+skipeq r0 3
 jmp edUsage
 ; Three arguments - the first must be -s
 mov r0 SyscallIdArgvN
@@ -149,8 +149,8 @@ store16 pathPtr r0
 mov r0 SyscallIdIsDir
 load16 r1 pathPtr
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edNotDir
 mov r0 errIsDirStr
 jmp edFatal
@@ -160,8 +160,8 @@ label edNotDir
 mov r0 SyscallIdFileExists
 load16 r1 pathPtr
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edNewFile
 
 ; Existing file - check its size, open it and count lines
@@ -169,8 +169,8 @@ mov r0 SyscallIdGetFileLen
 load16 r1 pathPtr
 syscall
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp edTooLarge
 mov r1 fileLen
 store16 r1 r0
@@ -178,8 +178,8 @@ call edOpen
 call edCheckReadOnly
 call edCountLines
 load8 r0 silent
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp edStart
 load16 r0 fileLen
 call putdec
@@ -192,8 +192,8 @@ mov r0 0
 store16 fileLen r0
 store16 lineCount r0
 load8 r0 silent
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp edStart
 mov r0 newFileStr
 call puts0
@@ -206,8 +206,8 @@ store16 cur r0
 label edLoop
 store16 savedSp r6
 load8 r0 promptOn
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edLoopRead
 mov r0 '*'
 call putc0
@@ -217,8 +217,8 @@ mov r1 stdinOffset
 mov r2 line
 mov r3 LineMax
 call fgets32
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp edQuit ; end of input
 mov r1 r0
 mov r0 stdinOffset
@@ -253,8 +253,8 @@ load16 r6 savedSp
 mov r0 questionStr
 call puts0
 load8 r0 verbose
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edLoop
 load16 r0 errPtr
 call puts0
@@ -281,8 +281,8 @@ jmp edFail
 ; Quit, flushing the file (e.g. so that it is written to an SD card)
 label edQuit
 load8 r0 fd
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edQuitExit
 mov r0 SyscallIdFlush
 load16 r1 pathPtr
@@ -313,15 +313,15 @@ mov r0 2
 mov r1 naddr
 store8 r1 r0
 call edParseAddr
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp edCmdChar
 store16 addr2 r0
 jmp edCmdChar
 label edCmdAddrs
 call edParseAddr
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp edCmdChar
 store16 addr1 r0
 store16 addr2 r0
@@ -329,8 +329,8 @@ mov r0 1
 store8 naddr r0
 load16 r0 parsePtr
 load8 r1 r0
-cmp r2 r1 ','
-skipeq r2
+
+skipeq r1 ','
 jmp edCmdChar
 inc r0
 store16 parsePtr r0
@@ -338,25 +338,25 @@ mov r0 2
 mov r1 naddr
 store8 r1 r0
 call edParseAddr
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp edCmdChar
 store16 addr2 r0
 label edCmdChar
 ; Grab command character (advancing past it unless at the end)
 load16 r1 parsePtr
 load8 r0 r1
-cmp r2 r0 r0
-skipneqz r2
+
+skipneq r0 0
 jmp edCmdNone
 inc r1
 mov r2 parsePtr
 store16 r2 r1
-cmp r1 r0 'p'
-skipneq r1
+
+skipneq r0 'p'
 jmp edCmdP
-cmp r1 r0 'n'
-skipneq r1
+
+skipneq r0 'n'
 jmp edCmdN
 cmp r1 r0 'd'
 skipneq r1
@@ -370,14 +370,14 @@ jmp edCmdI
 cmp r1 r0 'c'
 skipneq r1
 jmp edCmdC
-cmp r1 r0 's'
-skipneq r1
+
+skipneq r0 's'
 jmp edCmdS
 cmp r1 r0 '='
 skipneq r1
 jmp edCmdEq
-cmp r1 r0 'w'
-skipneq r1
+
+skipneq r0 'w'
 jmp edCmdW
 cmp r1 r0 'q'
 skipneq r1
@@ -400,8 +400,8 @@ jmp edFail
 ; No command: print the addressed line (or the next line, if no address) and make it current
 label edCmdNone
 load8 r0 naddr
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp edCmdNoneAddr
 load16 r0 cur
 inc r0
@@ -409,12 +409,12 @@ jmp edCmdNoneCheck
 label edCmdNoneAddr
 load16 r0 addr2
 label edCmdNoneCheck
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp edFailAddr
 load16 r1 lineCount
-cmp r1 r0 r1
-skiple r1
+
+skiple r0 r1
 jmp edFailAddr
 store16 cur r0
 mov r1 0
@@ -439,8 +439,8 @@ load16 r0 cmdK
 call edPrintLine
 load16 r0 cmdK
 load16 r1 addr2
-cmp r1 r0 r1
-skiplt r1
+
+skiplt r0 r1
 jmp edCmdPrintDone
 inc r0
 store16 cmdK r0
@@ -477,8 +477,8 @@ jmp edInput
 label edCmdI
 call edCheckEnd
 call edSingleAddr
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 inc r0 ; (0i means before the first line)
 jmp edInput
 
@@ -495,8 +495,8 @@ jmp edInput
 label edCmdEq
 call edCheckEnd
 load8 r0 naddr
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp edCmdEqAddr
 load16 r0 lineCount
 jmp edCmdEqPrint
@@ -525,8 +525,8 @@ label edCmdWNoQ
 call edCheckEnd
 label edCmdWWrite
 load8 r0 fd
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edCmdWPrint
 mov r0 SyscallIdFlush
 load16 r1 pathPtr
@@ -589,18 +589,18 @@ call edDefaultRange
 ; Split command into pattern and replacement, at the delimiter (the character after the s)
 load16 r0 parsePtr
 load8 r4 r0 ; delimiter
-cmp r1 r4 r4
-skipneqz r1
+
+skipneq r4 0
 jmp edFailNoPat
 inc r0
 store16 sPat r0
 label edCmdSPat
 load8 r1 r0
-cmp r2 r1 r1
-skipneqz r2
+
+skipneq r1 0
 jmp edFailNoPat
-cmp r2 r1 r4
-skipneq r2
+
+skipneq r1 r4
 jmp edCmdSPatEnd
 inc r0
 jmp edCmdSPat
@@ -611,11 +611,11 @@ inc r0
 store16 sRepl r0
 label edCmdSRepl
 load8 r1 r0
-cmp r2 r1 r1
-skipneqz r2
+
+skipneq r1 0
 jmp edCmdSFlags
-cmp r2 r1 r4
-skipneq r2
+
+skipneq r1 r4
 jmp edCmdSReplEnd
 inc r0
 jmp edCmdSRepl
@@ -640,8 +640,8 @@ store16 r1 r0
 call edCheckEnd
 load16 r0 sPat
 load8 r1 r0
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp edFailNoPat
 call strlen
 store16 sPatLen r0
@@ -666,8 +666,8 @@ load16 r1 sIdx
 add r0 r0 r1
 load16 r1 sPat
 call edFindSub
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp edCmdSNext
 ; Replace this occurrence (in the file), keeping the line's start offset cached
 mov r1 text
@@ -687,8 +687,8 @@ store16 cacheOff r0
 mov r0 1
 store8 sMatched r0
 load8 r0 sG
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edCmdSNext
 ; Global - search again after the replacement
 load16 r0 sIdx
@@ -724,20 +724,20 @@ ret
 ; edDefaultRange - uses the current line if no addresses were given, then checks 1<=addr1<=addr2<=lineCount
 label edDefaultRange
 load8 r0 naddr
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp edCheckRange
 load16 r0 cur
 store16 addr1 r0
 store16 addr2 r0
 label edCheckRange
 load16 r0 addr1
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp edFailAddr
 load16 r1 addr2
-cmp r2 r0 r1
-skiple r2
+
+skiple r0 r1
 jmp edFailAddr
 load16 r0 lineCount
 cmp r2 r1 r0
@@ -748,8 +748,8 @@ ret
 ; r0=edSingleAddr() - the addressed line (or the current line), which may be 0, failing if past the end
 label edSingleAddr
 load8 r0 naddr
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp edSingleAddrGiven
 load16 r0 cur
 jmp edSingleAddrCheck
@@ -765,8 +765,8 @@ ret
 ; edCheckWritable - fails if the file is read-only, and creates it if new
 label edCheckWritable
 load8 r0 readOnly
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edCheckWritableNotRO
 mov r0 errReadOnlyStr
 jmp edFail
@@ -817,15 +817,15 @@ call edLineOffset
 store16 inOff r0
 ; If inserting at the end of a file whose last line has no newline, add one first
 load16 r1 fileLen
-cmp r2 r0 r1
-skipeq r2
+
+skipeq r0 r1
 jmp edInputStart
 cmp r2 r1 r1
 skipneqz r2
 jmp edInputStart
 call edLastIsNewline
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp edInputStart
 load16 r0 fileLen
 mov r1 0
@@ -843,8 +843,8 @@ mov r1 stdinOffset
 mov r2 line
 mov r3 LineMax
 call fgets32
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp edInputEof
 store16 inLen r0
 mov r1 r0
@@ -852,8 +852,8 @@ mov r0 stdinOffset
 call int32add16
 ; Turn a CR LF line ending (e.g. from telnet) into LF
 load16 r0 inLen
-cmp r1 r0 2
-skipge r1
+
+skipge r0 2
 jmp edInputNoCr
 mov r1 line
 add r1 r1 r0
@@ -877,13 +877,13 @@ store16 inLen r0
 label edInputNoCr
 ; A line of just '.' ends input
 load8 r0 inAtStart
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edInputInsert
 mov r0 line
 load8 r1 r0
-cmp r2 r1 '.'
-skipeq r2
+
+skipeq r1 '.'
 jmp edInputInsert
 inc r0
 load8 r1 r0
@@ -909,8 +909,8 @@ mov r0 line
 add r0 r0 r1
 dec r0
 load8 r0 r0
-cmp r1 r0 '\n'
-skipneq r1
+
+skipneq r0 '\n'
 jmp edInputLineDone
 mov r0 0
 store8 inAtStart r0
@@ -921,8 +921,8 @@ jmp edInputLoop
 label edInputEof
 ; End of input part way through a line - end it
 load8 r0 inAtStart
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp edInputDone
 load16 r0 inOff
 mov r1 0
@@ -961,36 +961,36 @@ ret
 label edParseAddr
 load16 r0 parsePtr
 load8 r1 r0
-cmp r2 r1 '0'
-skipge r2
+
+skipge r1 '0'
 jmp edPANotDigit
-cmp r2 r1 '9'
-skiple r2
+
+skiple r1 '9'
 jmp edPANotDigit
 call edParseNum
 jmp edPAOffsets
 label edPANotDigit
-cmp r2 r1 '.'
-skipeq r2
+
+skipeq r1 '.'
 jmp edPANotDot
 inc r0
 store16 parsePtr r0
 load16 r0 cur
 jmp edPAOffsets
 label edPANotDot
-cmp r2 r1 '$'
-skipeq r2
+
+skipeq r1 '$'
 jmp edPANotDollar
 inc r0
 store16 parsePtr r0
 load16 r0 lineCount
 jmp edPAOffsets
 label edPANotDollar
-cmp r2 r1 '/'
-skipneq r2
+
+skipneq r1 '/'
 jmp edPASearch
-cmp r2 r1 '+'
-skipneq r2
+
+skipneq r1 '+'
 jmp edPARelative
 cmp r2 r1 '-'
 skipneq r2
@@ -1005,8 +1005,8 @@ store16 paVal r0
 label edPAOffsetLoop
 load16 r0 parsePtr
 load8 r1 r0
-cmp r2 r1 '+'
-skipneq r2
+
+skipneq r1 '+'
 jmp edPAOffsetSign
 cmp r2 r1 '-'
 skipeq r2
@@ -1017,11 +1017,11 @@ inc r0
 store16 parsePtr r0
 load8 r1 r0
 mov r0 1 ; (a sign without a number means 1)
-cmp r2 r1 '0'
-skipge r2
+
+skipge r1 '0'
 jmp edPAOffsetApply
-cmp r2 r1 '9'
-skiple r2
+
+skiple r1 '9'
 jmp edPAOffsetApply
 call edParseNum
 label edPAOffsetApply
@@ -1048,11 +1048,11 @@ inc r0
 store16 paPat r0
 label edPASearchEnd
 load8 r1 r0
-cmp r2 r1 r1
-skipneqz r2
+
+skipneq r1 0
 jmp edPASearchEndFound
-cmp r2 r1 '/'
-skipneq r2
+
+skipneq r1 '/'
 jmp edPASearchSlash
 inc r0
 jmp edPASearchEnd
@@ -1064,8 +1064,8 @@ label edPASearchEndFound
 store16 parsePtr r0
 load16 r0 paPat
 load8 r0 r0
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edFailNoPat
 load16 r0 lineCount
 store16 paCount r0
@@ -1073,24 +1073,24 @@ load16 r0 cur
 store16 paK r0
 label edPASearchLoop
 load16 r0 paCount
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp edFailNoMatch
 dec r0
 store16 paCount r0
 load16 r0 paK
 inc r0
 load16 r1 lineCount
-cmp r1 r0 r1
-skiple r1
+
+skiple r0 r1
 mov r0 1
 store16 paK r0
 call edReadLine
 mov r0 text
 load16 r1 paPat
 call edFindSub
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp edPASearchLoop
 load16 r0 paK
 jmp edPAOffsets
@@ -1131,8 +1131,8 @@ cmp r3 r4 r4
 skipneqz r3
 ret ; end of needle - found at r0
 load8 r3 r1
-cmp r3 r3 r4
-skipeq r3
+
+skipeq r3 r4
 jmp edFindSubNext
 inc r1
 inc r2
@@ -1152,8 +1152,8 @@ ret
 label edPrintLine
 store16 cmdK r0
 load8 r1 plNum
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp edPrintLineText
 call putdec
 mov r0 9 ; tab
@@ -1176,8 +1176,8 @@ skipneq r2
 jmp edPrintLineDone
 sub r1 r1 r0
 mov r2 LineLenMax
-cmp r3 r1 r2
-skiple r3
+
+skiple r1 r2
 mov r1 r2
 push16 r1
 call edReadText
@@ -1218,8 +1218,8 @@ call edLineOffset
 load16 r1 rlStart
 sub r1 r0 r1
 store16 rlLen r1
-cmp r2 r1 LineLenMax
-skiple r2
+
+skiple r1 LineLenMax
 jmp edReadLineLong
 load16 r0 rlStart
 call edReadText
@@ -1249,8 +1249,8 @@ label edLineOffset
 store16 loN r0
 load16 r1 cacheLine
 load16 r2 cacheOff
-cmp r3 r0 r1
-skiplt r3
+
+skiplt r0 r1
 jmp edLOStore
 mov r1 1
 mov r2 0
@@ -1272,8 +1272,8 @@ cmp r2 r1 r1
 skipneqz r2
 jmp edLOEnd
 mov r2 LineLenMax
-cmp r3 r1 r2
-skiple r3
+
+skiple r1 r2
 mov r1 r2
 push16 r1
 call edReadText
@@ -1282,8 +1282,8 @@ pop16 r1
 mov r0 0
 load16 r2 loL
 label edLOScan
-cmp r3 r0 r1
-skipneq r3
+
+skipneq r0 r1
 jmp edLOChunkDone
 mov r3 text
 add r3 r3 r0
@@ -1384,8 +1384,8 @@ cmp r2 r1 r1
 skipneqz r2
 jmp edCountLinesEnd
 mov r2 LineLenMax
-cmp r3 r1 r2
-skiple r3
+
+skiple r1 r2
 mov r1 r2
 push16 r1
 call edReadText
@@ -1427,15 +1427,15 @@ mov r0 SyscallIdOpen
 load16 r1 pathPtr
 mov r2 FdModeRW
 syscall
-cmp r1 r0 r0
-skipeqz r1
+
+skipeq r0 0
 jmp edOpenDone
 mov r0 SyscallIdOpen
 load16 r1 pathPtr
 mov r2 FdModeRO
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp edOpenFail
 mov r1 1
 mov r2 readOnly
@@ -1475,8 +1475,8 @@ ret
 label edResize
 store16 resizeSize r0
 load8 r1 fd
-cmp r0 r1 r1
-skipneqz r0
+
+skipneq r1 0
 jmp edResizeClosed
 mov r0 SyscallIdClose
 syscall
@@ -1508,12 +1508,12 @@ jmp edReplaceNotGrow
 sub r3 r3 r1
 load16 r0 fileLen
 add r1 r0 r3
-cmp r2 r1 r0
-skipgt r2
+
+skipgt r1 r0
 jmp edReplaceTooLarge
 mov r2 65535
-cmp r2 r1 r2
-skipneq r2
+
+skipneq r1 r2
 jmp edReplaceTooLarge
 mov r2 frFileLen
 store16 r2 r1
@@ -1527,12 +1527,12 @@ load16 r1 frOld
 add r0 r0 r1
 load16 r1 frSrc
 sub r1 r1 r0
-cmp r2 r1 r1
-skipneqz r2
+
+skipneq r1 0
 jmp edReplaceGrowDone
 mov r2 LineLenMax
-cmp r3 r1 r2
-skiple r3
+
+skiple r1 r2
 mov r1 r2
 load16 r2 frSrc
 sub r2 r2 r1

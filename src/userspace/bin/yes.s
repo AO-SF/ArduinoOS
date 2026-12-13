@@ -15,8 +15,8 @@ mov r1 1
 syscall
 
 ; If no argument, use standard one instead
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 mov r0 standardMsg
 
 ; Print argument repeatedly (r0 contains ptr to string)

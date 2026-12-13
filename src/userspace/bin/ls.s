@@ -46,8 +46,8 @@ store8 r1 r0
 
 ; Check for bad fd
 load8 r0 queryDirFd
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp error
 
 ; Read path back from fd (to handle user passing relative paths for example)
@@ -74,8 +74,8 @@ syscall
 inc r2
 
 ; End of children?
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp success
 
 push8 r2

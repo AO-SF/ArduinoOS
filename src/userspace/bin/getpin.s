@@ -25,8 +25,8 @@ call strtopin
 ; Bad pin?
 push8 r0
 call pinvalid
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp badPin ; no need to restore stack as we exit shortly after
 pop8 r0
 

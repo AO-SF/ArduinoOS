@@ -35,8 +35,8 @@ mov r1 r0
 mov r0 SyscallIdMkdir
 syscall
 pop16 r1
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp next
 
 ; Failed - print error and remember to exit with failure

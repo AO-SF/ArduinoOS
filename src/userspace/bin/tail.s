@@ -43,8 +43,8 @@ push16 r0
 mov r1 dashNStr
 call strcmp
 pop16 r1
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp parseCount
 store16 pathPtr r1
 jmp parseDone
@@ -86,8 +86,8 @@ store8 skipLast r1
 
 ; No lines wanted?
 load16 r0 linesLeft
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp done
 
 ; Read chunks backwards until enough newlines have been seen, or the start is reached
@@ -95,16 +95,16 @@ label chunkLoop
 ; chunkLen=min(ChunkSize, pos)
 mov r0 pos
 call int32getUpper16
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp chunkFull
 mov r0 pos
 call int32getLower16
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp printFrom ; at start of file (pos is 0)
-cmp r1 r0 ChunkSize
-skipge r1
+
+skipge r0 ChunkSize
 jmp chunkLenSet
 label chunkFull
 mov r0 ChunkSize
@@ -132,24 +132,24 @@ mov r1 skipLast
 mov r0 0
 store8 r1 r0
 label scanLoop
-cmp r0 r3 r3
-skipneqz r0
+
+skipneq r3 0
 jmp chunkLoop ; finished this chunk
 dec r3
 mov r0 buf
 add r0 r0 r3
 load8 r0 r0
 mov r1 '\n'
-cmp r0 r0 r1
-skipeq r0
+
+skipeq r0 r1
 jmp scanLoop
 ; newline - is this the start of the last line we want?
 mov r1 linesLeft
 load16 r0 r1
 dec r0
 store16 r1 r0
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp scanLoop
 ; yes - print from just after it
 inc r3
@@ -178,8 +178,8 @@ mov r1 FdStdout
 mov r2 0
 mov r3 buf
 syscall
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp printFrom
 
 label done

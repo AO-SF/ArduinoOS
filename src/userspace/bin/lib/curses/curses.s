@@ -34,8 +34,8 @@ ret
 
 ; cursesCursorSetVisible (r0=boolean visible value)
 label cursesCursorSetVisible
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp cursesCursorHide
 jmp cursesCursorShow
 

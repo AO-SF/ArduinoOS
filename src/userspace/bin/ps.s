@@ -56,8 +56,8 @@ mov r0 0
 label loopstart
 
 ; Hit max pid?
-cmp r1 r0 PidMax
-skiplt r1
+
+skiplt r0 PidMax
 jmp loopend
 
 ; Call psPid to get and print data for this process (if any)

@@ -10,8 +10,8 @@ label lockwaitloopstart
 pop16 r0
 push16 r0
 call lockwaittry
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp lockwaitloopstart
 pop16 r0 ; restore stack
 ret

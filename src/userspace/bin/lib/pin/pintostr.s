@@ -9,12 +9,12 @@ label pintostrDigitalLoop
 mov r3 pinNamesDigitalArray
 add r3 r3 r2
 load8 r3 r3
-cmp r3 r3 r1
-skipneq r3
+
+skipneq r3 r1
 jmp pintostrDigitalFound
 inc r2
-cmp r3 r2 pinNamesDigitalCount
-skipge r3
+
+skipge r2 pinNamesDigitalCount
 jmp pintostrDigitalLoop
 ; Search analogue table
 mov r2 0
@@ -22,8 +22,8 @@ label pintostrAnalogueLoop
 mov r3 pinNamesAnalogueArray
 add r3 r3 r2
 load8 r3 r3
-cmp r3 r3 r1
-skipneq r3
+
+skipneq r3 r1
 jmp pintostrAnalogueFound
 inc r2
 cmp r3 r2 pinNamesAnalogueCount

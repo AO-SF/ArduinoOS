@@ -72,24 +72,24 @@ label signalHandlerEnd
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 call strtoint
 store8 slot r0
 mov r1 r0
 mov r0 SyscallIdHwDeviceGetType
 syscall
-cmp r1 r0 SyscallHwDeviceTypeWinc1500
-skipeq r1
+
+skipeq r0 SyscallHwDeviceTypeWinc1500
 jmp noDevice
 
 ; Grab URL argument (into r4 for parsing)
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 mov r4 r0
 
@@ -100,8 +100,8 @@ mov r1 httpsStr
 mov r2 8
 call memcmp
 pop16 r4
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp httpsUnsupported
 
 ; Skip optional http://
@@ -111,22 +111,22 @@ mov r1 httpStr
 mov r2 7
 call memcmp
 pop16 r4
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 inc7 r4
 
 ; Copy host (up to ':', '/' or end) - r4 is the URL pointer, r3 the host pointer
 mov r3 host
 label hostLoop
 load8 r0 r4
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp hostEnd
-cmp r1 r0 ':'
-skipneq r1
+
+skipneq r0 ':'
 jmp hostEnd
-cmp r1 r0 '/'
-skipneq r1
+
+skipneq r0 '/'
 jmp hostEnd
 store8 r3 r0
 inc r3
@@ -134,34 +134,34 @@ inc r4
 mov r1 host
 mov r2 HostMax
 add r1 r1 r2
-cmp r1 r3 r1
-skiplt r1
+
+skiplt r3 r1
 jmp badUrl ; host too long
 jmp hostLoop
 label hostEnd
 mov r1 0
 store8 r3 r1
 mov r1 host
-cmp r1 r3 r1
-skipneq r1
+
+skipneq r3 r1
 jmp badUrl ; empty host
 
 ; Port (default 80)
 mov r2 80
 store16 port r2
 load8 r0 r4
-cmp r1 r0 ':'
-skipeq r1
+
+skipeq r0 ':'
 jmp portEnd
 inc r4
 mov r2 0 ; port value
 label portLoop
 load8 r0 r4
-cmp r1 r0 '0'
-skipge r1
+
+skipge r0 '0'
 jmp portLoopEnd
-cmp r1 r0 '9'
-skiple r1
+
+skiple r0 '9'
 jmp portLoopEnd
 mul r2 r2 10
 dec48 r0
@@ -169,19 +169,19 @@ add r2 r2 r0
 inc r4
 jmp portLoop
 label portLoopEnd
-cmp r1 r2 r2
-skipneqz r1
+
+skipneq r2 0
 jmp badUrl ; no or zero port
 store16 port r2
 label portEnd
 
 ; Path (default /)
 load8 r0 r4
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp pathRoot
-cmp r1 r0 '/'
-skipeq r1
+
+skipeq r0 '/'
 jmp badUrl ; junk after port
 store16 pathPtr r4
 jmp pathEnd
@@ -215,8 +215,8 @@ load16 r3 port
 syscall
 store16 sockNum r0
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp openFailed
 
 ; Build path of device file (e.g. /dev/tcp2) and open it
@@ -228,8 +228,8 @@ mov r0 devPath
 mov r1 FdModeRW
 call fopen
 store8 fd r0
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp fileFailed
 
 ; Send request (waits until connected)
@@ -252,8 +252,8 @@ mov r2 0
 mov r3 buf
 mov r4 BufSize
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp readDone
 store16 chunkLen r0
 mov r0 0
@@ -261,14 +261,14 @@ store16 chunkPos r0
 
 ; Still in headers? If so scan them a byte at a time
 load8 r0 inHeaders
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp writeRest
 label headerLoop
 load16 r0 chunkPos
 load16 r1 chunkLen
-cmp r1 r0 r1
-skiplt r1
+
+skiplt r0 r1
 jmp readLoop ; end of chunk
 mov r1 buf
 add r1 r1 r0
@@ -276,8 +276,8 @@ load8 r1 r1 ; r1 = byte
 inc r0
 store16 chunkPos r0
 ; newline?
-cmp r2 r1 '\n'
-skipeq r2
+
+skipeq r1 '\n'
 jmp headerNotNewline
 load8 r2 lineLen
 cmp r2 r2 r2
@@ -289,20 +289,20 @@ mov r3 1
 store8 lineNum r3
 jmp headerLoop
 label headerNotNewline
-cmp r2 r1 '\r'
-skipneq r2
+
+skipneq r1 '\r'
 jmp headerLoop
 ; status code is the 3 characters at 9-11 of the first line ('HTTP/1.x NNN')
 load8 r2 lineNum
-cmp r2 r2 r2
-skipeqz r2
+
+skipeq r2 0
 jmp headerCountChar
 load8 r2 lineLen
-cmp r3 r2 9
-skipge r3
+
+skipge r2 9
 jmp headerCountChar
-cmp r3 r2 11
-skiple r3
+
+skiple r2 11
 jmp headerCountChar
 load16 r3 status
 mul r3 r3 10
@@ -311,8 +311,8 @@ add r3 r3 r1
 store16 status r3
 label headerCountChar
 load8 r3 lineLen
-cmp r0 r3 255
-skipeq r0
+
+skipeq r3 255
 inc r3
 store8 lineLen r3
 jmp headerLoop
@@ -322,12 +322,12 @@ mov r1 0
 store8 inHeaders r1
 ; Check status is 2xx
 load16 r0 status
-cmp r1 r0 200
-skipge r1
+
+skipge r0 200
 jmp badStatus
 mov r1 299
-cmp r1 r0 r1
-skiple r1
+
+skiple r0 r1
 jmp badStatus
 
 ; Write rest of chunk (from chunkPos) to stdout
@@ -335,8 +335,8 @@ label writeRest
 load16 r3 chunkPos
 load16 r4 chunkLen
 sub r4 r4 r3
-cmp r1 r4 r4
-skipneqz r1
+
+skipneq r4 0
 jmp readLoop ; nothing left in this chunk
 mov r2 buf
 add r3 r3 r2
@@ -344,27 +344,27 @@ mov r0 SyscallIdWrite
 mov r1 FdStdout
 mov r2 0
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp done ; stdout gone (e.g. reader of a pipe has exited)
 jmp readLoop
 
 label readDone
 ; Connection closed - if we never got past the headers, find out why
 load8 r0 inHeaders
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp done
 mov r0 SyscallIdHwDeviceWinc1500SocketGetStatus
 load8 r1 slot
 load16 r2 sockNum
 syscall
 shr r0 r0 8
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp badResponse
-cmp r1 r0 255
-skipneq r1
+
+skipneq r0 255
 jmp dnsFailed
 ; sign extend 8 bit error code
 xor r0 r0 128
@@ -452,8 +452,8 @@ cmp r1 r0 r1
 skipneq r1
 ret
 load8 r0 fd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp cleanupNoFile
 call fclose
 label cleanupNoFile

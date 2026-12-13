@@ -35,19 +35,19 @@ store8 argIndex r1
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp useStdin
 mov r1 dashNStr
 call strcmp
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp parseFile
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp done ; '-n' without count
 call strtoint
 store16 linesLeft r0
@@ -59,8 +59,8 @@ label parseFile
 mov r0 SyscallIdArgvN
 load8 r1 argIndex
 syscall
-cmp r1 r0 r0
-skipeqz r1
+
+skipeq r0 0
 jmp gotPath
 label useStdin
 mov r0 dashStr
@@ -104,16 +104,16 @@ call int32set16
 ; Copy lines (or pieces of long lines) until enough lines or end of file
 label headLoop
 load16 r0 linesLeft
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp headLoopEnd
 load8 r0 fd
 mov r1 fileOffset
 mov r2 lineBuf
 mov r3 LineBufLen
 call fgets32
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp headLoopEnd
 ; advance offset
 push16 r0
@@ -129,16 +129,16 @@ mov r2 0
 mov r3 lineBuf
 syscall
 pop16 r4
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp done ; write failed (e.g. reader of our output has gone)
 ; complete line?
 mov r0 lineBuf
 add r0 r0 r4
 dec r0
 load8 r0 r0
-cmp r0 r0 '\n'
-skipeq r0
+
+skipeq r0 '\n'
 jmp headLoop
 load16 r0 linesLeft
 dec r0

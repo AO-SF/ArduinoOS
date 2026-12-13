@@ -46,8 +46,8 @@ aw passwordPtr 1
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 call strtoint
 store8 slot r0
@@ -56,16 +56,16 @@ store8 slot r0
 mov r1 r0
 mov r0 SyscallIdHwDeviceGetType
 syscall
-cmp r1 r0 SyscallHwDeviceTypeWinc1500
-skipeq r1
+
+skipeq r0 SyscallHwDeviceTypeWinc1500
 jmp noDevice
 
 ; Grab second argument - if none then just print status
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp statusOnly
 
 ; Disconnect?
@@ -94,8 +94,8 @@ load8 r1 slot
 load16 r2 ssidPtr
 load16 r3 passwordPtr
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp connectFailed
 
 ; Wait for result, checking once a second (up to ConnectTimeout seconds in total, across all attempts)
@@ -104,17 +104,17 @@ mov r0 1
 call sleep
 call getStatus
 and r0 r0 255
-cmp r1 r0 SyscallWinc1500StateOnline
-skipneq r1
+
+skipneq r0 SyscallWinc1500StateOnline
 jmp success
-cmp r1 r0 SyscallWinc1500StateDisconnected
-skipneq r1
+
+skipneq r0 SyscallWinc1500StateDisconnected
 jmp attemptFailed
 load8 r1 tries
 dec r1
 store8 tries r1
-cmp r1 r1 r1
-skipeqz r1
+
+skipeq r1 0
 jmp waitLoop
 
 ; Timed out
@@ -135,8 +135,8 @@ mov r0 attempts
 load8 r1 r0
 dec r1
 store8 r0 r1
-cmp r1 r1 r1
-skipeqz r1
+
+skipeq r1 0
 jmp connectAttempt
 
 label failure
@@ -153,8 +153,8 @@ label disconnect
 mov r0 SyscallIdHwDeviceWinc1500Disconnect
 load8 r1 slot
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp disconnectFailed
 mov r0 0
 call exit
@@ -202,8 +202,8 @@ jmp printStatusConnecting
 cmp r1 r0 SyscallWinc1500StateConnected
 skipneq r1
 jmp printStatusConnected
-cmp r1 r0 SyscallWinc1500StateOnline
-skipneq r1
+
+skipneq r0 SyscallWinc1500StateOnline
 jmp printStatusOnline
 
 ; Disconnected - print error code if any

@@ -11,8 +11,8 @@ mov r1 FdStdout
 mov r2 pathBuf
 syscall
 
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp print
 
 mov r0 1

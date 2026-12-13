@@ -49,8 +49,8 @@ call strtoint
 store16 max r0
 
 ; Bad maximum?
-cmp r1 r0 2
-skipge r1
+
+skipge r0 2
 jmp badMax
 
 ; Print start string to explain

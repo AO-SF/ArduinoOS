@@ -101,8 +101,8 @@ label pinsClearLoop
 store8 r0 r1
 inc r0
 dec r2
-cmp r3 r2 r2
-skipeqz r3
+
+skipeq r2 0
 jmp pinsClearLoop
 mov r1 3 ; arg number
 mov r2 pins ; pointer to current entry in pins array
@@ -149,8 +149,8 @@ pop8 r2 ; pop type id off stack
 pop8 r1 ; pop desired id/slot off stack
 mov r3 pins
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp failed
 
 ; Exit

@@ -56,8 +56,8 @@ label signalHandlerEnd
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 call strtoint
 store8 slot r0
@@ -65,16 +65,16 @@ store8 slot r0
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 store16 hostPtr r0
 
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 call strtoint
 store16 port r0
@@ -84,12 +84,12 @@ store16 waitMs r0
 mov r0 SyscallIdArgvN
 mov r1 4
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp waitArgDone
 call strtoint
-cmp r1 r0 WaitMax
-skiple r1
+
+skiple r0 WaitMax
 jmp usage
 store16 waitMs r0
 label waitArgDone
@@ -102,8 +102,8 @@ store16 waitMs r0
 mov r0 SyscallIdHwDeviceGetType
 load8 r1 slot
 syscall
-cmp r1 r0 SyscallHwDeviceTypeWinc1500
-skipeq r1
+
+skipeq r0 SyscallHwDeviceTypeWinc1500
 jmp noDevice
 
 ; Open connection
@@ -114,8 +114,8 @@ load16 r3 port
 syscall
 store16 sockNum r0
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp openFailed
 
 ; Build path of device file (e.g. /dev/tcp2)
@@ -129,8 +129,8 @@ mov r0 path
 mov r1 FdModeRW
 call fopen
 store8 fd r0
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp fileFailed
 
 ; Send each line of stdin as a datagram (writes wait until the socket is ready)
@@ -140,8 +140,8 @@ load16 r1 inOffset
 mov r2 buf
 mov r3 BufSize
 call fgets
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp done
 mov r4 r0
 load16 r2 inOffset
@@ -176,8 +176,8 @@ call timeNow
 load16 r1 lastRecvTime
 sub r0 r0 r1 ; elapsed ms (wrapping is fine as wait is at most 60s)
 load16 r1 waitMs
-cmp r1 r0 r1
-skipge r1
+
+skipge r0 r1
 jmp recvLoop
 jmp sendLoop
 
@@ -198,8 +198,8 @@ load8 r1 slot
 load16 r2 sockNum
 syscall
 shr r0 r0 8
-cmp r1 r0 255
-skipneq r1
+
+skipneq r0 255
 jmp dnsFailed
 ; sign extend 8 bit error code
 xor r0 r0 128
@@ -228,12 +228,12 @@ call exit
 label signalExit
 load16 r0 sockNum
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp signalExitNoSocket
 load8 r0 fd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp signalExitNoFile
 call fclose
 label signalExitNoFile

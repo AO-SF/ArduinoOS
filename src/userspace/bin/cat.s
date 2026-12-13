@@ -40,8 +40,8 @@ mov r0 SyscallIdArgvN
 syscall
 
 ; No arg found?
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp error
 
 ; Check for dash to mean use stdin
@@ -81,8 +81,8 @@ jmp catArgNSetupFdCommon
 ; Check valid fd stored
 label catArgNSetupFdCommon
 load8 r0 fd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp error
 
 ; Read data from file, printing to stdout
@@ -112,8 +112,8 @@ mov r0 SyscallIdWrite
 mov r3 pathBuf
 syscall
 
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp catArgNLoopEnd
 
 ; Advance to next block

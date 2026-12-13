@@ -25,8 +25,8 @@ call exit
 label start
 mov r0 SyscallIdGetPid
 syscall
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp error
 
 ; Register suicide signal handler
@@ -57,8 +57,8 @@ mov r1 shellPath
 call forkexec
 
 ; error forking?
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp error
 
 ; otherwise call waitpid with our own pid so that we sleep forever

@@ -50,15 +50,15 @@ store8 fd r1
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp showUsage
 
 ; Open disk (the kernel resolves relative paths)
 mov r1 FdModeRO
 call fopen
-cmp r1 r0 FdInvalid
-skipneq r1
+
+skipneq r0 FdInvalid
 jmp errorOpen
 
 ; Update fd
@@ -68,15 +68,15 @@ store8 fd r0
 load8 r0 fd
 mov r1 510
 call fgetc
-cmp r1 r0 MagicByte0
-skipeq r1
+
+skipeq r0 MagicByte0
 jmp errorMagicBytes
 
 load8 r0 fd
 mov r1 511
 call fgetc
-cmp r1 r0 MagicByte1
-skipeq r1
+
+skipeq r0 MagicByte1
 jmp errorMagicBytes
 
 ; Loop over 4 standard partition table entries
@@ -88,8 +88,8 @@ call fdiskPrintEntry
 pop8 r0
 ; Loop again or are we done?
 inc r0
-cmp r1 r0 4
-skipeq r1
+
+skipeq r0 4
 jmp partitionEntryLoopStart
 
 ; Exit (disk is closed automatically by OS if needed)
@@ -141,8 +141,8 @@ mov r2 entry
 mov r3 16 ; each entry is 16 bytes
 call fread
 mov r1 16
-cmp r0 r0 r1
-skipeq r0
+
+skipeq r0 r1
 jmp fdiskPrintEntryReadError
 
 ; Print attributes (byte 0)
@@ -216,8 +216,8 @@ mov r1 fdiskMemPrintSectorsPerGb
 call int32LessThan
 mov r1 r0
 pop16 r0
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp fdiskMemPrintGb
 ; Check for >=1mb
 push16 r0
@@ -225,8 +225,8 @@ mov r1 fdiskMemPrintSectorsPerMb
 call int32LessThan
 mov r1 r0
 pop16 r0
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp fdiskMemPrintMb
 ; Check for >=1kb
 push16 r0
@@ -234,8 +234,8 @@ mov r1 fdiskMemPrintSectorsPerKb
 call int32LessThan
 mov r1 r0
 pop16 r0
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp fdiskMemPrintKb
 ; Otherwise simply <1024 (so sectors=0 or 1)
 push16 r0

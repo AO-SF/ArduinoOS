@@ -39,8 +39,8 @@ call int32set32
 mov r0 int32puttimeScratchInt32A
 mov r1 Int32Const86400
 call int32LessThan
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp int32puttimeNoDays
 ; Yes we have days, divide to find how many
 mov r0 int32puttimeScratchInt32B
@@ -62,8 +62,8 @@ label int32puttimeNoDays
 mov r0 int32puttimeScratchInt32A
 mov r1 Int32Const3600
 call int32LessThan
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp int32puttimeNoHours
 ; Yes we have hours, divide to find how many
 mov r0 int32puttimeScratchInt32B
@@ -85,8 +85,8 @@ label int32puttimeNoHours
 mov r0 int32puttimeScratchInt32A
 mov r1 Int32Const60
 call int32LessThan
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp int32puttimeNoMinutes
 ; Yes we have minutes, divide to find how many
 mov r0 int32puttimeScratchInt32B

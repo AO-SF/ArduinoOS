@@ -2,8 +2,8 @@
 ; note: this was originally done with a loop but it is significantly faster unrolled and optimised
 label inttostr
 ; if padding flag set, simply jump straight to printing first digit
-cmp r2 r2 r2
-skipeqz r2
+
+skipeq r2 0
 jmp inttostrprint4
 ; check if single digit
 mov r2 10
@@ -12,18 +12,18 @@ skipge r4
 jmp inttostrprint0
 ; check if two digits
 mov r3 100
-cmp r4 r1 r3
-skipge r4
+
+skipge r1 r3
 jmp inttostrprint1
 ; check if three digits
 mul r3 r2 r3 ; shorter version of `mov r3 1000`
-cmp r4 r1 r3
-skipge r4
+
+skipge r1 r3
 jmp inttostrprint2
 ; check if four digits
 mul r2 r2 r3 ; shorter version of `mov r2 10000`
-cmp r4 r1 r2
-skipge r4
+
+skipge r1 r2
 jmp inttostrprint3
 ; else five digits
 ; print ten-thousands digit

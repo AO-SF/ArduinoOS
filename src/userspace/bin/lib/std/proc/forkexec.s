@@ -7,11 +7,11 @@ push16 r1
 ; call fork
 mov r0 SyscallIdFork
 syscall
-cmp r1 r0 PidMax
-skipneq r1
+
+skipneq r0 PidMax
 jmp forkexecerror
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp forkexecchild
 jmp forkexecsuccess
 ; child - exec given program with given args

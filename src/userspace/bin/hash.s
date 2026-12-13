@@ -40,8 +40,8 @@ mov r0 SyscallIdArgvN
 syscall
 
 ; No arg found?
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp done
 
 ; Open file (the kernel resolves relative paths)
@@ -53,8 +53,8 @@ syscall
 store8 fd r0
 
 ; Check for bad fd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp error
 
 ; Read data from file, printing to stdout

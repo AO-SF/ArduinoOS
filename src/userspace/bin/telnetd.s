@@ -65,24 +65,24 @@ label signalHandlerEnd
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 call strtoint
 store8 slot r0
 mov r1 r0
 mov r0 SyscallIdHwDeviceGetType
 syscall
-cmp r1 r0 SyscallHwDeviceTypeWinc1500
-skipeq r1
+
+skipeq r0 SyscallHwDeviceTypeWinc1500
 jmp noDevice
 
 ; Grab password
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 store16 passwordPtr r0
 
@@ -92,12 +92,12 @@ store16 port r0
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp portDone
 call strtoint
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 store16 port r0
 label portDone
@@ -109,8 +109,8 @@ load16 r2 port
 syscall
 store16 listenNum r0
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp listenFailed
 mov r0 devPath
 mov r1 devPathStr
@@ -120,8 +120,8 @@ mov r0 devPath
 mov r1 FdModeRO
 call fopen
 store8 listenFd r0
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp listenFailed
 
 mov r0 listeningStr
@@ -139,8 +139,8 @@ mov r2 0
 mov r3 line
 mov r4 1
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp listenerClosed
 load8 r0 line
 store8 connNum r0
@@ -154,8 +154,8 @@ mov r0 devPath
 mov r1 FdModeRW
 call fopen
 store8 connFd r0
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp connDone
 
 ; Ask for password
@@ -166,21 +166,21 @@ mov r1 0
 mov r2 line
 mov r3 LineMax
 call fgets
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp connDone
 ; Terminate at CR or newline
 mov r0 line
 label trimLoop
 load8 r1 r0
-cmp r2 r1 r1
-skipneqz r2
+
+skipneq r1 0
 jmp trimDone
-cmp r2 r1 '\r'
-skipneq r2
+
+skipneq r1 '\r'
 jmp trimDone
-cmp r2 r1 '\n'
-skipneq r2
+
+skipneq r1 '\n'
 jmp trimDone
 inc r0
 jmp trimLoop
@@ -192,8 +192,8 @@ mov r0 SyscallIdStrCmp
 mov r1 line
 load16 r2 passwordPtr
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp passwordOk
 mov r0 wrongPasswordStr
 call connPuts
@@ -212,11 +212,11 @@ call puts0
 ; Run shell in a child, with stdin and stdout replaced by the connection
 mov r0 SyscallIdFork
 syscall
-cmp r1 r0 PidMax
-skipneq r1
+
+skipneq r0 PidMax
 jmp forkFailed
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp shellChild
 
 ; Parent - wait for the shell to exit, then close the connection
@@ -272,12 +272,12 @@ label exitClose
 call connClose
 load16 r0 listenNum
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp exitFailure
 load8 r0 listenFd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp exitCloseNoFile
 call fclose
 label exitCloseNoFile
@@ -314,8 +314,8 @@ cmp r1 r0 255
 skipneq r1
 ret
 load8 r0 connFd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp connCloseNoFile
 call fclose
 label connCloseNoFile

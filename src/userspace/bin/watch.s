@@ -29,8 +29,8 @@ mov r1 1
 store8 quitFlag r1
 ; Check for child
 load8 r1 childPid
-cmp r2 r1 PidMax
-skipneq r2
+
+skipneq r1 PidMax
 jmp suicideHandlerEnd
 ; Pass suicide signal onto child
 mov r0 SyscallIdSignal
@@ -50,8 +50,8 @@ label start
 mov r0 SyscallIdArgc
 syscall
 mov r1 3
-cmp r0 r0 r1
-skipge r0
+
+skipge r0 r1
 jmp usage
 
 ; Store invalid PID in childPid in case suicide handle is invoked before we fork
@@ -83,8 +83,8 @@ label runCommand
 
 ; Told to quit by suicide handler?
 load8 r0 quitFlag
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp done
 
 ; Call fork
@@ -121,8 +121,8 @@ store8 childPid r1
 
 ; Told to quit by suicide handler?
 load8 r0 quitFlag
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp done
 
 ; Wait for given delay

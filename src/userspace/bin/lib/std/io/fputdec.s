@@ -35,8 +35,8 @@ pop16 r2 ; restore str addr
 pop8 r1 ; restore padLen
 mov r3 5
 sub r3 r3 r1
-cmp r1 r1 r1
-skipeqz r1 ; if padLen=0 then no padding
+
+skipeq r1 0 ; if padLen=0 then no padding
 add r2 r2 r3
 mov r1 0
 pop8 r0 ; restore fd
@@ -50,8 +50,8 @@ label putdecsigned
 ; Positive (upper bit 0)?
 mov r1 32768
 and r1 r0 r1
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp putdec; this will return from this function as well
 ; Negative - print minus sign
 push16 r0

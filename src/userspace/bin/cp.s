@@ -72,8 +72,8 @@ mov r0 SyscallIdResizeFile32
 mov r1 buf
 mov r2 fileOffset
 syscall
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp couldNotSizeDest
 
 ; Open dest
@@ -100,8 +100,8 @@ mov r2 fileOffset
 mov r3 buf
 mov r4 PathMax
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp cpCopyLoopEnd
 ; Write it, checking it was all written
 mov r4 r0
@@ -125,8 +125,8 @@ label cpCopyLoopEnd
 mov r0 fileOffset
 mov r1 sourceLen
 call int32Equal
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp couldNotRead
 
 ; Exit (note: no need to close files as they are reclaimed by the OS automatically)

@@ -30,8 +30,8 @@ require lib/std/proc/suicidehandler.s
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 store16 patternPtr r0
 call strlen
@@ -42,8 +42,8 @@ store8 matched r1
 ; No file arguments? Use stdin
 mov r0 SyscallIdArgc
 syscall
-cmp r1 r0 3
-skiplt r1
+
+skiplt r0 3
 jmp grepArgs
 mov r0 dashStr
 call grepPath
@@ -57,8 +57,8 @@ push8 r0
 mov r1 r0
 mov r0 SyscallIdArgvN
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp done
 call grepPath
 pop8 r0
@@ -97,8 +97,8 @@ push16 r1
 mov r0 SyscallIdOpen
 mov r2 FdModeRO
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp grepPathOpenError
 
 label grepPathGotFd
@@ -110,8 +110,8 @@ call int32set16
 ; Read lines until end of file
 label grepLineStart
 call grepReadPiece
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp grepEof
 ; Complete line? If so remove the newline and check it
 mov r1 lineBuf
@@ -132,8 +132,8 @@ store16 lineLen r0
 call grepCheckLine
 label grepSkipLoop
 call grepReadPiece
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp grepEof
 mov r1 lineBuf
 add r1 r1 r0

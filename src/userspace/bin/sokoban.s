@@ -35,8 +35,8 @@ jmp errorNoArg
 ; Read in level
 call levelRead
 
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp errorBadLevel
 
 ; Turn off echoing of input
@@ -61,8 +61,8 @@ call cursesSetPosXY
 ; wait for key press
 call cursesGetChar
 mov r1 256
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp inputLoop
 ; Parse key
 cmp r1 r0 'r'
@@ -71,17 +71,17 @@ jmp redraw
 cmp r1 r0 'q'
 skipneq r1
 jmp done
-cmp r1 r0 'a'
-skipneq r1
+
+skipneq r0 'a'
 jmp moveLeft
-cmp r1 r0 'd'
-skipneq r1
+
+skipneq r0 'd'
 jmp moveRight
-cmp r1 r0 'w'
-skipneq r1
+
+skipneq r0 'w'
 jmp moveUp
-cmp r1 r0 's'
-skipneq r1
+
+skipneq r0 's'
 jmp moveDown
 
 jmp inputLoop
@@ -135,14 +135,14 @@ pop8 r4
 pop8 r0
 
 ; EOF?
-cmp r1 r1 r1
-skipneqz r1
+
+skipneq r1 0
 jmp levelReadLoopEnd
 
 ; If player or player-on-goal, set playerX and Y
 load8 r1 scratchByte
-cmp r3 r1 '+'
-skipneq r3
+
+skipneq r1 '+'
 jmp levelReadLoopPlayerGoal
 cmp r3 r1 '@'
 skipneq r3
@@ -175,8 +175,8 @@ load8 r3 scratchByte
 store8 r1 r3
 
 ; newline?
-cmp r1 r3 '\n'
-skipeq r1
+
+skipeq r3 '\n'
 jmp levelReadLoopNotNewline
 inc r4 ; advance current row
 mov r5 0 ; reset x
@@ -229,8 +229,8 @@ pop8 r3
 pop8 r0
 
 ; end of row?
-cmp r1 r0 '\n'
-skipeq r1
+
+skipeq r0 '\n'
 jmp levelDrawXContinue
 ; end of level? (0 length row)
 cmp r1 r3 r3
@@ -281,8 +281,8 @@ skipeq r3
 jmp levelLoadCellAdjustedRet
 ; this is the players cell - update r2
 mov r0 ' '
-cmp r0 r0 r2
-skipeq r0
+
+skipeq r0 r2
 jmp levelLoadCellAdjustedPlayerOnGoal
 mov r2 '@'
 jmp levelLoadCellAdjustedRet
@@ -321,12 +321,12 @@ ret
 label levelDrawUpdateCellRawPrint
 mov r2 r0
 mov r0 cellColourStrGrey
-cmp r1 r2 '+'
-skiplt r1
+
+skiplt r2 '+'
 mov r0 cellColourStrYellow
 mov r1 '*'
-cmp r1 r1 r2
-skipneq r1
+
+skipneq r1 r2
 mov r0 cellColourStrGreen
 mov r1 '$'
 cmp r1 r1 r2
@@ -350,11 +350,11 @@ skipneq r1
 jmp inputLoop
 ; if floor or goal (without box) then we can move here
 mov r1 ' '
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp moveLeftMovePlayer
-cmp r1 r0 '.'
-skipneq r1
+
+skipneq r0 '.'
 jmp moveLeftMovePlayer
 ; otherwise we have a box or box on a goal
 ; need to check the next cell again
@@ -363,19 +363,19 @@ dec2 r0
 load8 r1 playerY
 call levelLoadCell
 ; if next cell again is a wall, a box or a box on a goal, we cannot push the first box, and thus cannot move
-cmp r1 r0 '#'
-skipneq r1
+
+skipneq r0 '#'
 jmp inputLoop
-cmp r1 r0 '$'
-skipneq r1
+
+skipneq r0 '$'
 jmp inputLoop
-cmp r1 r0 '*'
-skipneq r1
+
+skipneq r0 '*'
 jmp inputLoop
 ; we can move to next cell
 ; if it is a goal cell, change to box on goal
-cmp r1 r0 '.'
-skipeq r1
+
+skipeq r0 '.'
 jmp moveLeft2ndEmpty
 load8 r0 playerX
 dec2 r0
@@ -401,8 +401,8 @@ load8 r0 playerX
 dec r0
 load8 r1 playerY
 call levelLoadCell
-cmp r1 r0 '*'
-skipeq r1
+
+skipeq r0 '*'
 jmp moveLeft2ndFinalEmpty
 load8 r0 playerX
 dec r0
@@ -446,11 +446,11 @@ skipneq r1
 jmp inputLoop
 ; if floor or goal (without box) then we can move here
 mov r1 ' '
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp moveRightMovePlayer
-cmp r1 r0 '.'
-skipneq r1
+
+skipneq r0 '.'
 jmp moveRightMovePlayer
 ; otherwise we have a box or box on a goal
 ; need to check the next cell again
@@ -459,19 +459,19 @@ inc2 r0
 load8 r1 playerY
 call levelLoadCell
 ; if next cell is a wall, a box or a box on a goal, we cannot push the first box, and thus cannot move
-cmp r1 r0 '#'
-skipneq r1
+
+skipneq r0 '#'
 jmp inputLoop
-cmp r1 r0 '$'
-skipneq r1
+
+skipneq r0 '$'
 jmp inputLoop
-cmp r1 r0 '*'
-skipneq r1
+
+skipneq r0 '*'
 jmp inputLoop
 ; we can move to next cell
 ; if it is a goal cell, change to box on goal
-cmp r1 r0 '.'
-skipeq r1
+
+skipeq r0 '.'
 jmp moveRight2ndEmpty
 load8 r0 playerX
 inc2 r0
@@ -497,8 +497,8 @@ load8 r0 playerX
 inc r0
 load8 r1 playerY
 call levelLoadCell
-cmp r1 r0 '*'
-skipeq r1
+
+skipeq r0 '*'
 jmp moveRight2ndFinalEmpty
 load8 r0 playerX
 inc r0
@@ -542,11 +542,11 @@ skipneq r1
 jmp inputLoop
 ; if floor or goal (without box) then we can move here
 mov r1 ' '
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp moveUpMovePlayer
-cmp r1 r0 '.'
-skipneq r1
+
+skipneq r0 '.'
 jmp moveUpMovePlayer
 ; otherwise we have a box or box on a goal
 ; need to check the next cell again
@@ -555,19 +555,19 @@ load8 r1 playerY
 dec2 r1
 call levelLoadCell
 ; if next cell is a wall, a box or a box on a goal, we cannot push the first box, and thus cannot move
-cmp r1 r0 '#'
-skipneq r1
+
+skipneq r0 '#'
 jmp inputLoop
-cmp r1 r0 '$'
-skipneq r1
+
+skipneq r0 '$'
 jmp inputLoop
-cmp r1 r0 '*'
-skipneq r1
+
+skipneq r0 '*'
 jmp inputLoop
 ; we can move to next cell
 ; if it is a goal cell, change to box on goal
-cmp r1 r0 '.'
-skipeq r1
+
+skipeq r0 '.'
 jmp moveUp2ndEmpty
 load8 r0 playerX
 load8 r1 playerY
@@ -593,8 +593,8 @@ load8 r0 playerX
 load8 r1 playerY
 dec r1
 call levelLoadCell
-cmp r1 r0 '*'
-skipeq r1
+
+skipeq r0 '*'
 jmp moveUp2ndFinalEmpty
 load8 r0 playerX
 load8 r1 playerY
@@ -638,11 +638,11 @@ skipneq r1
 jmp inputLoop
 ; if floor or goal (without box) then we can move here
 mov r1 ' '
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp moveDownMovePlayer
-cmp r1 r0 '.'
-skipneq r1
+
+skipneq r0 '.'
 jmp moveDownMovePlayer
 ; otherwise we have a box or box on a goal
 ; need to check the next cell again
@@ -651,19 +651,19 @@ load8 r1 playerY
 inc2 r1
 call levelLoadCell
 ; if next cell is a wall, a box or a box on a goal, we cannot push the first box, and thus cannot move
-cmp r1 r0 '#'
-skipneq r1
+
+skipneq r0 '#'
 jmp inputLoop
-cmp r1 r0 '$'
-skipneq r1
+
+skipneq r0 '$'
 jmp inputLoop
-cmp r1 r0 '*'
-skipneq r1
+
+skipneq r0 '*'
 jmp inputLoop
 ; we can move to next cell
 ; if it is a goal cell, change to box on goal
-cmp r1 r0 '.'
-skipeq r1
+
+skipeq r0 '.'
 jmp moveDown2ndEmpty
 load8 r0 playerX
 load8 r1 playerY
@@ -689,8 +689,8 @@ load8 r0 playerX
 load8 r1 playerY
 inc r1
 call levelLoadCell
-cmp r1 r0 '*'
-skipeq r1
+
+skipeq r0 '*'
 jmp moveDown2ndFinalEmpty
 load8 r0 playerX
 load8 r1 playerY

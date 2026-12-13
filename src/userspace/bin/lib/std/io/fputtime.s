@@ -13,8 +13,8 @@ label fputtime
 ; Divide by 3600 to test for hours
 div r2 r1 3600
 
-cmp r3 r2 r2
-skipneqz r3
+
+skipneq r2 0
 jmp minutes
 
 push16 r2

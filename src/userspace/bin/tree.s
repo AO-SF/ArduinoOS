@@ -48,8 +48,8 @@ label printDirIndentLoopEnd
 pop8 r0
 
 ; Print name
-cmp r1 r0 1
-skiple r1
+
+skiple r0 1
 inc r0
 
 mov r1 pathBuf
@@ -68,8 +68,8 @@ syscall
 mov r0 size
 mov r1 Int32Const0
 call int32Equal
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp printDirNoSize
 
 mov r0 size
@@ -108,8 +108,8 @@ mov r3 pathBuf
 syscall
 
 ; No child?
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp printDirChildLoopEnd
 
 ; Call printDir recursively for child

@@ -50,8 +50,8 @@ inc r6
 mov r4 1
 syscall
 ; check for failure
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp fgetcDone
 ; failed
 dec r6 ; fix stack
@@ -73,8 +73,8 @@ inc r6
 mov r4 1
 syscall
 ; check for failure
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp fgetc32Done
 ; failed
 dec r6 ; fix stack

@@ -28,8 +28,8 @@ mov r1 dirPath
 syscall
 
 ; Check for failure
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp failed
 
 ; Exit

@@ -88,8 +88,8 @@ jmp foundTypeCircBuf
 push16 r0
 mov r1 typeStrFat
 call strcmp
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp foundTypeFat
 
 mov r0 badTypeErrorStr

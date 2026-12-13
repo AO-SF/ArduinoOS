@@ -51,8 +51,8 @@ label signalHandlerEnd
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 call strtoint
 store8 slot r0
@@ -60,16 +60,16 @@ store8 slot r0
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 store16 hostPtr r0
 
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 call strtoint
 store16 port r0
@@ -78,8 +78,8 @@ store16 port r0
 mov r0 SyscallIdHwDeviceGetType
 load8 r1 slot
 syscall
-cmp r1 r0 SyscallHwDeviceTypeWinc1500
-skipeq r1
+
+skipeq r0 SyscallHwDeviceTypeWinc1500
 jmp noDevice
 
 ; Open connection
@@ -90,8 +90,8 @@ load16 r3 port
 syscall
 store16 sockNum r0
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp openFailed
 
 ; Build path of device file (e.g. /dev/tcp2)
@@ -105,8 +105,8 @@ mov r0 path
 mov r1 FdModeRW
 call fopen
 store8 fd r0
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp fileFailed
 
 ; Send stdin until end of file (writes wait until connected)
@@ -117,8 +117,8 @@ load16 r2 inOffset
 mov r3 buf
 mov r4 BufSize
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp sendDone
 mov r4 r0
 load16 r2 inOffset
@@ -131,8 +131,8 @@ mov r3 buf
 push16 r4
 syscall
 pop16 r4
-cmp r1 r0 r4
-skipneq r1
+
+skipneq r0 r4
 jmp sendLoop ; whole buffer written
 label sendDone
 
@@ -144,8 +144,8 @@ mov r2 0
 mov r3 buf
 mov r4 BufSize
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp recvDone
 mov r4 r0
 mov r0 SyscallIdWrite
@@ -153,8 +153,8 @@ mov r1 FdStdout
 mov r2 0
 mov r3 buf
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp recvDone ; stdout gone (e.g. reader of a pipe has exited)
 jmp recvLoop
 label recvDone
@@ -169,11 +169,11 @@ load8 r1 slot
 load16 r2 sockNum
 syscall
 shr r0 r0 8
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp closeSocket
-cmp r1 r0 255
-skipneq r1
+
+skipneq r0 255
 jmp dnsFailed
 ; sign extend 8 bit error code
 xor r0 r0 128
@@ -207,12 +207,12 @@ call exit
 label signalExit
 load16 r0 sockNum
 mov r1 65535
-cmp r1 r0 r1
-skipneq r1
+
+skipneq r0 r1
 jmp signalExitNoSocket
 load8 r0 fd
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp signalExitNoFile
 call fclose
 label signalExitNoFile

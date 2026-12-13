@@ -34,8 +34,8 @@ mov r0 SyscallIdArgvN
 syscall
 
 ; No arg found?
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp error
 
 ; Convert arg to integer

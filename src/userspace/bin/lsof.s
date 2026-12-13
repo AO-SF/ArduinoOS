@@ -25,8 +25,8 @@ load8 r1 pid
 mov r2 pidPath
 syscall
 
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp processLoopContinue
 
 ; Init local fd loop
@@ -42,8 +42,8 @@ load8 r1 pid
 load8 r2 localFd
 syscall
 
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp localFdLoopContinue
 
 ; It is in use - grab path
@@ -52,8 +52,8 @@ mov r0 SyscallIdGetPathGlobal
 mov r2 fdPath
 syscall
 
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp localFdLoopContinue
 
 ; Print pid, pid path, local fd, global fd and fd path
@@ -89,8 +89,8 @@ inc r1
 store8 localFd r1
 
 ; End of fd indices?
-cmp r2 r1 MaxFds
-skiplt r2
+
+skiplt r1 MaxFds
 jmp localFdLoopEnd
 
 ; Loop to try next local fd

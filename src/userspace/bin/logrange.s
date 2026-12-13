@@ -46,15 +46,15 @@ require lib/std/proc/suicidehandler.s
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 store16 pathPtr r0
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 mov r1 r0
 mov r0 fromTime
@@ -62,8 +62,8 @@ call int32fromStr
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp usage
 mov r1 r0
 mov r0 toTime
@@ -73,8 +73,8 @@ store16 points r1
 mov r0 SyscallIdArgvN
 mov r1 4
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp argsDone
 call strtoint
 store16 points r0
@@ -85,8 +85,8 @@ mov r0 SyscallIdOpen
 load16 r1 pathPtr
 mov r2 FdModeRO
 syscall
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp openError
 store8 fd r0
 mov r0 SyscallIdGetFileLen32
@@ -108,8 +108,8 @@ call int32set32
 
 ; Every line wanted?
 load16 r0 points
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp printAll
 
 ; step=(endOff-startOff)/points
@@ -139,8 +139,8 @@ call nextLineStart
 mov r0 pos
 mov r1 endOff
 call int32LessThan
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp done
 call printLine ; (leaves pos at the start of the next line)
 ; target=max(target+step, pos)
@@ -150,8 +150,8 @@ call int32add32
 mov r0 target
 mov r1 pos
 call int32LessThan
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp pointsLoop
 mov r0 target
 mov r1 pos
@@ -167,8 +167,8 @@ label printAllLoop
 mov r0 pos
 mov r1 endOff
 call int32LessThan
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp done
 call printLine
 jmp printAllLoop
@@ -250,8 +250,8 @@ mov r1 pos
 mov r2 lineBuf
 mov r3 LineBufLen
 call fgets32
-cmp r1 r0 r0
-skipneqz r1
+
+skipneq r0 0
 jmp nextLineStartEof
 push16 r0
 mov r1 r0
@@ -280,8 +280,8 @@ call nextLineStart
 mov r0 pos
 mov r1 fileLen
 call int32LessThan
-cmp r0 r0 r0
-skipeqz r0
+
+skipeq r0 0
 jmp atOrAfterRead
 pop16 r1
 mov r0 1
@@ -316,8 +316,8 @@ label findFirstLoop
 mov r0 lo
 mov r1 hi
 call int32LessThan
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp findFirstDone
 ; mid=(lo+hi)/2
 mov r0 mid
@@ -334,8 +334,8 @@ pop16 r1
 push16 r1
 mov r0 mid
 call atOrAfter
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp findFirstGoRight
 mov r0 hi
 mov r1 mid

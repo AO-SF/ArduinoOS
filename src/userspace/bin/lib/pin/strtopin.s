@@ -62,8 +62,8 @@ mov r1 0 ; value
 mov r3 r0 ; start, to check for empty string
 label strtopinNumLoop
 load8 r2 r0
-cmp r4 r2 r2
-skipneqz r4
+
+skipneq r2 0
 jmp strtopinNumEnd
 cmp r4 r2 '0'
 skipge r4

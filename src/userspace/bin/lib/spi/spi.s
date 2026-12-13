@@ -43,8 +43,8 @@ mov r2 FdModeRW
 syscall
 mov r1 spiFd
 store8 r1 r0
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp spiOpenFailure
 ; Enable slave
 load8 r0 spiSlaveSelect
@@ -78,8 +78,8 @@ mov r3 r6 ; use stack to store returned byte
 mov r4 1; data len
 syscall
 ; Bad read?
-cmp r0 r0 r0
-skipneqz r0
+
+skipneq r0 0
 jmp spiReadByteBadRead
 ; Grab read value
 load8 r0 r6

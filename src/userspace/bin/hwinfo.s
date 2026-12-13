@@ -38,24 +38,24 @@ push8 r1
 mov r0 SyscallIdHwDeviceGetType
 syscall
 
-cmp r1 r0 SyscallHwDeviceTypeUnused
-skipneq r1
+
+skipneq r0 SyscallHwDeviceTypeUnused
 jmp printTypeUnused
 
-cmp r1 r0 SyscallHwDeviceTypeKeypad
-skipneq r1
+
+skipneq r0 SyscallHwDeviceTypeKeypad
 jmp printTypeKeypad
 
-cmp r1 r0 SyscallHwDeviceTypeSdCardReader
-skipneq r1
+
+skipneq r0 SyscallHwDeviceTypeSdCardReader
 jmp printTypeSdCardReader
 
-cmp r1 r0 SyscallHwDeviceTypeDht22
-skipneq r1
+
+skipneq r0 SyscallHwDeviceTypeDht22
 jmp printTypeDht22
 
-cmp r1 r0 SyscallHwDeviceTypeWinc1500
-skipneq r1
+
+skipneq r0 SyscallHwDeviceTypeWinc1500
 jmp printTypeWinc1500
 
 mov r0 typeStrUnknown
@@ -134,8 +134,8 @@ pop8 r4
 mov r3 1
 label printPinsNext
 inc r4
-cmp r0 r4 HwDevicePinMax
-skipge r0
+
+skipge r4 HwDevicePinMax
 jmp printPinsLoop
 mov r0 ')'
 call putc0
