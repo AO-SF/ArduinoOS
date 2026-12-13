@@ -79,9 +79,8 @@ jmp usage
 call strtoint
 store16 port r0
 
-mov r1 waitMs
 mov r0 WaitDefault
-store16 r1 r0
+store16 waitMs r0
 mov r0 SyscallIdArgvN
 mov r1 4
 syscall
@@ -92,8 +91,7 @@ call strtoint
 cmp r1 r0 WaitMax
 skiple r1
 jmp usage
-mov r1 waitMs
-store16 r1 r0
+store16 waitMs r0
 label waitArgDone
 load16 r0 waitMs
 mov r2 1000
@@ -102,8 +100,7 @@ store16 waitMs r0
 
 ; Check slot contains a WiFi module
 mov r0 SyscallIdHwDeviceGetType
-mov r1 slot
-load8 r1 r1
+load8 r1 slot
 syscall
 cmp r1 r0 SyscallHwDeviceTypeWinc1500
 skipeq r1
@@ -151,8 +148,7 @@ load16 r2 inOffset
 add r2 r2 r0
 store16 inOffset r2
 mov r0 SyscallIdWrite
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 mov r2 0
 mov r3 buf
 syscall
@@ -162,8 +158,7 @@ jmp sendFailed
 
 ; Print received data until nothing has arrived for the wait time
 call timeNow
-mov r1 lastRecvTime
-store16 r1 r0
+store16 lastRecvTime r0
 label recvLoop
 mov r0 SyscallIdTryReadByte
 load8 r1 fd
@@ -174,8 +169,7 @@ skipneq r1
 jmp recvNone
 call putc0
 call timeNow
-mov r1 lastRecvTime
-store16 r1 r0
+store16 lastRecvTime r0
 jmp recvLoop
 label recvNone
 call timeNow
@@ -204,14 +198,12 @@ load8 r1 slot
 load16 r2 sockNum
 syscall
 shr r0 r0 8
-mov r1 255
-cmp r1 r0 r1
+cmp r1 r0 255
 skipneq r1
 jmp dnsFailed
 ; sign extend 8 bit error code
-mov r1 128
-xor r0 r0 r1
-sub r0 r0 r1
+xor r0 r0 128
+sub r0 r0 128
 push16 r0
 mov r0 failedStr
 call puts0

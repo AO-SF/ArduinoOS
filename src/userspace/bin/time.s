@@ -71,8 +71,7 @@ jmp done
 
 label forkParent
 ; Store child PID
-mov r1 childPid
-store8 r1 r0
+store8 childPid r0
 
 ; Wait for child to die
 call waitpid ; childs PID is in r0 already

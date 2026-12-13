@@ -8,8 +8,7 @@ label openpath
 mov r3 r1
 mov r1 r0
 mov r0 r6 ; use stack to store string copy
-mov r2 PathMax
-add r6 r6 r2
+add r6 r6 PathMax
 push8 r3 ; protect mode (added to stack after path)
 call getpath
 pop8 r2 ; restore mode

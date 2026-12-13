@@ -58,8 +58,7 @@ jmp catArgNSetupFdStdin
 label catArgNSetupFdStdin
 ; Store stdin fd into fd variable
 mov r0 FdStdin
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 
 jmp catArgNSetupFdCommon
 
@@ -75,8 +74,7 @@ mov r1 pathBuf
 mov r2 FdModeRO
 syscall
 
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 
 jmp catArgNSetupFdCommon
 

@@ -13,9 +13,8 @@ ab fdPath PathMax
 require lib/std/proc/suicidehandler.s
 
 ; Init process loop
-mov r0 pid
 mov r1 0
-store8 r0 r1
+store8 pid r1
 
 ; Process loop start
 label processLoopStart
@@ -31,9 +30,8 @@ skipneqz r0
 jmp processLoopContinue
 
 ; Init local fd loop
-mov r0 localFd
 mov r1 0
-store8 r0 r1
+store8 localFd r1
 
 ; Local fd loop start
 label localFdLoopStart
@@ -86,10 +84,9 @@ call putc0
 
 label localFdLoopContinue
 ; Increment local fd
-mov r0 localFd
-load8 r1 r0
+load8 r1 localFd
 inc r1
-store8 r0 r1
+store8 localFd r1
 
 ; End of fd indices?
 cmp r2 r1 MaxFds
@@ -102,10 +99,9 @@ label localFdLoopEnd
 
 label processLoopContinue
 ; Increment pid loop variable
-mov r0 pid
-load8 r1 r0
+load8 r1 pid
 inc r1
-store8 r0 r1
+store8 pid r1
 
 ; End of processes?
 cmp r2 r1 PidMax

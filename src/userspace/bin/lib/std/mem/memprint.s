@@ -10,8 +10,7 @@ jmp memprintbytes
 
 ; Print first (ones) digit of kb by dividing size by 1024
 push16 r0
-mov r1 1024
-div r0 r0 r1
+div r0 r0 1024
 call putdec
 mov r0 '.'
 call putc0

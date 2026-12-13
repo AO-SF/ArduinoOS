@@ -49,8 +49,7 @@ call strtoint
 store16 max r0
 
 ; Bad maximum?
-mov r1 2
-cmp r1 r0 r1
+cmp r1 r0 2
 skipge r1
 jmp badMax
 
@@ -68,8 +67,7 @@ call puts0
 load16 r0 max
 call randN
 inc r0
-mov r1 value
-store16 r1 r0
+store16 value r0
 
 ; Start of guessing loop
 label gameLoopStart

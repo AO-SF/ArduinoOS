@@ -35,8 +35,7 @@ mov r0 SyscallIdFork
 syscall
 store8 childPid r0
 
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneq r1
 jmp forkError
 skipneqz r1

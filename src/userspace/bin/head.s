@@ -28,9 +28,8 @@ require lib/std/proc/suicidehandler.s
 ; Default line count and first file argument
 mov r1 DefaultLines
 store16 linesLeft r1
-mov r0 argIndex
 mov r1 1
-store8 r0 r1
+store8 argIndex r1
 
 ; Check for '-n COUNT' option
 mov r0 SyscallIdArgvN
@@ -52,9 +51,8 @@ skipneqz r1
 jmp done ; '-n' without count
 call strtoint
 store16 linesLeft r0
-mov r0 argIndex
 mov r1 3
-store8 r0 r1
+store8 argIndex r1
 
 ; File given?
 label parseFile
@@ -139,14 +137,12 @@ mov r0 lineBuf
 add r0 r0 r4
 dec r0
 load8 r0 r0
-mov r1 '\n'
-cmp r0 r0 r1
+cmp r0 r0 '\n'
 skipeq r0
 jmp headLoop
-mov r1 linesLeft
-load16 r0 r1
+load16 r0 linesLeft
 dec r0
-store16 r1 r0
+store16 linesLeft r0
 jmp headLoop
 label headLoopEnd
 

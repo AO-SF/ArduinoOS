@@ -59,8 +59,7 @@ syscall
 ; Find queryDir length
 mov r0 queryDir
 call strlen
-mov r1 queryDirLen
-store8 r1 r0
+store8 queryDirLen r0
 
 ; Loop calling getChildN and printing results
 mov r2 0

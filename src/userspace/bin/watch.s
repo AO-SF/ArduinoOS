@@ -25,9 +25,8 @@ push16 r0
 push16 r1
 push16 r2
 ; Set quit flag so that after child dies we stop looping
-mov r0 quitFlag
 mov r1 1
-store8 r0 r1
+store8 quitFlag r1
 ; Check for child
 load8 r1 childPid
 cmp r2 r1 PidMax
@@ -60,9 +59,8 @@ mov r1 PidMax
 store8 childPid r1
 
 ; Set quit flag to false now before we register suicide hander
-mov r0 quitFlag
 mov r1 0
-store8 r0 r1
+store8 quitFlag r1
 
 ; Register suicide handler (to exit fast)
 mov r0 SyscallIdRegisterSignalHandler
@@ -112,8 +110,7 @@ jmp done
 
 label forkParent
 ; Store childs PID
-mov r1 childPid
-store8 r1 r0
+store8 childPid r0
 
 ; Wait for child to die
 call waitpid ; childs PID is in r0 already
@@ -123,8 +120,7 @@ mov r1 PidMax
 store8 childPid r1
 
 ; Told to quit by suicide handler?
-mov r0 quitFlag
-load8 r0 r0
+load8 r0 quitFlag
 cmp r0 r0 r0
 skipeqz r0
 jmp done

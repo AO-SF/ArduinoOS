@@ -64,9 +64,8 @@ jmp usage
 store16 hostPtr r0
 
 ; Grab optional count (default 4)
-mov r1 count
 mov r0 4
-store16 r1 r0
+store16 count r0
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
@@ -77,8 +76,7 @@ call strtoint
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 count
-store16 r1 r0
+store16 count r0
 
 label pingLoop
 ; Start ping
@@ -89,10 +87,9 @@ syscall
 cmp r0 r0 r0
 skipneqz r0
 jmp startFailed
-mov r0 sent
-load16 r1 r0
+load16 r1 sent
 inc r1
-store16 r0 r1
+store16 sent r1
 
 ; Wait for result
 label waitLoop
@@ -107,8 +104,7 @@ jmp waitLoop
 
 ; Print result based on error (high byte)
 shr r0 r0 8
-mov r1 SyscallWinc1500PingErrorHostNotFound
-cmp r1 r0 r1
+cmp r1 r0 SyscallWinc1500PingErrorHostNotFound
 skipneq r1
 jmp dnsFailed
 cmp r1 r0 SyscallWinc1500PingErrorUnreachable

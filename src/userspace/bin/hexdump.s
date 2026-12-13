@@ -59,8 +59,7 @@ jmp hexDumpArgNSetupFdStdin
 ; Setup fd for stdin
 label hexDumpArgNSetupFdStdin
 mov r0 FdStdin
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 
 jmp hexDumpArgNSetupFdEnd
 
@@ -77,8 +76,7 @@ mov r0 SyscallIdOpen
 mov r1 pathBuf
 mov r2 FdModeRO
 syscall
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 
 jmp hexDumpArgNSetupFdEnd
 

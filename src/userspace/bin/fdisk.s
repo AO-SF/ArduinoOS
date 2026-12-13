@@ -65,8 +65,7 @@ jmp errorOpen
 store8 fd r0
 
 ; Read and verify magic bytes
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 510
 call fgetc
 cmp r1 r0 MagicByte0

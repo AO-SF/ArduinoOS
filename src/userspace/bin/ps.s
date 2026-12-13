@@ -32,9 +32,8 @@ mov r0 SyscallIdGetAllCpuCounts
 mov r1 cpuCounts
 syscall
 
-mov r0 cpuTotal
 mov r1 0
-store16 r0 r1
+store16 cpuTotal r1
 
 mov r1 0
 mov r2 cpuCounts
@@ -82,8 +81,7 @@ store8 psPidPid r0
 
 ; Grab state and check for existence of process
 mov r0 SyscallIdGetPidState
-mov r1 psPidPid
-load8 r1 r1
+load8 r1 psPidPid
 mov r2 psPidStateBuf
 syscall
 cmp r0 r0 r0

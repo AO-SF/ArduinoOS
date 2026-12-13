@@ -77,8 +77,7 @@ cmp r1 r0 r0
 skipneqz r1
 jmp argsDone
 call strtoint
-mov r1 points
-store16 r1 r0
+store16 points r0
 label argsDone
 
 ; Open file and get its length
@@ -91,8 +90,7 @@ skipneqz r1
 jmp openError
 store8 fd r0
 mov r0 SyscallIdGetFileLen32
-mov r1 pathPtr
-load16 r1 r1
+load16 r1 pathPtr
 mov r2 fileLen
 syscall
 
@@ -135,8 +133,7 @@ cmp r0 r0 r0
 skipneqz r0
 jmp done
 dec r0
-mov r1 points
-store16 r1 r0
+store16 points r0
 mov r0 target
 call nextLineStart
 mov r0 pos

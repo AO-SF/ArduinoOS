@@ -150,12 +150,10 @@ jmp levelReadLoopPlayer
 jmp levelReadLoopNotPlayer
 
 label levelReadLoopPlayerGoal
-mov r1 scratchByte
 mov r3 '.'
-store8 r1 r3
+store8 scratchByte r3
 store8 playerX r5
-mov r3 playerY
-store8 r3 r4
+store8 playerY r4
 jmp levelReadLoopNotPlayer
 
 label levelReadLoopPlayer
@@ -163,8 +161,7 @@ mov r1 scratchByte
 mov r3 ' '
 store8 r1 r3
 store8 playerX r5
-mov r3 playerY
-store8 r3 r4
+store8 playerY r4
 jmp levelReadLoopNotPlayer
 
 label levelReadLoopNotPlayer
@@ -425,8 +422,7 @@ load8 r1 playerX
 dec r1
 store8 playerX r1
 ; redraw players from and to squares
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 load8 r1 playerY
 push8 r0
 push8 r1
@@ -522,8 +518,7 @@ load8 r1 playerX
 inc r1
 store8 playerX r1
 ; redraw players from and to squares
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 load8 r1 playerY
 push8 r0
 push8 r1
@@ -619,8 +614,7 @@ load8 r1 playerY
 dec r1
 store8 playerY r1
 ; redraw players from and to squares
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 load8 r1 playerY
 push8 r0
 push8 r1
@@ -716,8 +710,7 @@ load8 r1 playerY
 inc r1
 store8 playerY r1
 ; redraw players from and to squares
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 load8 r1 playerY
 push8 r0
 push8 r1

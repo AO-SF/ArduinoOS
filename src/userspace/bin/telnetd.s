@@ -46,9 +46,8 @@ ab line LineMax
 ; (handlers must be within the first 256 bytes of the program, so this is done first)
 mov r1 65535
 store16 listenNum r1
-mov r0 connNum
 mov r1 255
-store8 r0 r1
+store8 connNum r1
 mov r0 SyscallIdRegisterSignalHandler
 mov r1 SignalIdInterrupt
 mov r2 signalHandler
@@ -88,9 +87,8 @@ jmp usage
 store16 passwordPtr r0
 
 ; Grab optional port (default 2323 - not 23, so that telnet clients do not try to negotiate options, which we do not support)
-mov r1 port
 mov r0 2323
-store16 r1 r0
+store16 port r0
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
@@ -101,8 +99,7 @@ call strtoint
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 port
-store16 r1 r0
+store16 port r0
 label portDone
 
 ; Listen, and open the listening socket's file (reading it gives accepted connections)

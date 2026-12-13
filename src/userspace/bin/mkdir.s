@@ -18,9 +18,8 @@ jmp usage
 
 mov r1 1
 store8 argIndex r1
-mov r0 exitStatus
 mov r1 0
-store8 r0 r1
+store8 exitStatus r1
 
 ; Loop over arguments, creating a directory for each (the kernel resolves relative paths)
 label loopStart
@@ -48,15 +47,13 @@ pop16 r0
 call puts0
 mov r0 '\n'
 call putc0
-mov r0 exitStatus
 mov r1 1
-store8 r0 r1
+store8 exitStatus r1
 
 label next
-mov r0 argIndex
-load8 r1 r0
+load8 r1 argIndex
 inc r1
-store8 r0 r1
+store8 argIndex r1
 jmp loopStart
 
 label done

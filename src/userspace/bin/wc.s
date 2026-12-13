@@ -82,11 +82,9 @@ store8 fd r0
 
 ; Reset counts
 mov r0 0
-mov r1 lineCount
-store16 r1 r0
+store16 lineCount r0
 store16 wordCount r0
-mov r1 inWord
-store8 r1 r0
+store8 inWord r0
 mov r0 fileOffset
 mov r1 0
 call int32set16

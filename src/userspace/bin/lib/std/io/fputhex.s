@@ -11,8 +11,7 @@ label fputhex16
 ; digit 1
 push8 r0
 push16 r1
-mov r2 12
-shr r1 r1 r2
+shr r1 r1 12
 call fputhexdigit
 pop16 r1
 pop8 r0
@@ -20,8 +19,7 @@ pop8 r0
 push8 r0
 push16 r1
 shr r1 r1 8
-mov r2 15
-and r1 r1 r2
+and r1 r1 15
 call fputhexdigit
 pop16 r1
 pop8 r0
@@ -29,8 +27,7 @@ pop8 r0
 push8 r0
 push16 r1
 shr r1 r1 4
-mov r2 15
-and r1 r1 r2
+and r1 r1 15
 call fputhexdigit
 pop16 r1
 pop8 r0
@@ -52,8 +49,7 @@ label fputhex8
 push8 r0
 push8 r1
 shr r1 r1 4
-mov r2 15
-and r1 r1 r2
+and r1 r1 15
 call fputhexdigit
 pop8 r1
 pop8 r0

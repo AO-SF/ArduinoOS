@@ -33,13 +33,11 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 patternPtr
-store16 r1 r0
+store16 patternPtr r0
 call strlen
 store16 patternLen r0
-mov r0 matched
 mov r1 0
-store8 r0 r1
+store8 matched r1
 
 ; No file arguments? Use stdin
 mov r0 SyscallIdArgc
@@ -70,8 +68,7 @@ jmp grepArgsLoop
 ; Exit with status 0 if any line matched, otherwise 1
 label done
 load8 r0 matched
-mov r1 1
-xor r0 r0 r1
+xor r0 r0 1
 call exit
 
 label usage
@@ -125,15 +122,13 @@ cmp r3 r2 '\n'
 skipeq r3
 jmp grepLongOrLastLine
 dec r0
-mov r1 lineLen
-store16 r1 r0
+store16 lineLen r0
 call grepCheckLine
 jmp grepLineStart
 
 ; Otherwise this is either the start of a long line (which is truncated) or a final line without a newline - check it, then skip the rest of the line (if any)
 label grepLongOrLastLine
-mov r1 lineLen
-store16 r1 r0
+store16 lineLen r0
 call grepCheckLine
 label grepSkipLoop
 call grepReadPiece

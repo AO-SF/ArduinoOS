@@ -83,12 +83,10 @@ mov r0 SyscallIdArgvN
 mov r1 3
 syscall
 store16 passwordPtr r0
-mov r0 tries
 mov r1 ConnectTimeout
-store8 r0 r1
-mov r0 attempts
+store8 tries r1
 mov r1 ConnectAttempts
-store8 r0 r1
+store8 attempts r1
 
 label connectAttempt
 mov r0 SyscallIdHwDeviceWinc1500Connect
@@ -106,17 +104,15 @@ mov r0 1
 call sleep
 call getStatus
 and r0 r0 255
-mov r1 SyscallWinc1500StateOnline
-cmp r1 r0 r1
+cmp r1 r0 SyscallWinc1500StateOnline
 skipneq r1
 jmp success
 cmp r1 r0 SyscallWinc1500StateDisconnected
 skipneq r1
 jmp attemptFailed
-mov r0 tries
-load8 r1 r0
+load8 r1 tries
 dec r1
-store8 r0 r1
+store8 tries r1
 cmp r1 r1 r1
 skipeqz r1
 jmp waitLoop
@@ -200,8 +196,7 @@ call getStatus
 push16 r0
 and r0 r0 255
 
-mov r1 SyscallWinc1500StateConnecting
-cmp r1 r0 r1
+cmp r1 r0 SyscallWinc1500StateConnecting
 skipneq r1
 jmp printStatusConnecting
 cmp r1 r0 SyscallWinc1500StateConnected

@@ -33,8 +33,7 @@ pop8 r0
 pop16 r1
 pop16 r2
 
-mov r3 3600
-mul r2 r2 r3
+mul r2 r2 3600
 sub r1 r1 r2
 
 ; Divide by 60 to test for minutes

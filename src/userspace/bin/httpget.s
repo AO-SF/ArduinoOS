@@ -150,8 +150,7 @@ jmp badUrl ; empty host
 mov r2 80
 store16 port r2
 load8 r0 r4
-mov r1 ':'
-cmp r1 r0 r1
+cmp r1 r0 ':'
 skipeq r1
 jmp portEnd
 inc r4
@@ -164,8 +163,7 @@ jmp portLoopEnd
 cmp r1 r0 '9'
 skiple r1
 jmp portLoopEnd
-mov r1 10
-mul r2 r2 r1
+mul r2 r2 10
 dec48 r0
 add r2 r2 r0
 inc r4
@@ -174,8 +172,7 @@ label portLoopEnd
 cmp r1 r2 r2
 skipneqz r1
 jmp badUrl ; no or zero port
-mov r1 port
-store16 r1 r2
+store16 port r2
 label portEnd
 
 ; Path (default /)
@@ -186,13 +183,11 @@ jmp pathRoot
 cmp r1 r0 '/'
 skipeq r1
 jmp badUrl ; junk after port
-mov r1 pathPtr
-store16 r1 r4
+store16 pathPtr r4
 jmp pathEnd
 label pathRoot
-mov r1 pathPtr
 mov r2 rootPathStr
-store16 r1 r2
+store16 pathPtr r2
 label pathEnd
 
 ; Build request
@@ -248,9 +243,8 @@ mov r3 req
 syscall
 
 ; Read response
-mov r0 inHeaders
 mov r1 1
-store8 r0 r1
+store8 inHeaders r1
 label readLoop
 mov r0 SyscallIdRead
 load8 r1 fd
@@ -262,9 +256,8 @@ cmp r1 r0 r0
 skipneqz r1
 jmp readDone
 store16 chunkLen r0
-mov r1 chunkPos
 mov r0 0
-store16 r1 r0
+store16 chunkPos r0
 
 ; Still in headers? If so scan them a byte at a time
 load8 r0 inHeaders
@@ -283,8 +276,7 @@ load8 r1 r1 ; r1 = byte
 inc r0
 store16 chunkPos r0
 ; newline?
-mov r2 '\n'
-cmp r2 r1 r2
+cmp r2 r1 '\n'
 skipeq r2
 jmp headerNotNewline
 load8 r2 lineLen
@@ -293,9 +285,8 @@ skipneqz r2
 jmp headersDone
 mov r3 0
 store8 lineLen r3
-mov r2 lineNum
 mov r3 1
-store8 r2 r3
+store8 lineNum r3
 jmp headerLoop
 label headerNotNewline
 cmp r2 r1 '\r'
@@ -313,28 +304,24 @@ jmp headerCountChar
 cmp r3 r2 11
 skiple r3
 jmp headerCountChar
-mov r2 status
-load16 r3 r2
-mov r0 10
-mul r3 r3 r0
+load16 r3 status
+mul r3 r3 10
 dec48 r1
 add r3 r3 r1
-store16 r2 r3
+store16 status r3
 label headerCountChar
-mov r2 lineLen
-load8 r3 r2
+load8 r3 lineLen
 cmp r0 r3 255
 skipeq r0
 inc r3
-store8 r2 r3
+store8 lineLen r3
 jmp headerLoop
 
 label headersDone
 mov r1 0
 store8 inHeaders r1
 ; Check status is 2xx
-mov r0 status
-load16 r0 r0
+load16 r0 status
 cmp r1 r0 200
 skipge r1
 jmp badStatus
@@ -380,9 +367,8 @@ cmp r1 r0 255
 skipneq r1
 jmp dnsFailed
 ; sign extend 8 bit error code
-mov r1 128
-xor r0 r0 r1
-sub r0 r0 r1
+xor r0 r0 128
+sub r0 r0 128
 push16 r0
 mov r0 failedStr
 call puts0

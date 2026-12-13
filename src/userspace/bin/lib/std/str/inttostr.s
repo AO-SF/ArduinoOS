@@ -46,18 +46,16 @@ store8 r0 r3
 inc r0
 ; print hundreds digit
 label inttostrprint2
-mov r2 100
-div r3 r1 r2
-mul r4 r3 r2
+div r3 r1 100
+mul r4 r3 100
 sub r1 r1 r4
 inc48 r3 ; add '0' ascii offset
 store8 r0 r3
 inc r0
 ; print tens digit
 label inttostrprint1
-mov r2 10
-div r3 r1 r2
-mul r4 r3 r2
+div r3 r1 10
+mul r4 r3 10
 sub r1 r1 r4
 inc48 r3 ; add '0' ascii offset
 store8 r0 r3

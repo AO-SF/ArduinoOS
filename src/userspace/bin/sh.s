@@ -69,14 +69,12 @@ label start
 ; Setup signal handler locks
 mov r1 0
 store8 suicideHandlerLock r1
-mov r0 interruptHandlerLock
-store8 r0 r1
+store8 interruptHandlerLock r1
 
 ; Clear child PIDs
 mov r1 PidMax
 store8 childPid r1
-mov r0 pipeLeftPid
-store8 r0 r1
+store8 pipeLeftPid r1
 
 ; Register suicide signal handler
 mov r0 SyscallIdRegisterSignalHandler
@@ -101,8 +99,7 @@ mov r1 FdModeRO
 call openpath
 store8 inputFd r0
 mov r0 0
-mov r1 interactiveMode
-store8 r1 r0
+store8 interactiveMode r0
 call shellRunFd
 mov r0 SyscallIdClose
 load8 r1 inputFd
@@ -115,8 +112,7 @@ mov r0 FdStdin
 store8 inputFd r0
 
 mov r0 1
-mov r1 interactiveMode
-store8 r1 r0
+store8 interactiveMode r0
 
 call shellRunFd
 
@@ -303,15 +299,13 @@ add r0 r0 r1
 dec r0
 load8 r3 r0
 
-mov r1 '&'
-cmp r2 r3 r1
+cmp r2 r3 '&'
 skipeq r2
 jmp shellRunFdInputBackgroundCheckEnd
 mov r1 0 ; remove & from inputBuf
 store8 r0 r1
-mov r0 runInBackground
 mov r1 1
-store8 r0 r1
+store8 runInBackground r1
 
 label shellRunFdInputBackgroundCheckEnd
 
@@ -329,15 +323,13 @@ mov r1 0 ; terminate first command
 store8 r0 r1
 inc r0
 call shellSkipSpaces
-mov r1 pipeRight
-store16 r1 r0
+store16 pipeRight r0
 label shellRunFdInputPipeCheckEnd
 
 ; Parse input - check for redirections ('<', '>' and '>>') in each command, removing them from the commands
 mov r1 0
 store16 redirectInPath r1
-mov r0 redirectOutPath
-store16 r0 r1
+store16 redirectOutPath r1
 mov r0 inputBuf
 call shellParseRedirects
 load16 r0 pipeRight
@@ -356,8 +348,7 @@ call shellTrimSpaces
 ; Parse input - split into args
 mov r0 inputBuf
 call shellParseArgs
-mov r1 argc
-store8 r1 r0
+store8 argc r0
 
 ; Exec input (inputBuf contains argv combined string)
 label shellRunFdExecInput
@@ -433,8 +424,7 @@ mov r0 SyscallIdFork
 syscall
 store8 childPid r0
 
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneq r1
 jmp shellForkExecError
 skipneqz r1
@@ -636,8 +626,7 @@ skipneq r1
 jmp shellRunPipeForkError
 skipneqz r1
 jmp shellRunPipeRightChild
-mov r1 childPid
-store8 r1 r0
+store8 childPid r0
 
 ; Parent - close our copies of the pipe (so the reader sees end of file once the writer is done)
 call shellRunPipeCloseFds
@@ -652,8 +641,7 @@ load8 r0 childPid
 call waitpid
 
 load8 r0 pipeLeftPid
-mov r1 childPid
-store8 r1 r0
+store8 childPid r0
 call waitpid
 
 mov r0 PidMax

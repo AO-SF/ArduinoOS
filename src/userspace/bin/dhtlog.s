@@ -50,18 +50,15 @@ skipneqz r0
 jmp slotIsFake
 mov r0 r1
 call strtoint
-mov r1 slot
-store8 r1 r0
+store8 slot r0
 jmp slotDone
 label slotIsFake
 mov r1 FakeSlot
 store8 slot r1
-mov r0 fakeTemperature
 mov r1 210
-store16 r0 r1
-mov r0 fakeHumidity
+store16 fakeTemperature r1
 mov r1 450
-store16 r0 r1
+store16 fakeHumidity r1
 label slotDone
 
 ; File
@@ -74,9 +71,8 @@ jmp usage
 store16 pathPtr r0
 
 ; Interval (optional, at least 1)
-mov r0 interval
 mov r1 DefaultInterval
-store16 r0 r1
+store16 interval r1
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
@@ -87,14 +83,12 @@ call strtoint
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 interval
-store16 r1 r0
+store16 interval r0
 label intervalDone
 
 ; A real sensor needs a couple of seconds after registering before its first reading
 load8 r0 slot
-mov r1 FakeSlot
-cmp r0 r0 r1
+cmp r0 r0 FakeSlot
 skipneq r0
 jmp loopStart
 mov r0 3
@@ -118,8 +112,7 @@ push16 r0
 
 ; Read values (temperature in r0, humidity in r1, both times 10)
 load8 r0 slot
-mov r1 FakeSlot
-cmp r0 r0 r1
+cmp r0 r0 FakeSlot
 skipneq r0
 jmp readFake
 load8 r0 slot
@@ -219,8 +212,7 @@ add r0 r0 r1
 mov r1 150
 mov r2 280
 call clamp
-mov r1 fakeTemperature
-store16 r1 r0
+store16 fakeTemperature r0
 mov r0 11
 call randN
 dec5 r0

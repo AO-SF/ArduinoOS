@@ -46,8 +46,7 @@ pop16 r1
 cmp r0 r0 r0
 skipneqz r0
 jmp parseCount
-mov r0 pathPtr
-store16 r0 r1
+store16 pathPtr r1
 jmp parseDone
 label parseCount
 mov r0 SyscallIdArgvN
@@ -64,8 +63,7 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 pathPtr
-store16 r1 r0
+store16 pathPtr r0
 label parseDone
 
 ; Open file
@@ -80,16 +78,14 @@ store8 fd r0
 
 ; Start at the end
 mov r0 SyscallIdGetFileLen32
-mov r1 pathPtr
-load16 r1 r1
+load16 r1 pathPtr
 mov r2 pos
 syscall
 mov r1 1
 store8 skipLast r1
 
 ; No lines wanted?
-mov r0 linesLeft
-load16 r0 r0
+load16 r0 linesLeft
 cmp r0 r0 r0
 skipneqz r0
 jmp done

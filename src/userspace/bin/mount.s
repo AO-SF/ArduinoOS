@@ -98,51 +98,43 @@ mov r0 1
 call exit
 
 label foundTypeCustomMiniFs
-mov r0 typeId
 mov r1 SyscallMountFormatCustomMiniFs
-store16 r0 r1
+store16 typeId r1
 jmp gottypearg
 
 label foundTypeFlatFile
-mov r0 typeId
 mov r1 SyscallMountFormatFlatFile
-store16 r0 r1
+store16 typeId r1
 jmp gottypearg
 
 label foundTypePartition1
-mov r0 typeId
 mov r1 SyscallMountFormatPartition1
-store16 r0 r1
+store16 typeId r1
 jmp gottypearg
 
 label foundTypePartition2
-mov r0 typeId
 mov r1 SyscallMountFormatPartition2
-store16 r0 r1
+store16 typeId r1
 jmp gottypearg
 
 label foundTypePartition3
-mov r0 typeId
 mov r1 SyscallMountFormatPartition3
-store16 r0 r1
+store16 typeId r1
 jmp gottypearg
 
 label foundTypePartition4
-mov r0 typeId
 mov r1 SyscallMountFormatPartition4
-store16 r0 r1
+store16 typeId r1
 jmp gottypearg
 
 label foundTypeCircBuf
-mov r0 typeId
 mov r1 SyscallMountFormatCircBuf
-store16 r0 r1
+store16 typeId r1
 jmp gottypearg
 
 label foundTypeFat
-mov r0 typeId
 mov r1 SyscallMountFormatFat
-store16 r0 r1
+store16 typeId r1
 jmp gottypearg
 
 label gottypearg

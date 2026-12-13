@@ -14,8 +14,7 @@ cmp r3 r2 9
 skiple r3
 jmp strtointLoopEnd
 ; Add digit to running total (multiplying existing running total value by 10 first to shift digits left one)
-mov r3 10
-mul r1 r1 r3
+mul r1 r1 10
 add r1 r1 r2
 ; Advance to next character
 inc r0

@@ -23,8 +23,7 @@ call strtoint
 push8 r0
 call dht22GetTemperature
 push16 r0
-mov r1 10
-div r0 r0 r1
+div r0 r0 10
 call putdec
 mov r0 '.'
 call putc0
@@ -41,8 +40,7 @@ call putc0
 push8 r0
 call dht22GetHumidity
 push16 r0
-mov r1 10
-div r0 r0 r1
+div r0 r0 10
 call putdec
 mov r0 '.'
 call putc0
