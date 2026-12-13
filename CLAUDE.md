@@ -92,7 +92,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 - Each module has a header with the public API; private functions are prototyped at the top of the .c file under a "Private prototypes" banner.
 - Use `STATICASSERT` for compile-time checks.
 - Commit messages are short, past tense, capitalised: "Added X", "Fixed bug in Y where Z".
-- Assembly: `require` pulls a file in at that point, `requireend` appends it at the end (use for library functions). `db`/`dw` define read-only data (strings support the escapes `\n \t \r \0 \\`), `ab`/`aw` reserve RAM, `const` defines a constant, `label` marks a jump target.
+- Assembly: `require` pulls a file in at that point, `requireend` appends it at the end (use for library functions). `db`/`dw` define read-only data (strings support the escapes `\n \t \r \0 \\`; items can also be numbers, including negative and 0x hex, or symbols such as labels; a line holds at most 1 KB, and consecutive lines are laid out one after another, so long tables can be split over several), `ab`/`aw` reserve RAM, `const` defines a constant, `label` marks a jump target.
 
 ## Testing
 

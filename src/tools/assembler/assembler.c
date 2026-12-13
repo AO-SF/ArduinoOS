@@ -226,7 +226,7 @@ typedef struct {
 	uint16_t pointerOffset; // how far into pointed-to-data is our data?
 
 	// Elements given as symbols (labels, other defines, allocations or constants), e.g. 'dw table labelA,labelB', which are resolved
-	// once addresses are known (in assemblerProgramGenerateMachineCode). Defines with any are never merged with others by assemblerProgramShrinkDefines.
+	// once addresses are known (in assemblerProgramGenerateMachineCode).
 	unsigned symbolRefCount;
 	uint16_t *symbolRefIndices; // element index (not byte offset)
 	char **symbolRefNames;
@@ -360,7 +360,6 @@ bool assemblerProgramHandleNextOption(AssemblerProgram *program, bool *change); 
 bool assemblerProgramParseLines(AssemblerProgram *program); // converts lines to initial instructions, returns false on error
 
 bool assemblerProgramShiftDefines(AssemblerProgram *program); // moves defines to the end to avoid getting in the way of code, returns true if any changes made
-bool assemblerProgramShrinkDefines(AssemblerProgram *program); // checks if some defines are subsets of others, returns true if any changes made
 
 bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *program); // returns false on failure
 void assemblerProgramCalculateMachineCodeOffsets(AssemblerProgram *program);
@@ -518,9 +517,6 @@ int main(int argc, char **argv) {
 	while(assemblerProgramShiftDefines(program))
 		;
 
-	// Shrink defines if possible
-	while(assemblerProgramShrinkDefines(program))
-		;
 
 	// Generate initial guess at machine code offsets for each instruction
 	if (!assemblerProgramCalculateInitialMachineCodeLengths(program))
@@ -1481,57 +1477,6 @@ bool assemblerProgramShiftDefines(AssemblerProgram *program) {
 	return anyChange;
 }
 
-bool assemblerProgramShrinkDefines(AssemblerProgram *program) {
-	assert(program!=NULL);
-
-	// Look for defines whoose data is completely found within another
-	bool anyChange=false;
-	bool change;
-	do {
-		change=false;
-		for(unsigned i=0; i<program->instructionsNext-1; ++i) {
-			AssemblerInstruction *instruction=&program->instructions[i];
-			if (instruction->type!=AssemblerInstructionTypeDefine)
-				continue;
-			if (instruction->d.define.pointerLineIndex!=instruction->lineIndex)
-				continue; // already handled
-			if (instruction->d.define.symbolRefCount>0)
-				continue; // data not known yet
-
-			for(unsigned j=0; j<program->instructionsNext-1; ++j) {
-				if (i==j)
-					continue;
-				AssemblerInstruction *loopInstruction=&program->instructions[j];
-				if (loopInstruction->type!=AssemblerInstructionTypeDefine)
-					continue;
-				if (loopInstruction->d.define.pointerLineIndex!=loopInstruction->lineIndex)
-					continue; // no point using this instruction as if we are a subset of it, we are also a subset of whatever this points to currently
-				if (loopInstruction->d.define.symbolRefCount>0)
-					continue; // data not known yet
-
-				// We have found a pair of defines
-				// Check if the main define's data exists within the loop define's data
-				for(uint16_t loopDataI=0; loopDataI<=loopInstruction->d.define.totalSize-instruction->d.define.totalSize; ++loopDataI) {
-					if (memcmp(instruction->d.define.data, loopInstruction->d.define.data+loopDataI, instruction->d.define.totalSize)==0) {
-						// Match found - update this instruction to simply point into loop instruction
-						instruction->d.define.pointerLineIndex=loopInstruction->lineIndex;
-						instruction->d.define.pointerOffset=loopDataI;
-
-						change=true;
-
-						break;
-					}
-				}
-
-				if (instruction->d.define.pointerLineIndex!=instruction->lineIndex)
-					break; // found match
-			}
-		}
-		anyChange|=change;
-	} while(change);
-	return anyChange;
-}
-
 bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *program) {
 	assert(program!=NULL);
 
@@ -1749,7 +1694,7 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				if (instruction->d.define.pointerLineIndex==instruction->lineIndex)
 					memcpy(instruction->machineCode, instruction->d.define.data, instruction->d.define.totalSize);
 
-				// Fill in any elements given as symbols (such defines are never merged, so the data is ours)
+				// Fill in any elements given as symbols
 				for(unsigned j=0; j<instruction->d.define.symbolRefCount; ++j) {
 					const char *name=instruction->d.define.symbolRefNames[j];
 					int value=assemblerGetLabelSymbolAddr(program, name);
