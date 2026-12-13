@@ -208,7 +208,8 @@ bool procManProcessMemoryWriteBlock(ProcManProcess *process, ProcManProcessProcD
 bool procManProcessGetArgvNAddr(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t n, BytecodeWord *addr); // Sets addr to 0 to indicate no such arg
 bool procManProcessGetArgvNStr(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t n, char *str);
 
-bool procManProcessGetInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeInstruction3Byte *instruction);
+static inline bool procManProcessGetInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeInstruction3Byte *instruction) __attribute__((always_inline)); // hot, so the common case (instruction already in the prefetch buffer) is inlined
+bool procManProcessGetInstructionSlow(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeInstruction3Byte *instruction) __attribute__((noinline));
 bool procManProcessExecInstruction(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeInstruction3Byte instruction, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
 bool procManProcessExecInstructionMemory(ProcManProcess *process, ProcManProcessProcData *procData, const BytecodeInstructionInfo *info, ProcManExitStatus *exitStatus);
 bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessProcData *procData, const BytecodeInstructionInfo *info, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
@@ -1355,12 +1356,30 @@ bool procManProcessGetArgvNStr(ProcManProcess *process, ProcManProcessProcData *
 	return true;
 }
 
-bool procManProcessGetInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeInstruction3Byte *instruction) {
+static inline bool procManProcessGetInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeInstruction3Byte *instruction) {
+	// Fast path: whole instruction (up to 3 bytes) already in the prefetch buffer
+	uint16_t ip=procData->regs[BytecodeRegisterIP];
+	uint16_t bufferOffset=ip-prefetchData->baseAddr; // (wraps to a large value if ip is before the buffer)
+	if (bufferOffset<prefetchData->len && prefetchData->len-bufferOffset>=3) {
+		const uint8_t *src=prefetchData->buffer+bufferOffset;
+		(*instruction)[0]=src[0];
+		(*instruction)[1]=src[1];
+		(*instruction)[2]=src[2];
+		BytecodeInstructionLength length=bytecodeInstructionParseLength(*instruction);
+		procData->regs[BytecodeRegisterIP]=ip+length; // (BytecodeInstructionLength values are the lengths in bytes)
+		return true;
+	}
+
+	return procManProcessGetInstructionSlow(process, procData, prefetchData, instruction);
+}
+
+bool procManProcessGetInstructionSlow(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeInstruction3Byte *instruction) {
 	assert(process!=NULL);
 	assert(procData!=NULL);
 	assert(prefetchData!=NULL);
 	assert(instruction!=NULL);
 
+	// Read byte by byte, refilling the prefetch buffer as needed
 	if (!procManPrefetchDataReadByte(prefetchData, process, procData, procData->regs[BytecodeRegisterIP]++, ((uint8_t *)instruction)+0))
 		return false;
 	BytecodeInstructionLength length=bytecodeInstructionParseLength(*instruction);
@@ -1621,8 +1640,10 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 		break;
 		case BytecodeInstructionMiscTypeSyscall:
 			// exec is handled separately, as loading a program can need a deep stack (e.g. reading a FAT volume on an SD card on a partition), so procManProcessExecSyscall's large frame should not be underneath it
-			if (procData->regs[0]==BytecodeSyscallIdExec || procData->regs[0]==BytecodeSyscallIdExec2)
+			if (procData->regs[0]==BytecodeSyscallIdExec || procData->regs[0]==BytecodeSyscallIdExec2) {
+				procManPrefetchDataClear(prefetchData); // the prefetched instructions may be from the old executable
 				return procManProcessExecSyscallExec(process, procData);
+			}
 			return procManProcessExecSyscall(process, procData, exitStatus);
 		break;
 		case BytecodeInstructionMiscTypeIllegal:
