@@ -1195,6 +1195,64 @@ bool kernelFsFileGetDirectRaw(KernelFsFd fd, KernelFsDirectRegion *region) {
 	return true;
 }
 
+bool kernelFsFileGetFlash(KernelFsFd fd, KernelFsFlashRegion *region) {
+	assert(fd<KernelFsFdMax);
+	assert(region!=NULL);
+
+	// Invalid fd?
+	if (kstrIsNull(kernelFsData.fdt[fd].path))
+		return false;
+
+	// Only read-only block devices can be in flash
+	KernelFsDevice *device=&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask];
+	if (device->common.type!=KernelFsDeviceTypeBlock || device->common.writable)
+		return false;
+
+	// Ask device for its region (and limit it to the device size for safety)
+	KernelFsFlashRegion deviceRegion;
+	if (!device->common.functor(KernelFsDeviceFunctorTypeBlockGetFlash, device->common.userData, (uint8_t *)&deviceRegion, 0, 0))
+		return false;
+	if (deviceRegion.len>device->block.size)
+		deviceRegion.len=device->block.size;
+
+	// Is this fd the device itself?
+	if (kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexIsDeviceFlag) {
+		if (device->block.format!=KernelFsBlockDeviceFormatFlatFile)
+			return false;
+		*region=deviceRegion;
+		return true;
+	}
+
+	// Otherwise fd is a child of the device - only MiniFs stores files contiguously
+	if (device->block.format!=KernelFsBlockDeviceFormatCustomMiniFs)
+		return false;
+
+	KStr subPath=kstrO(&kernelFsData.fdt[fd].path, kstrStrlen(device->common.mountPoint)+1); // +1 to skip '/' also
+	MiniFs miniFs;
+	miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, &kernelFsDeviceMiniFsWriteWrapper, device);
+	uint16_t contentOffset, contentLen;
+	bool found=miniFsFileGetContentRegionKStr(&miniFs, subPath, &contentOffset, &contentLen);
+	miniFsUnmount(&miniFs);
+	if (!found || ((uint32_t)contentOffset)+contentLen>deviceRegion.len)
+		return false;
+
+	region->addr=deviceRegion.addr+contentOffset;
+	region->len=contentLen;
+	return true;
+}
+
+void kernelFsFlashRead(const KernelFsFlashRegion *region, uint16_t offset, uint8_t *data, uint16_t len) {
+	assert(region!=NULL);
+	assert(data!=NULL);
+	assert(((uint32_t)offset)+len<=region->len);
+
+#ifdef ARDUINO
+	memcpy_PF(data, region->addr+offset, len);
+#else
+	memcpy(data, ((const uint8_t *)region->addr)+offset, len);
+#endif
+}
+
 KernelFsFileOffset kernelFsFileReadOffset(KernelFsFd fd, KernelFsFileOffset offset, uint8_t *data, KernelFsFileOffset dataLen) {
 	assert(fd<KernelFsFdMax);
 	assert(data!=NULL);

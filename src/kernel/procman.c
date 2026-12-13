@@ -150,6 +150,21 @@ typedef struct {
 } ProcManDirectCache;
 ProcManDirectCache procManDirectCache={.fd=KernelFsFdInvalid};
 
+// Cache of the flash regions holding recently run executables (see kernelFsFileGetFlash), so that instructions and other reads
+// of a process' read-only memory can be copied straight from flash, rather than going through the filesystem (which took ~1ms per read on the Arduino).
+// Keyed by the executable's (global) fd, entries are cleared when such an fd is closed (see procManProgmemFdClose).
+#define ProcManProgmemFlashCacheSize 4
+typedef struct {
+	KernelFsFd fd; // KernelFsFdInvalid if unused
+	bool isFlash; // false if the file is not in flash (so the regular read functions must be used)
+	KernelFsFlashRegion region;
+} ProcManProgmemFlashCacheEntry;
+ProcManProgmemFlashCacheEntry procManProgmemFlashCache[ProcManProgmemFlashCacheSize];
+uint8_t procManProgmemFlashCacheNext=0;
+
+const KernelFsFlashRegion *procManProgmemFlashGet(KernelFsFd fd); // returns NULL if not in flash
+void procManProgmemFdClose(KernelFsFd fd); // closes a process' executable fd, clearing any cache entry for it
+
 #define ProcManPrefetchDataBufferSize 32
 typedef struct {
 	uint8_t buffer[ProcManPrefetchDataBufferSize];
@@ -249,6 +264,10 @@ void procManArgvDebug(uint8_t argc, const char *argvStart);
 ////////////////////////////////////////////////////////////////////////////////
 
 void procManInit(void) {
+	// Clear executable flash region cache
+	for(uint8_t i=0; i<ProcManProgmemFlashCacheSize; ++i)
+		procManProgmemFlashCache[i].fd=KernelFsFdInvalid;
+
 	// Clear processes table
 	for(ProcManPid i=0; i<ProcManPidMax; ++i) {
 		procManData.processes[i].state=ProcManProcessStateUnused;
@@ -388,7 +407,7 @@ ProcManPid procManProcessNew(const char *programPath) {
 
 	error:
 	if (pid!=ProcManPidMax) {
-		kernelFsFileClose(procManData.processes[pid].progmemFd);
+		procManProgmemFdClose(procManData.processes[pid].progmemFd);
 		procManData.processes[pid].progmemFd=KernelFsFdInvalid;
 		kernelFsFileClose(procManData.processes[pid].procFd);
 		procManData.processes[pid].procFd=KernelFsFdInvalid;
@@ -465,7 +484,7 @@ void procManProcessKill(ProcManPid pid, ProcManExitStatus exitStatus, ProcManPro
 	}
 
 	// Close proc and ram files, deleting tmp ones
-	kernelFsFileClose(process->progmemFd);
+	procManProgmemFdClose(process->progmemFd);
 	process->progmemFd=KernelFsFdInvalid;
 
 	// Close and delete proc file
@@ -1067,8 +1086,13 @@ bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcDa
 	// Note: we use 32 bit arithmetic for end addresses as 16 bit sums can overflow (int is 16 bits on the Arduino)
 	uint32_t endAddr=((uint32_t)addr)+len; // one past the last byte
 	if (endAddr<=BytecodeMemoryRamAddr) {
-		// Addresss is in progmem data
-		if (kernelFsFileReadOffset(process->progmemFd, addr, data, len)==len)
+		// Addresss is in progmem data - copy directly from flash if possible (the usual case), otherwise read the file
+		const KernelFsFlashRegion *flash=procManProgmemFlashGet(process->progmemFd);
+		if (flash!=NULL && endAddr<=flash->len) {
+			kernelFsFlashRead(flash, addr, data, len);
+			return true;
+		}
+		if (flash==NULL && kernelFsFileReadOffset(process->progmemFd, addr, data, len)==len)
 			return true;
 		else {
 			if (verbose)
@@ -3577,7 +3601,7 @@ void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData
 		for(ProcManLocalFd localFd=1; localFd<ProcManMaxFds; ++localFd)
 			kernelFsFileClose(childProcData->fds[localFd-1]);
 
-		kernelFsFileClose(procManData.processes[childPid].progmemFd);
+		procManProgmemFdClose(procManData.processes[childPid].progmemFd);
 		procManData.processes[childPid].progmemFd=KernelFsFdInvalid;
 
 		kernelFsFileClose(procManData.processes[childPid].procFd);
@@ -3736,7 +3760,7 @@ bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *p
 
 	// Close old fd
 	ProcManPid pid=procManGetPidFromProcess(process);
-	kernelFsFileClose(procManData.processes[pid].progmemFd);
+	procManProgmemFdClose(procManData.processes[pid].progmemFd);
 	procManData.processes[pid].progmemFd=newProgmemFd;
 
 	// Reset instruction pointer
@@ -4522,4 +4546,32 @@ void procManMakeIdPath(char *buf, KStr prefix, uint8_t id) {
 	#else
 	sprintf(end, "%u", id);
 	#endif
+}
+
+const KernelFsFlashRegion *procManProgmemFlashGet(KernelFsFd fd) {
+	if (fd==KernelFsFdInvalid)
+		return NULL;
+
+	// Check cache
+	for(uint8_t i=0; i<ProcManProgmemFlashCacheSize; ++i) {
+		ProcManProgmemFlashCacheEntry *entry=&procManProgmemFlashCache[i];
+		if (entry->fd==fd)
+			return (entry->isFlash ? &entry->region : NULL);
+	}
+
+	// Miss - look up and replace oldest entry
+	ProcManProgmemFlashCacheEntry *entry=&procManProgmemFlashCache[procManProgmemFlashCacheNext];
+	procManProgmemFlashCacheNext=(procManProgmemFlashCacheNext+1)%ProcManProgmemFlashCacheSize;
+	entry->fd=fd;
+	entry->isFlash=kernelFsFileGetFlash(fd, &entry->region);
+	return (entry->isFlash ? &entry->region : NULL);
+}
+
+void procManProgmemFdClose(KernelFsFd fd) {
+	// Clear any cache entry (the fd may be reused for another file once closed)
+	for(uint8_t i=0; i<ProcManProgmemFlashCacheSize; ++i)
+		if (procManProgmemFlashCache[i].fd==fd)
+			procManProgmemFlashCache[i].fd=KernelFsFdInvalid;
+
+	kernelFsFileClose(fd);
 }

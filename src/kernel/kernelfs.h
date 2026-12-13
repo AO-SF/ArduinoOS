@@ -58,6 +58,7 @@ typedef enum {
 	// Block device functors
 	KernelFsDeviceFunctorTypeBlockRead, // typedef KernelFsFileOffset (KernelFsBlockDeviceReadFunctor)(KernelFsDeviceFunctorTypeBlockRead, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr); - returns -1 on failure. kernelfs guarantees addr+len<=device size for both block read and write
 	KernelFsDeviceFunctorTypeBlockWrite, // typedef KernelFsFileOffset (KernelFsBlockDeviceWriteFunctor)(KernelFsDeviceFunctorTypeBlockWrite, void *userData, const uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
+	KernelFsDeviceFunctorTypeBlockGetFlash, // typedef bool (KernelFsBlockDeviceGetFlashFunctor)(KernelFsDeviceFunctorTypeBlockGetFlash, void *userData, KernelFsFlashRegion *region); - if the device's contents are stored contiguously in flash (program memory), fills in region and returns true, otherwise returns false (the default for most devices)
 	KernelFsDeviceFunctorTypeBlockGetDirect, // typedef bool (KernelFsBlockDeviceGetDirectFunctor)(KernelFsDeviceFunctorTypeBlockGetDirect, void *userData, KernelFsDirectRegion *region); - if the device's contents are stored contiguously in directly addressable RAM, fills in region and returns true, otherwise returns false (the default for most devices)
 } KernelFsDeviceFunctorType;
 
@@ -65,6 +66,16 @@ typedef struct {
 	uint8_t *ptr;
 	KernelFsFileOffset len;
 } KernelFsDirectRegion;
+
+#ifdef ARDUINO
+typedef uint32_t KernelFsFlashAddr; // far address in flash, as used by pgm_read_byte_far
+#else
+typedef uintptr_t KernelFsFlashAddr; // on the PC flash is simply ordinary (read-only) memory
+#endif
+typedef struct {
+	KernelFsFlashAddr addr;
+	KernelFsFileOffset len;
+} KernelFsFlashRegion;
 
 typedef uint32_t (KernelFsDeviceFunctor)(KernelFsDeviceFunctorType type, void *userData, uint8_t *data, KernelFsFileOffset len, KernelFsFileOffset addr);
 
@@ -151,6 +162,10 @@ KernelFsFileOffset kernelFsFileAppend(KernelFsFd fd, const uint8_t *data, Kernel
 // Otherwise returns false and the regular read/write functions must be used.
 // The region is only valid until kernelFsLayoutGeneration changes (which happens whenever a file is created, deleted or resized, a device is added, updated or removed, or a new fd is opened).
 bool kernelFsFileGetDirect(KernelFsFd fd, KernelFsDirectRegion *region);
+// If the given file is stored contiguously in flash (e.g. a file in one of the built-in read-only volumes), fills in region and returns true,
+// so that it can be read with kernelFsFlashRead without going through the filesystem. Flash volumes never change, so the region stays valid while the fd is open.
+bool kernelFsFileGetFlash(KernelFsFd fd, KernelFsFlashRegion *region);
+void kernelFsFlashRead(const KernelFsFlashRegion *region, uint16_t offset, uint8_t *data, uint16_t len); // caller must check offset+len<=region->len
 extern uint16_t kernelFsLayoutGeneration;
 bool kernelFsFileWriteWord(KernelFsFd fd, KernelFsFileOffset offset, uint16_t value);
 bool kernelFsFileWriteDoubleWord(KernelFsFd fd, KernelFsFileOffset offset, uint32_t value);

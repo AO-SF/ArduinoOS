@@ -670,6 +670,13 @@ uint32_t kernelProgmemGenericFsFunctor(KernelFsDeviceFunctorType type, void *use
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
 		break;
+		case KernelFsDeviceFunctorTypeBlockGetFlash: {
+			// The built-in volumes are stored contiguously in flash, so allow reading them directly (used by procman to fetch instructions quickly)
+			KernelFsFlashRegion *region=(KernelFsFlashRegion *)data;
+			region->addr=commonProgmemGetDataPtr((uintptr_t)userData);
+			region->len=commonProgmemGetSize((uintptr_t)userData);
+			return true;
+		} break;
 		case KernelFsDeviceFunctorTypeBlockGetDirect:
 			return false;
 		break;
@@ -711,6 +718,9 @@ uint32_t kernelEepromGenericFsFunctor(KernelFsDeviceFunctorType type, void *user
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
 			return kernelEepromGenericWriteFunctor(addr, data, len, userData);
+		break;
+		case KernelFsDeviceFunctorTypeBlockGetFlash:
+			return false;
 		break;
 		case KernelFsDeviceFunctorTypeBlockGetDirect:
 			return false;
@@ -916,6 +926,9 @@ uint32_t kernelVirtualDevFileGenericFsFunctor(KernelFsDeviceFunctorType type, vo
 				break;
 			}
 		break;
+		case KernelFsDeviceFunctorTypeBlockGetFlash:
+			return false;
+		break;
 		case KernelFsDeviceFunctorTypeBlockGetDirect:
 			// /dev/ram is simply an array in RAM so allows direct access (used by procman to access process memory without going through the full filesystem chain)
 			if (file==KernelVirtualDevFileRam) {
@@ -952,6 +965,9 @@ uint32_t kernelDevDigitalPinFsFunctor(KernelFsDeviceFunctorType type, void *user
 		case KernelFsDeviceFunctorTypeBlockRead:
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
+		break;
+		case KernelFsDeviceFunctorTypeBlockGetFlash:
+			return false;
 		break;
 		case KernelFsDeviceFunctorTypeBlockGetDirect:
 			return false;
@@ -1035,6 +1051,9 @@ uint32_t kernelExternalMountGenericFsFunctor(KernelFsDeviceFunctorType type, voi
 		break;
 		case KernelFsDeviceFunctorTypeBlockWrite:
 			return kernelExternalMountGenericWriteFunctor(addr, data, len, userData);
+		break;
+		case KernelFsDeviceFunctorTypeBlockGetFlash:
+			return false;
 		break;
 		case KernelFsDeviceFunctorTypeBlockGetDirect:
 			return false;
