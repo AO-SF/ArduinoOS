@@ -135,13 +135,10 @@ call int32add16
 jmp hexDumpArgNLoopStart
 label hexDumpArgNLoopEnd
 
-; Close file
-; Skip this for stdin
-mov r0 FdStdin
-load8 r1 r1
-cmp r2 r0 r1
+; Close file (unless stdin)
+load8 r1 fd
 mov r0 SyscallIdClose
-skipeq r2
+skipeq r1 FdStdin
 syscall
 
 ; Print newline
