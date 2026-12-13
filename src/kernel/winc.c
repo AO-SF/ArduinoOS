@@ -71,6 +71,7 @@
 #define WincSendDataOffset 80 // offset of the data in a send request's payload (TCP - leaving room for the module to add headers)
 #define WincSendToDataOffset 68 // as WincSendDataOffset but for sendto (UDP, which has smaller headers)
 #define WincSendMax 1400 // max data per send request
+#define WincSocketConnAbortedError (-12) // also what the module reports when the other end closes a connection normally
 #define WincSocketTimeoutError (-13)
 
 #define WincSocketCacheSize 16
@@ -909,9 +910,9 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			} else if (status==WincSocketTimeoutError || (wincSocketIsUdp(socket) && status==0)) {
 				// Nothing received yet (or an empty datagram) - another recv request will be sent by wincSocketsUpdate
 			} else if (socket->state==WincSocketStateConnected) {
-				// Closed by the other end (or an error)
+				// Closed by the other end (or an error - but the module reports even a normal close by the other end as 'connection aborted')
 				socket->state=WincSocketStateClosed;
-				socket->error=(status<0 ? status : 0);
+				socket->error=(status<0 && status!=WincSocketConnAbortedError ? status : 0);
 				kernelLog(LogTypeInfo, kstrP("winc: socket %u closed (status %i)\n"), index, status);
 			}
 		} break;
