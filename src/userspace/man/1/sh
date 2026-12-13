@@ -19,4 +19,6 @@ DESCRIPTION
 
       Quotes (single or double) group words into a single argument and stop the characters within them being special, e.g. echo "a  b; c" or 'grep "two words" file'. An empty pair of quotes gives an empty argument, e.g. 'test -n "$1"'. Arguments are otherwise separated by any number of spaces.
 
+      When typing, backspace deletes a character, and the up arrow key brings back the previous line to run again or edit (from the terminal's input buffer, so only the one line before). Other arrow keys are ignored.
+
       A '#' at the start of a word starts a comment, which is ignored, as are trailing spaces. Lines longer than 127 characters are rejected.

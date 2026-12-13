@@ -1,5 +1,7 @@
 #ifdef ARDUINO
 #include <avr/interrupt.h>
+#include <util/atomic.h>
+#include <stdbool.h>
 #include <avr/io.h>
 
 #include <util/setbaud.h>
@@ -40,28 +42,37 @@ ISR(USART0_UDRE_vect) {
 }
 
 static void uartPutByte(uint8_t c) {
-	uint8_t head=uartTxHead;
+	// The buffer is also written by interrupts (e.g. the tty echoing a typed character from the receive interrupt), so each attempt is atomic
+	bool interruptsWereEnabled=((SREG&_BV(SREG_I))!=0);
+	while(1) {
+		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+			uint8_t head=uartTxHead;
 
-	// Nothing waiting and the data register is free? Send straight away
-	if (head==uartTxTail && bit_is_set(UCSR0A, UDRE0)) {
-		UDR0=c;
-		return;
-	}
+			// Nothing waiting and the data register is free? Send straight away
+			if (head==uartTxTail && bit_is_set(UCSR0A, UDRE0)) {
+				UDR0=c;
+				return;
+			}
 
-	// Otherwise add to buffer, waiting for space if full
-	uint8_t next=((head+1)&(UartTxBufSize-1));
-	while(next==uartTxTail) {
-		// With interrupts disabled (e.g. logging from within an interrupt) the buffer would never empty, so send a byte ourselves
-		if (!(SREG&_BV(SREG_I))) {
-			loop_until_bit_is_set(UCSR0A, UDRE0);
-			uint8_t tail=uartTxTail;
-			UDR0=uartTxBuf[tail];
-			uartTxTail=((tail+1)&(UartTxBufSize-1));
+			// Otherwise add to buffer if there is space
+			uint8_t next=((head+1)&(UartTxBufSize-1));
+			if (next!=uartTxTail) {
+				uartTxBuf[head]=c;
+				uartTxHead=next;
+				UCSR0B|=_BV(UDRIE0);
+				return;
+			}
+
+			// Full - with interrupts disabled (e.g. logging or echoing from within an interrupt) the buffer would never empty, so send a byte ourselves
+			if (!interruptsWereEnabled) {
+				loop_until_bit_is_set(UCSR0A, UDRE0);
+				uint8_t tail=uartTxTail;
+				UDR0=uartTxBuf[tail];
+				uartTxTail=((tail+1)&(UartTxBufSize-1));
+			}
 		}
+		// (otherwise wait for the interrupt to make space)
 	}
-	uartTxBuf[head]=c;
-	uartTxHead=next;
-	UCSR0B|=_BV(UDRIE0); // (if the interrupt clears this between our read and write, it has just seen the buffer empty before our byte was added, so setting it again is right)
 }
 
 int uart_putchar(char c, FILE *stream) {

@@ -30,6 +30,8 @@
 #define TtyFlagBlocking 2
 #define TtyFlagBreak 4
 #define TtyFlagRaw 8
+#define TtyFlagEscape 16 // received ESC (in line mode) - waiting for '[' or 'O'
+#define TtyFlagEscapeSeq 32 // received ESC '[' or ESC 'O' - ignoring bytes until the sequence's final byte
 volatile uint8_t ttyFlags;
 
 volatile CircBuf ttyCircBuf;
@@ -51,6 +53,8 @@ void ttySigIntHandler(int sig);
 #endif
 
 bool ttyHandleByte(uint8_t value); // returns false only if the buffer is full and the byte could not be accepted (bytes beyond the end of an overly long line are accepted but discarded)
+void ttyRecallPreviousLine(void); // for the up arrow key: replaces the line being typed by the previous one, if it is still in the buffer
+void ttyEraseChar(void); // erases the last character on the screen (if echoing)
 
 #ifdef ARDUINO
 ISR(USART0_RX_vect) {
@@ -308,6 +312,28 @@ bool ttyHandleByte(uint8_t value) {
 		return true;
 	}
 
+	// Escape sequences (e.g. ESC '[' 'A' for the up arrow key) are not added to the line - the up arrow key recalls the previous line, others are ignored
+	if (ttyFlags & TtyFlagEscapeSeq) {
+		if (value>=0x40 && value<=0x7E) { // final byte (parameter bytes such as digits and ';' come before it)
+			ttyFlags&=~TtyFlagEscapeSeq;
+			if (value=='A')
+				ttyRecallPreviousLine();
+		}
+		return true;
+	}
+	if (ttyFlags & TtyFlagEscape) {
+		ttyFlags&=~TtyFlagEscape;
+		if (value=='[' || value=='O') {
+			ttyFlags|=TtyFlagEscapeSeq;
+			return true;
+		}
+		// Otherwise it was a lone escape, which is ignored - handle this byte as normal
+	}
+	if (value==27) {
+		ttyFlags|=TtyFlagEscape;
+		return true;
+	}
+
 	switch(value) {
 		case 3:
 			// Ctrl+c
@@ -317,14 +343,8 @@ bool ttyHandleByte(uint8_t value) {
 			// Backspace - try to remove last char from buffer, unless it is a newline
 			uint8_t tailValue;
 			if (circBufTailPeek(&ttyCircBuf, &tailValue)) {
-				if (tailValue!='\n' && circBufUnpush(&ttyCircBuf)) {
-					// Unpush call remove lasts character from buffer - check if we also need to update the display.
-					if (ttyGetEcho()) {
-						// Clear last char on screen
-						const uint8_t tempChars[3]={8,' ',8};
-						ttyWriteFunctor(tempChars, 3);
-					}
-				}
+				if (tailValue!='\n' && circBufUnpush(&ttyCircBuf))
+					ttyEraseChar(); // also update display
 			}
 		} break;
 		default: {
@@ -357,4 +377,48 @@ bool ttyHandleByte(uint8_t value) {
 	}
 
 	return true;
+}
+
+void ttyEraseChar(void) {
+	if (ttyGetEcho()) {
+		const uint8_t tempChars[3]={8,' ',8};
+		ttyWriteFunctor(tempChars, 3);
+	}
+}
+
+void ttyRecallPreviousLine(void) {
+	volatile CircBuf *cb=&ttyCircBuf;
+
+	// Erase any partly typed line (from the buffer and the screen)
+	uint8_t tailValue;
+	while(circBufTailPeek(cb, &tailValue) && tailValue!='\n' && tailValue!=4) {
+		circBufUnpush(cb);
+		ttyEraseChar();
+	}
+
+	// Lines read from the buffer are left in it until overwritten, so the previous line normally ends with the newline just before the tail - find its start
+	uint8_t size=cb->size;
+	uint8_t end=(cb->tail+size-1)%size; // index of the previous line's newline
+	if (cb->buffer[end]!='\n')
+		return;
+	uint8_t len=0;
+	uint8_t i=end;
+	while(len<size-2) {
+		i=(i+size-1)%size;
+		uint8_t c=cb->buffer[i];
+		if (c=='\n' || c=='\0' || c==4)
+			break;
+		++len;
+	}
+	if (len==0 || circBufGetFreeSpace(cb)<len+1) // (keeping a slot for the newline)
+		return;
+
+	// Copy it to the tail (safe even if the two overlap, as each byte is read before being overwritten - the copy is len+1 bytes ahead)
+	uint8_t src=(end+size-len)%size;
+	for(uint8_t k=0; k<len; ++k) {
+		uint8_t c=cb->buffer[(src+k)%size];
+		circBufPush(cb, c);
+		if (ttyGetEcho())
+			ttyWriteFunctor(&c, 1);
+	}
 }
