@@ -141,6 +141,9 @@ int main(int argc, char **argv) {
 					case BytecodeInstructionAluTypeSkip:
 						disassemblerPrint(addr, instruction, "skip%u r%u (%s), dist %u", info.d.alu.opAReg, info.d.alu.destReg, byteCodeInstructionAluCmpBitStrings[info.d.alu.opAReg], info.d.alu.opBReg+1);
 					break;
+					case BytecodeInstructionAluTypeSkipCmp:
+						disassemblerPrint(addr, instruction, "skip%s r%u %s (skip next if r%u %s %s)", bytecodeInstructionSkipCmpCondStrings[info.d.alu.destReg], info.d.alu.opAReg, opBStr, info.d.alu.opAReg, bytecodeInstructionSkipCmpCondStrings[info.d.alu.destReg], opBStr);
+					break;
 					case BytecodeInstructionAluTypeExtra: {
 						switch(info.d.alu.opBReg) {
 							case BytecodeInstructionAluExtraTypeNot:
@@ -211,6 +214,9 @@ int main(int argc, char **argv) {
 					break;
 					case BytecodeInstructionMiscTypeStore16Abs:
 						disassemblerPrint(addr, instruction, "[%u]=r%u (16 bit)", info.d.misc.d.abs.addr, info.d.misc.d.abs.reg);
+					break;
+					case BytecodeInstructionMiscTypeCallRel:
+						disassemblerPrint(addr, instruction, "call %u (relative %+i)", (uint16_t)(addr+3+info.d.misc.d.callRelOffset), info.d.misc.d.callRelOffset);
 					break;
 				}
 			break;

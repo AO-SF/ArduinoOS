@@ -230,8 +230,38 @@ typedef enum {
 	BytecodeInstructionAluTypeShiftRight,
 	BytecodeInstructionAluTypeSkip,
 	BytecodeInstructionAluTypeExtra,
-	BytecodeInstructionAluTypeCmpSigned, // as cmp, but the less/greater bits compare the operands as signed (two's complement) values. (type 15 is now the only spare ALU type)
+	BytecodeInstructionAluTypeCmpSigned, // as cmp, but the less/greater bits compare the operands as signed (two's complement) values
+	BytecodeInstructionAluTypeSkipCmp, // compare-and-skip: skips the next instruction if opA COND opB holds, where COND (a BytecodeInstructionSkipCmpCond) is in the dest field. With a constant opB (the ALU immediate form) the constant is 0-255. Unlike skip, always skips exactly one instruction
 } BytecodeInstructionAluType;
+
+typedef enum {
+	BytecodeInstructionSkipCmpCondEqual,
+	BytecodeInstructionSkipCmpCondNotEqual,
+	BytecodeInstructionSkipCmpCondLessThan, // unsigned comparisons
+	BytecodeInstructionSkipCmpCondLessEqual,
+	BytecodeInstructionSkipCmpCondGreaterThan,
+	BytecodeInstructionSkipCmpCondGreaterEqual,
+	BytecodeInstructionSkipCmpCondLessThanSigned, // signed comparisons (others are made by swapping operands, or adding one to a constant)
+	BytecodeInstructionSkipCmpCondGreaterEqualSigned,
+	BytecodeInstructionSkipCmpCondNB,
+} BytecodeInstructionSkipCmpCond;
+
+#ifndef ARDUINO
+extern const char *bytecodeInstructionSkipCmpCondStrings[BytecodeInstructionSkipCmpCondNB];
+#endif
+
+static inline __attribute__((always_inline)) bool bytecodeSkipCmpCondHolds(uint8_t cond, uint16_t opA, uint16_t opB) {
+	switch(cond) {
+		case BytecodeInstructionSkipCmpCondEqual: return (opA==opB);
+		case BytecodeInstructionSkipCmpCondNotEqual: return (opA!=opB);
+		case BytecodeInstructionSkipCmpCondLessThan: return (opA<opB);
+		case BytecodeInstructionSkipCmpCondLessEqual: return (opA<=opB);
+		case BytecodeInstructionSkipCmpCondGreaterThan: return (opA>opB);
+		case BytecodeInstructionSkipCmpCondGreaterEqual: return (opA>=opB);
+		case BytecodeInstructionSkipCmpCondLessThanSigned: return ((int16_t)opA<(int16_t)opB);
+		default: return ((int16_t)opA>=(int16_t)opB);
+	}
+}
 
 typedef struct {
 	BytecodeInstructionAluType type;
@@ -259,7 +289,11 @@ typedef enum {
 	BytecodeInstructionMiscTypeLoad16Abs, // reg=*addr, 16 bit load
 	BytecodeInstructionMiscTypeStore8Abs, // *addr=reg, 8 bit store
 	BytecodeInstructionMiscTypeStore16Abs, // *addr=reg, 16 bit store
+	BytecodeInstructionMiscTypeCallRel, // relative call: pushes the return address (the next instruction's) onto the stack (r6), then adds a signed 14 bit offset to the instruction pointer (r7), so it reaches -8192 to +8191 bytes from the next instruction. Unlike call through a register it does not change r5
 } BytecodeInstructionMiscType;
+
+#define BytecodeCallRelOffsetMin (-8192)
+#define BytecodeCallRelOffsetMax 8191
 
 typedef struct {
 	BytecodeRegister destReg;
@@ -282,6 +316,7 @@ typedef struct {
 		BytecodeInstructionMiscSet8Info set8;
 		BytecodeInstructionMiscSet16Info set16;
 		BytecodeInstructionMiscAbsInfo abs; // for the Load8Abs, Load16Abs, Store8Abs and Store16Abs types
+		int16_t callRelOffset; // for CallRel, relative to the address of the next instruction
 	} d;
 } BytecodeInstructionMiscInfo;
 
@@ -308,8 +343,9 @@ BytecodeInstruction1Byte bytecodeInstructionCreateMiscIllegal(void);
 BytecodeInstruction1Byte bytecodeInstructionCreateMiscDebug(void);
 BytecodeInstruction2Byte bytecodeInstructionCreateMiscSet8(BytecodeRegister destReg, uint8_t value);
 void bytecodeInstructionCreateMiscSet16(BytecodeInstruction3Byte instruction, BytecodeRegister destReg, uint16_t value);
-bool bytecodeInstructionAluTypeHasImmediateForm(BytecodeInstructionAluType type); // add, sub, mul, div, xor, or, and, cmp, cmps, shl and shr
+bool bytecodeInstructionAluTypeHasImmediateForm(BytecodeInstructionAluType type); // add, sub, mul, div, xor, or, and, cmp, cmps, shl, shr and skipcmp
 void bytecodeInstructionCreateAluImmediate(BytecodeInstruction3Byte instruction, BytecodeInstructionAluType type, BytecodeRegister destReg, BytecodeRegister opAReg, uint8_t value); // dest=opA OP value, type must have an immediate form
+void bytecodeInstructionCreateMiscCallRel(BytecodeInstruction3Byte instruction, int16_t offset); // offset (from the next instruction) must be in BytecodeCallRelOffsetMin to BytecodeCallRelOffsetMax
 void bytecodeInstructionCreateMiscAbs(BytecodeInstruction3Byte instruction, BytecodeInstructionMiscType type, BytecodeRegister reg, BytecodeWord addr); // type is one of the Abs types, addr must be in BytecodeMemoryRamAddr to BytecodeAbsAddrMax
 
 // Generic set instruction, converting to either set4, set8 or set16 as required.

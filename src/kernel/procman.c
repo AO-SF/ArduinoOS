@@ -1625,7 +1625,22 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 		if (byte0>=0xC8) {
 			// ALU immediate - opB is a constant
 			type=(((byte0&3)<<2)|(byte1>>6));
-			if (!((0x4FFCu>>type)&1)) // no immediate form (illegal - see bytecodeInstructionAluTypeHasImmediateForm)
+			if (type==0) {
+				// Relative call (see bytecodeInstructionParse)
+				uint8_t *ptr=procManProcessFastRamPtr(process, procData, prefetchData, regs[BytecodeRegisterSP], 2);
+				if (ptr==NULL)
+					return ProcManFastResultNotHandled;
+				BytecodeWord ip=regs[BytecodeRegisterIP];
+				ptr[0]=(ip>>8);
+				ptr[1]=(ip&0xFF);
+				regs[BytecodeRegisterSP]+=2;
+				uint16_t offset=((((uint16_t)(byte1&0x3F))<<8)|byte2);
+				if (offset & 0x2000)
+					offset|=0xC000;
+				regs[BytecodeRegisterIP]=ip+offset;
+				return ProcManFastResultDone;
+			}
+			if (!((0xCFFCu>>type)&1)) // no immediate form (illegal - see bytecodeInstructionAluTypeHasImmediateForm)
 				return ProcManFastResultNotHandled;
 			destReg=((byte1>>3)&7);
 			opAReg=(byte1&7);
@@ -1682,8 +1697,14 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 			regs[destReg]=result;
 			return ProcManFastResultDone;
 		}
+		case BytecodeInstructionAluTypeSkipCmp:
+			if (!bytecodeSkipCmpCondHolds(destReg, opA, opB))
+				return ProcManFastResultDone;
+			opBReg=0; // skip exactly one instruction
+			goto skip;
 		case BytecodeInstructionAluTypeSkip:
 			if (regs[destReg] & (1u<<opAReg)) {
+				skip:
 				for(uint8_t i=0; i<=opBReg; ++i) {
 					// Only the first byte is needed to find each instruction's length
 					BytecodeWord ip=regs[BytecodeRegisterIP];
@@ -1889,10 +1910,12 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 			procData->regs[info->d.alu.destReg]=(opB<16 ? opA>>opB : 0);
 			return true;
 		break;
-		case BytecodeInstructionAluTypeSkip: {
-			if (procData->regs[info->d.alu.destReg] & (1u<<info->d.alu.opAReg)) {
-				// Skip next n instructions
-				uint8_t skipDist=info->d.alu.opBReg+1;
+		case BytecodeInstructionAluTypeSkip:
+		case BytecodeInstructionAluTypeSkipCmp: {
+			bool doSkip=(info->d.alu.type==BytecodeInstructionAluTypeSkip ? (procData->regs[info->d.alu.destReg] & (1u<<info->d.alu.opAReg))!=0 : bytecodeSkipCmpCondHolds(info->d.alu.destReg, opA, opB));
+			if (doSkip) {
+				// Skip next n instructions (always one for skipcmp)
+				uint8_t skipDist=(info->d.alu.type==BytecodeInstructionAluTypeSkip ? info->d.alu.opBReg+1 : 1);
 				for(uint8_t i=0; i<skipDist; ++i) {
 					BytecodeInstruction3Byte skippedInstruction;
 					if (!procManProcessGetInstruction(process, procData, prefetchData, &skippedInstruction)) {
@@ -2055,6 +2078,17 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 			}
 			return true;
 		break;
+		case BytecodeInstructionMiscTypeCallRel: {
+			// Push return address then jump
+			BytecodeWord ip=procData->regs[BytecodeRegisterIP];
+			if (!procManProcessMemoryWriteWord(process, procData, procData->regs[BytecodeRegisterSP], ip)) {
+				kernelLog(LogTypeWarning, kstrP("failed during call (relative) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			procData->regs[BytecodeRegisterSP]+=2;
+			procData->regs[BytecodeRegisterIP]=ip+(uint16_t)info->d.misc.d.callRelOffset;
+			return true;
+		} break;
 	}
 
 	kernelLog(LogTypeWarning, kstrP("unknown misc instructon type %i, process %u (%s), killing\n"), info->d.misc.type, procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));

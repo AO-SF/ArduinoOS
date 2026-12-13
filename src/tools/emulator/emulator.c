@@ -489,6 +489,12 @@ bool processRunNextInstruction(Process *process) {
 					if (infoInstructions)
 						printf("Info: skip%u r%i (=%i, %s, skip=%i)\n", info.d.alu.opAReg, info.d.alu.destReg, process->regs[info.d.alu.destReg], byteCodeInstructionAluCmpBitStrings[info.d.alu.opAReg], process->skipCounter);
 				} break;
+				case BytecodeInstructionAluTypeSkipCmp: {
+					bool holds=bytecodeSkipCmpCondHolds(info.d.alu.destReg, opA, opB);
+					process->skipCounter=(holds ? 1 : 0);
+					if (infoInstructions)
+						printf("Info: skip%s r%i %u (=%u %s %u, skip=%i)\n", bytecodeInstructionSkipCmpCondStrings[info.d.alu.destReg], info.d.alu.opAReg, opB, opA, bytecodeInstructionSkipCmpCondStrings[info.d.alu.destReg], opB, process->skipCounter);
+				} break;
 				case BytecodeInstructionAluTypeExtra: {
 					switch(info.d.alu.opBReg) {
 						case BytecodeInstructionAluExtraTypeNot:
@@ -1664,6 +1670,16 @@ bool processRunNextInstruction(Process *process) {
 					process->memory[(BytecodeWord)(addr+1)]=(process->regs[info.d.misc.d.abs.reg]&0xFF);
 					if (infoInstructions)
 						printf("Info: [%u]=r%i (16 bit) (=%u)\n", addr, info.d.misc.d.abs.reg, process->regs[info.d.misc.d.abs.reg]);
+				} break;
+				case BytecodeInstructionMiscTypeCallRel: {
+					BytecodeWord ip=process->regs[BytecodeRegisterIP];
+					BytecodeWord sp=process->regs[BytecodeRegisterSP];
+					process->memory[sp]=(ip>>8);
+					process->memory[(BytecodeWord)(sp+1)]=(ip&0xFF);
+					process->regs[BytecodeRegisterSP]+=2;
+					process->regs[BytecodeRegisterIP]=ip+(uint16_t)info.d.misc.d.callRelOffset;
+					if (infoInstructions)
+						printf("Info: call %u (relative %i)\n", process->regs[BytecodeRegisterIP], info.d.misc.d.callRelOffset);
 				} break;
 			}
 		break;

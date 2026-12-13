@@ -21,6 +21,30 @@ typedef struct {
 	BytecodeInstructionAluExtraType extraType;
 } AssemblerInstructionAluData;
 
+#define AssemblerSkipBitCmpOnly 0xFF // skipBit for names which only have the compare-and-skip form (e.g. skiplts)
+
+// Compare-and-skip ('skipXX rA rB' or 'skipXX rA constant' - skip the next instruction if rA XX rB). Signed greater than and less equal have no
+// encoding of their own, so are made by swapping the registers, or for a constant by using the other condition with the constant plus one.
+typedef struct {
+	const char *str;
+	BytecodeInstructionSkipCmpCond regCond, immCond;
+	bool regSwap; // swap operands for the register form
+	uint8_t immAdd; // add to the constant for the immediate form
+} AssemblerSkipCmpData;
+
+const AssemblerSkipCmpData assemblerSkipCmpData[]={
+	{.str="skipeq", .regCond=BytecodeInstructionSkipCmpCondEqual, .immCond=BytecodeInstructionSkipCmpCondEqual},
+	{.str="skipneq", .regCond=BytecodeInstructionSkipCmpCondNotEqual, .immCond=BytecodeInstructionSkipCmpCondNotEqual},
+	{.str="skiplt", .regCond=BytecodeInstructionSkipCmpCondLessThan, .immCond=BytecodeInstructionSkipCmpCondLessThan},
+	{.str="skiple", .regCond=BytecodeInstructionSkipCmpCondLessEqual, .immCond=BytecodeInstructionSkipCmpCondLessEqual},
+	{.str="skipgt", .regCond=BytecodeInstructionSkipCmpCondGreaterThan, .immCond=BytecodeInstructionSkipCmpCondGreaterThan},
+	{.str="skipge", .regCond=BytecodeInstructionSkipCmpCondGreaterEqual, .immCond=BytecodeInstructionSkipCmpCondGreaterEqual},
+	{.str="skiplts", .regCond=BytecodeInstructionSkipCmpCondLessThanSigned, .immCond=BytecodeInstructionSkipCmpCondLessThanSigned},
+	{.str="skipges", .regCond=BytecodeInstructionSkipCmpCondGreaterEqualSigned, .immCond=BytecodeInstructionSkipCmpCondGreaterEqualSigned},
+	{.str="skipgts", .regCond=BytecodeInstructionSkipCmpCondLessThanSigned, .regSwap=true, .immCond=BytecodeInstructionSkipCmpCondGreaterEqualSigned, .immAdd=1},
+	{.str="skiples", .regCond=BytecodeInstructionSkipCmpCondGreaterEqualSigned, .regSwap=true, .immCond=BytecodeInstructionSkipCmpCondLessThanSigned, .immAdd=1},
+};
+
 const AssemblerInstructionAluData assemblerInstructionAluData[]={
 	{.type=BytecodeInstructionAluTypeInc, .str="inc", .ops=0, .incDecValue=1},
 	{.type=BytecodeInstructionAluTypeInc, .str="inc1", .ops=0, .incDecValue=1},
@@ -171,6 +195,10 @@ const AssemblerInstructionAluData assemblerInstructionAluData[]={
 	{.type=BytecodeInstructionAluTypeSkip, .str="skiple", .ops=0, .skipBit=BytecodeInstructionAluCmpBitLessEqual},
 	{.type=BytecodeInstructionAluTypeSkip, .str="skipgt", .ops=0, .skipBit=BytecodeInstructionAluCmpBitGreaterThan},
 	{.type=BytecodeInstructionAluTypeSkip, .str="skipge", .ops=0, .skipBit=BytecodeInstructionAluCmpBitGreaterEqual},
+	{.type=BytecodeInstructionAluTypeSkip, .str="skiplts", .ops=0, .skipBit=AssemblerSkipBitCmpOnly},
+	{.type=BytecodeInstructionAluTypeSkip, .str="skipges", .ops=0, .skipBit=AssemblerSkipBitCmpOnly},
+	{.type=BytecodeInstructionAluTypeSkip, .str="skipgts", .ops=0, .skipBit=AssemblerSkipBitCmpOnly},
+	{.type=BytecodeInstructionAluTypeSkip, .str="skiples", .ops=0, .skipBit=AssemblerSkipBitCmpOnly},
 	{.type=BytecodeInstructionAluTypeSkip, .str="skip0", .ops=0, .skipBit=0},
 	{.type=BytecodeInstructionAluTypeSkip, .str="skip1", .ops=0, .skipBit=1},
 	{.type=BytecodeInstructionAluTypeSkip, .str="skip2", .ops=0, .skipBit=2},
@@ -366,6 +394,7 @@ void assemblerProgramCalculateMachineCodeOffsets(AssemblerProgram *program);
 bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *changeFlag); // returns false on failure. if a size reduction is found, the relevant machineCodeLen field is updated and we return immedaitely (without computing the machine code for any remaining instructions)
 
 void assemblerProgramDebugInstructions(const AssemblerProgram *program);
+bool assemblerProgramCheckSkipCmps(const AssemblerProgram *program); // checks every compare-and-skip instruction is followed by exactly one machine instruction, returns false (after printing an error) if not
 
 bool assemblerProgramWriteMachineCode(const AssemblerProgram *program, const char *path); // returns false on failure
 
@@ -557,6 +586,10 @@ int main(int argc, char **argv) {
 	if (!assemblerProgramGenerateMachineCode(program, &change))
 		goto done;
 	assert(!change); // SP is always >=32kb so needs 3 byte set16 instruction regardless
+
+	// Check each compare-and-skip is followed by a single instruction (only known now that calls have their final form)
+	if (!assemblerProgramCheckSkipCmps(program))
+		goto done;
 
 	// Verbose output
 	if (verbose)
@@ -1440,6 +1473,35 @@ bool assemblerProgramParseLines(AssemblerProgram *program) {
 					}
 				}
 
+				// Compare-and-skip form of a skip instruction ('skipXX rA rB/constant')?
+				if (assemblerInstructionAluData[j].type==BytecodeInstructionAluTypeSkip) {
+					char *cmpOp=strtok_r(NULL, " ", &savePtr);
+					if (cmpOp!=NULL) {
+						unsigned k;
+						for(k=0; k<sizeof(assemblerSkipCmpData)/sizeof(assemblerSkipCmpData[0]); ++k)
+							if (strcmp(first, assemblerSkipCmpData[k].str)==0)
+								break;
+						if (k==sizeof(assemblerSkipCmpData)/sizeof(assemblerSkipCmpData[0])) {
+							printf("error - '%s' has no compare-and-skip form (%s:%u '%s')\n", first, assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+							return false;
+						}
+						AssemblerInstruction *instruction=&program->instructions[program->instructionsNext++];
+						instruction->lineIndex=i;
+						instruction->modifiedLineCopy=lineCopy;
+						instruction->type=AssemblerInstructionTypeAlu;
+						instruction->d.alu.type=BytecodeInstructionAluTypeSkipCmp;
+						instruction->d.alu.skipBit=k; // index into assemblerSkipCmpData
+						instruction->d.alu.dest=dest; // the register compared
+						instruction->d.alu.opA=NULL;
+						instruction->d.alu.opB=cmpOp;
+						continue;
+					}
+					if (assemblerInstructionAluData[j].skipBit==AssemblerSkipBitCmpOnly) {
+						printf("error - '%s' needs two operands (skip next instruction if A %s B) (%s:%u '%s')\n", first, first+4, assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+						return false;
+					}
+				}
+
 				AssemblerInstruction *instruction=&program->instructions[program->instructionsNext++];
 				instruction->lineIndex=i;
 				instruction->modifiedLineCopy=lineCopy;
@@ -1820,6 +1882,35 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 					break;
 				}
 
+				// Compare-and-skip?
+				if (instruction->d.alu.type==BytecodeInstructionAluTypeSkipCmp) {
+					const AssemblerSkipCmpData *skipCmp=&assemblerSkipCmpData[instruction->d.alu.skipBit];
+					BytecodeRegister aReg=assemblerRegisterFromStr(instruction->d.alu.dest);
+					if (aReg==BytecodeRegisterNB) {
+						printf("error - expected register (r0-r7) as first operand, instead got '%s' (%s:%u '%s')\n", instruction->d.alu.dest, line->file, line->lineNum, line->original);
+						return false;
+					}
+					BytecodeRegister bReg=assemblerRegisterFromStr(instruction->d.alu.opB);
+					if (bReg!=BytecodeRegisterNB) {
+						BytecodeInstruction2Byte op=(skipCmp->regSwap ? bytecodeInstructionCreateAlu(BytecodeInstructionAluTypeSkipCmp, (BytecodeRegister)skipCmp->regCond, bReg, aReg) : bytecodeInstructionCreateAlu(BytecodeInstructionAluTypeSkipCmp, (BytecodeRegister)skipCmp->regCond, aReg, bReg));
+						instruction->machineCode[0]=(op>>8);
+						instruction->machineCode[1]=(op&0xFF);
+					} else {
+						int value;
+						if (!assemblerResolveValue(program, instruction->d.alu.opB, &value)) {
+							printf("error - expected register (r0-r7) or constant as second operand, instead got '%s' (%s:%u '%s')\n", instruction->d.alu.opB, line->file, line->lineNum, line->original);
+							return false;
+						}
+						value+=skipCmp->immAdd;
+						if (value<0 || value>255) {
+							printf("error - constant must be 0-%i (use a register for others), instead got %i (%s:%u '%s')\n", 255-skipCmp->immAdd, value-skipCmp->immAdd, line->file, line->lineNum, line->original);
+							return false;
+						}
+						bytecodeInstructionCreateAluImmediate(instruction->machineCode, BytecodeInstructionAluTypeSkipCmp, (BytecodeRegister)skipCmp->immCond, aReg, value);
+					}
+					break;
+				}
+
 				// Verify dest is a valid register
 				BytecodeRegister destReg=assemblerRegisterFromStr(instruction->d.alu.dest);
 				if (destReg==BytecodeRegisterNB) {
@@ -2035,12 +2126,6 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				instruction->machineCode[2]=bytecodeInstructionCreateMemory(BytecodeInstructionMemoryTypeLoad8, destReg, BytecodeRegisterSP);
 			} break;
 			case AssemblerInstructionTypeCall: {
-				// This requires the scratch register - fail if we cannot use it
-				if (program->noScratch) {
-					printf("error - ret requires scratch register but noscratch set (%s:%u '%s')\n", line->file, line->lineNum, line->original);
-					return false;
-				}
-
 				// This requires the stack register - fail if we cannot use it
 				if (program->noStack) {
 					printf("error - call requires stack register but nostack set (%s:%u '%s')\n", line->file, line->lineNum, line->original);
@@ -2064,6 +2149,23 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				int addr=assemblerGetLabelSymbolAddr(program, instruction->d.call.label);
 				if (addr==-1) {
 					printf("error - bad call label '%s' (%s:%u '%s')\n", instruction->d.call.label, line->file, line->lineNum, line->original);
+					return false;
+				}
+
+				// Relative call (3 bytes) if the label is within range. The offset is from the next instruction - if we are still using
+				// the 5 byte form, a label after us will move 2 bytes closer once we shrink. Lengths only ever shrink, so once in range a call stays in range.
+				int callRelAddr=(instruction->machineCodeLen>3 && addr>(int)instruction->machineCodeOffset ? addr-(int)(instruction->machineCodeLen-3) : addr);
+				int callRelOffset=callRelAddr-(int)(instruction->machineCodeOffset+3);
+				if (callRelOffset>=BytecodeCallRelOffsetMin && callRelOffset<=BytecodeCallRelOffsetMax) {
+					bytecodeInstructionCreateMiscCallRel(instruction->machineCode, callRelOffset);
+					instruction->machineCodeInstructions=1;
+					break;
+				}
+				assert(instruction->machineCodeLen>3);
+
+				// This requires the scratch register - fail if we cannot use it
+				if (program->noScratch) {
+					printf("error - call to a label more than 8 KB away requires scratch register but noscratch set (%s:%u '%s')\n", line->file, line->lineNum, line->original);
 					return false;
 				}
 
@@ -2309,6 +2411,9 @@ void assemblerProgramDebugInstructions(const AssemblerProgram *program) {
 					break;
 					case BytecodeInstructionAluTypeShiftRight:
 						printf("%s=%s>>%s (%s:%u '%s')\n", instruction->d.alu.dest, instruction->d.alu.opA, instruction->d.alu.opB, line->file, line->lineNum, line->original);
+					break;
+					case BytecodeInstructionAluTypeSkipCmp:
+						printf("skip next if %s %s %s (%s:%u '%s')\n", instruction->d.alu.dest, assemblerSkipCmpData[instruction->d.alu.skipBit].str+4, instruction->d.alu.opB, line->file, line->lineNum, line->original);
 					break;
 					case BytecodeInstructionAluTypeSkip:
 						printf("skip if %s has bit %u set (%s) (%s:%u '%s')\n", instruction->d.alu.dest, instruction->d.alu.skipBit, byteCodeInstructionAluCmpBitStrings[instruction->d.alu.skipBit], line->file, line->lineNum, line->original);
@@ -2605,5 +2710,25 @@ bool assemblerGenerateAbs(const AssemblerProgram *program, AssemblerInstruction 
 	}
 
 	bytecodeInstructionCreateMiscAbs(instruction->machineCode, type, reg, addr);
+	return true;
+}
+
+bool assemblerProgramCheckSkipCmps(const AssemblerProgram *program) {
+	for(unsigned i=0; i<program->instructionsNext; ++i) {
+		const AssemblerInstruction *instruction=&program->instructions[i];
+		if (instruction->type!=AssemblerInstructionTypeAlu || instruction->d.alu.type!=BytecodeInstructionAluTypeSkipCmp)
+			continue;
+
+		// Find next instruction, ignoring labels (as for skip)
+		unsigned nextIndex=i+1;
+		while(nextIndex<program->instructionsNext && program->instructions[nextIndex].type==AssemblerInstructionTypeLabel)
+			++nextIndex;
+		if (nextIndex>=program->instructionsNext || program->instructions[nextIndex].machineCodeInstructions!=1) {
+			const AssemblerLine *line=program->lines[instruction->lineIndex];
+			printf("error - compare-and-skip instruction must be followed by an instruction which is a single machine instruction (e.g. not push8, pop8, or a call to a label more than 8 KB away) (%s:%u '%s')\n", line->file, line->lineNum, line->original);
+			return false;
+		}
+	}
+
 	return true;
 }

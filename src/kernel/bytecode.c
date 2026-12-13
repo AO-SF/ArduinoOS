@@ -13,6 +13,17 @@ const char *byteCodeInstructionAluCmpBitStrings[BytecodeInstructionAluCmpBitNB]=
 	[BytecodeInstructionAluCmpBitGreaterThan]="GreaterThan",
 	[BytecodeInstructionAluCmpBitGreaterEqual]="GreaterEqual",
 };
+
+const char *bytecodeInstructionSkipCmpCondStrings[BytecodeInstructionSkipCmpCondNB]={
+	[BytecodeInstructionSkipCmpCondEqual]="eq",
+	[BytecodeInstructionSkipCmpCondNotEqual]="neq",
+	[BytecodeInstructionSkipCmpCondLessThan]="lt",
+	[BytecodeInstructionSkipCmpCondLessEqual]="le",
+	[BytecodeInstructionSkipCmpCondGreaterThan]="gt",
+	[BytecodeInstructionSkipCmpCondGreaterEqual]="ge",
+	[BytecodeInstructionSkipCmpCondLessThanSigned]="lts",
+	[BytecodeInstructionSkipCmpCondGreaterEqualSigned]="ges",
+};
 #endif
 
 BytecodeInstructionLength bytecodeInstructionParseLength(BytecodeInstruction3Byte instruction) {
@@ -56,7 +67,13 @@ void bytecodeInstructionParse(BytecodeInstructionInfo *info, BytecodeInstruction
 		// 3 byte ALU immediate (110010tt.ttdddaaa.vvvvvvvv) or absolute load/store (110011oo.rrraaaaa.aaaaaaaa) instruction
 		if (!(instruction[0] & 0x4)) {
 			BytecodeInstructionAluType type=(((instruction[0]&3)<<2)|(instruction[1]>>6));
-			if (bytecodeInstructionAluTypeHasImmediateForm(type)) {
+			if (type==0) {
+				// Relative call (110010 00.00oooooo.oooooooo, signed 14 bit offset) - uses the slot of inc, which has no immediate form
+				info->type=BytecodeInstructionTypeMisc;
+				info->d.misc.type=BytecodeInstructionMiscTypeCallRel;
+				uint16_t raw=((((uint16_t)(instruction[1]&0x3F))<<8)|instruction[2]);
+				info->d.misc.d.callRelOffset=(raw & 0x2000 ? (int16_t)(raw|0xC000) : (int16_t)raw);
+			} else if (bytecodeInstructionAluTypeHasImmediateForm(type)) {
 				info->type=BytecodeInstructionTypeAlu;
 				info->d.alu.type=type;
 				info->d.alu.destReg=((instruction[1]>>3)&0x7);
@@ -153,6 +170,15 @@ BytecodeInstruction2Byte bytecodeInstructionCreateMiscSet8(BytecodeRegister dest
 	return (((uint16_t)(0xD0|destReg))<<8)|value;
 }
 
+void bytecodeInstructionCreateMiscCallRel(BytecodeInstruction3Byte instruction, int16_t offset) {
+	assert(offset>=BytecodeCallRelOffsetMin && offset<=BytecodeCallRelOffsetMax);
+
+	uint16_t raw=(((uint16_t)offset)&0x3FFF);
+	instruction[0]=0xC8;
+	instruction[1]=(raw>>8);
+	instruction[2]=(raw&0xFF);
+}
+
 void bytecodeInstructionCreateMiscSet16(BytecodeInstruction3Byte instruction, BytecodeRegister destReg, uint16_t value) {
 	instruction[0]=(0xD8|destReg);
 	instruction[1]=(value>>8);
@@ -172,6 +198,7 @@ bool bytecodeInstructionAluTypeHasImmediateForm(BytecodeInstructionAluType type)
 		case BytecodeInstructionAluTypeCmpSigned:
 		case BytecodeInstructionAluTypeShiftLeft:
 		case BytecodeInstructionAluTypeShiftRight:
+		case BytecodeInstructionAluTypeSkipCmp:
 			return true;
 		default:
 			return false;
