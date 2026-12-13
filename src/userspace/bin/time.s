@@ -21,10 +21,8 @@ jmp start
 ; Suicide handler - here as handlers must be in first 256 bytes
 label suicideHandler
 ; No child?
-mov r0 childPid
-load8 r0 r0
-mov r1 PidMax
-cmp r1 r0 r1
+load8 r0 childPid
+cmp r1 r0 PidMax
 skipneq r1
 ret
 ; Child running - pass on suicide signal
@@ -38,8 +36,7 @@ label start
 
 ; Set childs pid to invalid in case suicide handler fires before we fork
 mov r0 PidMax
-mov r1 childPid
-store8 r1 r0
+store8 childPid r0
 
 ; Register suicide handler (to exit fast)
 mov r0 SyscallIdRegisterSignalHandler
@@ -55,8 +52,7 @@ call int32gettimemonotonic
 mov r0 SyscallIdFork
 syscall
 
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneqz r1
 jmp forkChild
 skipneq r1

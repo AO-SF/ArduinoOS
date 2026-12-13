@@ -130,8 +130,7 @@ call strtopin
 pop16 r3
 pop16 r2
 pop8 r1
-mov r4 PinInvalid
-cmp r4 r0 r4
+cmp r4 r0 PinInvalid
 skipneq r4
 jmp badPin
 

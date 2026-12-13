@@ -12,14 +12,12 @@ ab exitStatus 1
 ; Need at least one argument
 mov r0 SyscallIdArgc
 syscall
-mov r1 2
-cmp r1 r0 r1
+cmp r1 r0 2
 skipge r1
 jmp usage
 
-mov r0 argIndex
 mov r1 1
-store8 r0 r1
+store8 argIndex r1
 mov r0 exitStatus
 mov r1 0
 store8 r0 r1
@@ -27,8 +25,7 @@ store8 r0 r1
 ; Loop over arguments, creating a directory for each (the kernel resolves relative paths)
 label loopStart
 mov r0 SyscallIdArgvN
-mov r1 argIndex
-load8 r1 r1
+load8 r1 argIndex
 syscall
 cmp r1 r0 r0
 skipneqz r1
@@ -63,8 +60,7 @@ store8 r0 r1
 jmp loopStart
 
 label done
-mov r0 exitStatus
-load8 r0 r0
+load8 r0 exitStatus
 call exit
 
 label usage

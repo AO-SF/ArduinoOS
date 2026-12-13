@@ -31,8 +31,7 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 sectionArg
-store16 r1 r0
+store16 sectionArg r0
 
 mov r0 SyscallIdArgvN ; page
 mov r1 2
@@ -40,8 +39,7 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 pageArg
-store16 r1 r0
+store16 pageArg r0
 
 ; Look for the page in the built-in manuals first (section 1 is split over two volumes, /usr/man/1 and /usr/man/1b, as it is too big for one), then in the extras on the SD card (see man 7 sdcard)
 mov r0 basePath
@@ -62,15 +60,13 @@ mov r1 r0
 mov r0 pathBuf
 call strcpy
 mov r0 pathBuf
-mov r1 sectionArg
-load16 r1 r1
+load16 r1 sectionArg
 call strcat
 mov r0 pathBuf
 pop16 r1
 call strcat
 mov r0 pathBuf
-mov r1 pageArg
-load16 r1 r1
+load16 r1 pageArg
 call strcat
 
 ; Check file exists (an empty path means it was too long)

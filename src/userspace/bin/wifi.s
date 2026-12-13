@@ -50,15 +50,13 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 call strtoint
-mov r1 slot
-store8 r1 r0
+store8 slot r0
 
 ; Check slot contains a WiFi module
 mov r1 r0
 mov r0 SyscallIdHwDeviceGetType
 syscall
-mov r1 SyscallHwDeviceTypeWinc1500
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeWinc1500
 skipeq r1
 jmp noDevice
 
@@ -80,13 +78,11 @@ skipneqz r1
 jmp disconnect
 
 ; Otherwise connect - r0 is the SSID, grab optional password (0 if none)
-mov r1 ssidPtr
-store16 r1 r0
+store16 ssidPtr r0
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
-mov r1 passwordPtr
-store16 r1 r0
+store16 passwordPtr r0
 mov r0 tries
 mov r1 ConnectTimeout
 store8 r0 r1
@@ -96,12 +92,9 @@ store8 r0 r1
 
 label connectAttempt
 mov r0 SyscallIdHwDeviceWinc1500Connect
-mov r1 slot
-load8 r1 r1
-mov r2 ssidPtr
-load16 r2 r2
-mov r3 passwordPtr
-load16 r3 r3
+load8 r1 slot
+load16 r2 ssidPtr
+load16 r3 passwordPtr
 syscall
 cmp r0 r0 r0
 skipneqz r0
@@ -112,14 +105,12 @@ label waitLoop
 mov r0 1
 call sleep
 call getStatus
-mov r1 255
-and r0 r0 r1
+and r0 r0 255
 mov r1 SyscallWinc1500StateOnline
 cmp r1 r0 r1
 skipneq r1
 jmp success
-mov r1 SyscallWinc1500StateDisconnected
-cmp r1 r0 r1
+cmp r1 r0 SyscallWinc1500StateDisconnected
 skipneq r1
 jmp attemptFailed
 mov r0 tries
@@ -164,8 +155,7 @@ call exit
 
 label disconnect
 mov r0 SyscallIdHwDeviceWinc1500Disconnect
-mov r1 slot
-load8 r1 r1
+load8 r1 slot
 syscall
 cmp r0 r0 r0
 skipneqz r0
@@ -200,8 +190,7 @@ call exit
 ; getStatus() - returns status word in r0 (state in low byte, error in high byte)
 label getStatus
 mov r0 SyscallIdHwDeviceWinc1500GetStatus
-mov r1 slot
-load8 r1 r1
+load8 r1 slot
 syscall
 ret
 
@@ -209,19 +198,16 @@ ret
 label printStatus
 call getStatus
 push16 r0
-mov r1 255
-and r0 r0 r1
+and r0 r0 255
 
 mov r1 SyscallWinc1500StateConnecting
 cmp r1 r0 r1
 skipneq r1
 jmp printStatusConnecting
-mov r1 SyscallWinc1500StateConnected
-cmp r1 r0 r1
+cmp r1 r0 SyscallWinc1500StateConnected
 skipneq r1
 jmp printStatusConnected
-mov r1 SyscallWinc1500StateOnline
-cmp r1 r0 r1
+cmp r1 r0 SyscallWinc1500StateOnline
 skipneq r1
 jmp printStatusOnline
 
@@ -229,25 +215,20 @@ jmp printStatusOnline
 mov r0 stateStrDisconnected
 call puts0
 pop16 r0
-mov r1 8
-shr r0 r0 r1
+shr r0 r0 8
 cmp r1 r0 r0
 skipneqz r1
 jmp printStatusEnd
-mov r1 1
-cmp r1 r0 r1
+cmp r1 r0 1
 skipneq r1
 jmp printStatusError1
-mov r1 2
-cmp r1 r0 r1
+cmp r1 r0 2
 skipneq r1
 jmp printStatusError2
-mov r1 3
-cmp r1 r0 r1
+cmp r1 r0 3
 skipneq r1
 jmp printStatusError3
-mov r1 4
-cmp r1 r0 r1
+cmp r1 r0 4
 skipneq r1
 jmp printStatusError4
 push16 r0
@@ -291,12 +272,10 @@ pop16 r0
 mov r0 stateStrOnline
 call puts0
 mov r0 SyscallIdHwDeviceWinc1500GetIpAddr
-mov r1 slot
-load8 r1 r1
+load8 r1 slot
 mov r2 ipBuf
 syscall
-mov r0 ipBuf
-load8 r0 r0
+load8 r0 ipBuf
 call putdec
 mov r0 '.'
 call putc0
@@ -319,8 +298,7 @@ call putdec
 
 ; Signal strength (if known yet), with a rough description
 mov r0 SyscallIdHwDeviceWinc1500GetRssi
-mov r1 slot
-load8 r1 r1
+load8 r1 slot
 syscall
 cmp r1 r0 r0
 skipneqz r1
@@ -335,18 +313,15 @@ pop16 r0
 mov r1 0
 sub r0 r1 r0 ; negate to get a positive value, e.g. 55 for -55dBm
 mov r1 signalStrExcellent
-mov r2 50
-cmp r2 r0 r2
+cmp r2 r0 50
 skipgt r2
 jmp printStatusSignal
 mov r1 signalStrGood
-mov r2 60
-cmp r2 r0 r2
+cmp r2 r0 60
 skipgt r2
 jmp printStatusSignal
 mov r1 signalStrFair
-mov r2 70
-cmp r2 r0 r2
+cmp r2 r0 70
 skipgt r2
 jmp printStatusSignal
 mov r1 signalStrWeak

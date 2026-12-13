@@ -16,8 +16,7 @@ mov r1 r0
 ; test for any set bits in upper word
 load16 r0 r1
 clz r0 r0
-mov r2 16
-cmp r2 r0 r2
+cmp r2 r0 16
 skipeq r2
 ret
 ; upper word is all zeros, use lower word count plus 16

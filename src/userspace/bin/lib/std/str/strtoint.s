@@ -7,12 +7,10 @@ label strtointLoopStart
 load8 r2 r0
 dec48 r2 ; subtract '0' ascii value to get raw digit value
 ; Check for invalid character (outside of 0-9 range)
-mov r3 0
-cmp r3 r2 r3
+cmp r3 r2 0
 skipge r3
 jmp strtointLoopEnd
-mov r3 9
-cmp r3 r2 r3
+cmp r3 r2 9
 skiple r3
 jmp strtointLoopEnd
 ; Add digit to running total (multiplying existing running total value by 10 first to shift digits left one)

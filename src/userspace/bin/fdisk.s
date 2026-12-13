@@ -43,9 +43,8 @@ ab entry 16 ; used to hold partition table entries
 ab fd 1
 
 ; Set fd to invalid before we begin to simply error logic
-mov r0 fd
 mov r1 FdInvalid
-store8 r0 r1
+store8 fd r1
 
 ; Grab argument
 mov r0 SyscallIdArgvN
@@ -58,31 +57,26 @@ jmp showUsage
 ; Open disk (the kernel resolves relative paths)
 mov r1 FdModeRO
 call fopen
-mov r1 FdInvalid
-cmp r1 r0 r1
+cmp r1 r0 FdInvalid
 skipneq r1
 jmp errorOpen
 
 ; Update fd
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 
 ; Read and verify magic bytes
 mov r0 fd
 load8 r0 r0
 mov r1 510
 call fgetc
-mov r1 MagicByte0
-cmp r1 r0 r1
+cmp r1 r0 MagicByte0
 skipeq r1
 jmp errorMagicBytes
 
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 511
 call fgetc
-mov r1 MagicByte1
-cmp r1 r0 r1
+cmp r1 r0 MagicByte1
 skipeq r1
 jmp errorMagicBytes
 
@@ -95,8 +89,7 @@ call fdiskPrintEntry
 pop8 r0
 ; Loop again or are we done?
 inc r0
-mov r1 4
-cmp r1 r0 r1
+cmp r1 r0 4
 skipeq r1
 jmp partitionEntryLoopStart
 
@@ -140,11 +133,9 @@ mov r0 '\n'
 call putc0
 
 ; Read entry into scratch buffer
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 pop8 r1 ; restore index and calculate entry offset
-mov r2 16
-mul r1 r1 r2
+mul r1 r1 16
 mov r2 446
 add r1 r1 r2
 mov r2 entry
@@ -158,8 +149,7 @@ jmp fdiskPrintEntryReadError
 ; Print attributes (byte 0)
 mov r0 partitionAttributesStr
 call puts0
-mov r0 entry
-load8 r0 r0
+load8 r0 entry
 call puthex8
 mov r0 '\n'
 call putc0

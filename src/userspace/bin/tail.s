@@ -31,9 +31,8 @@ ab buf ChunkSize
 require lib/std/proc/suicidehandler.s
 
 ; Parse args: [-n COUNT] FILE
-mov r0 linesLeft
 mov r1 DefaultLines
-store16 r0 r1
+store16 linesLeft r1
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
@@ -58,8 +57,7 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 call strtoint
-mov r1 linesLeft
-store16 r1 r0
+store16 linesLeft r0
 mov r0 SyscallIdArgvN
 mov r1 3
 syscall
@@ -72,15 +70,13 @@ label parseDone
 
 ; Open file
 mov r0 SyscallIdOpen
-mov r1 pathPtr
-load16 r1 r1
+load16 r1 pathPtr
 mov r2 FdModeRO
 syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp openError
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 
 ; Start at the end
 mov r0 SyscallIdGetFileLen32
@@ -88,9 +84,8 @@ mov r1 pathPtr
 load16 r1 r1
 mov r2 pos
 syscall
-mov r0 skipLast
 mov r1 1
-store8 r0 r1
+store8 skipLast r1
 
 ; No lines wanted?
 mov r0 linesLeft
@@ -112,37 +107,30 @@ call int32getLower16
 cmp r1 r0 r0
 skipneqz r1
 jmp printFrom ; at start of file (pos is 0)
-mov r1 ChunkSize
-cmp r1 r0 r1
+cmp r1 r0 ChunkSize
 skipge r1
 jmp chunkLenSet
 label chunkFull
 mov r0 ChunkSize
 label chunkLenSet
-mov r1 chunkLen
-store16 r1 r0
+store16 chunkLen r0
 ; pos-=chunkLen, then read chunk
 mov r1 r0
 mov r0 pos
 call int32sub16
 mov r0 SyscallIdRead32
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 mov r2 pos
 mov r3 buf
-mov r4 chunkLen
-load16 r4 r4
+load16 r4 chunkLen
 syscall
-mov r1 chunkLen
-load16 r1 r1
+load16 r1 chunkLen
 cmp r1 r0 r1
 skipeq r1
 jmp done ; read failed
 ; Scan chunk backwards (r3 is index)
-mov r3 chunkLen
-load16 r3 r3
-mov r0 skipLast
-load8 r0 r0
+load16 r3 chunkLen
+load8 r0 skipLast
 sub r3 r3 r0 ; skip final byte of the file
 mov r1 skipLast
 mov r0 0
@@ -176,8 +164,7 @@ call int32add16
 ; Print from pos to the end of the file
 label printFrom
 mov r0 SyscallIdRead32
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 mov r2 pos
 mov r3 buf
 mov r4 ChunkSize
@@ -212,8 +199,7 @@ call exit
 label openError
 mov r0 openErrorStr
 call puts0
-mov r0 pathPtr
-load16 r0 r0
+load16 r0 pathPtr
 call puts0
 mov r0 '\n'
 call putc0

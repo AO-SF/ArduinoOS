@@ -7,8 +7,7 @@ push16 r1
 ; call fork
 mov r0 SyscallIdFork
 syscall
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneq r1
 jmp forkexecerror
 cmp r1 r0 r0

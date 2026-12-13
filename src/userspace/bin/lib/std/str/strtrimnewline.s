@@ -15,8 +15,7 @@ skipgt r3
 ret
 dec r2
 load8 r3 r2
-mov r4 '\n'
-cmp r4 r3 r4
+cmp r4 r3 '\n'
 skipeq r4
 ret
 mov r3 0
@@ -28,8 +27,7 @@ skipgt r3
 ret
 dec r2
 load8 r3 r2
-mov r4 '\r'
-cmp r4 r3 r4
+cmp r4 r3 '\r'
 skipeq r4
 ret
 mov r3 0

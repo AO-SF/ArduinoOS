@@ -26,8 +26,7 @@ require lib/std/proc/suicidehandler.s
 ; No file arguments? Use stdin
 mov r0 SyscallIdArgc
 syscall
-mov r1 2
-cmp r1 r0 r1
+cmp r1 r0 2
 skiplt r1
 jmp wcArgs
 mov r0 dashStr
@@ -79,15 +78,13 @@ skipneqz r1
 jmp wcPathOpenError
 
 label wcPathGotFd
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 
 ; Reset counts
 mov r0 0
 mov r1 lineCount
 store16 r1 r0
-mov r1 wordCount
-store16 r1 r0
+store16 wordCount r0
 mov r1 inWord
 store8 r1 r0
 mov r0 fileOffset
@@ -96,8 +93,7 @@ call int32set16
 
 ; Read lines until end of file
 label wcLoop
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 fileOffset
 mov r2 buf
 mov r3 BufLen
@@ -122,8 +118,7 @@ load8 r0 r3
 inc r3
 
 ; Newline?
-mov r1 '\n'
-cmp r1 r0 r1
+cmp r1 r0 '\n'
 skipeq r1
 jmp wcNotNewline
 mov r2 lineCount
@@ -162,13 +157,11 @@ jmp wcCharLoop
 label wcLoopEnd
 
 ; Print counts
-mov r0 lineCount
-load16 r0 r0
+load16 r0 lineCount
 call putdec
 mov r0 ' '
 call putc0
-mov r0 wordCount
-load16 r0 r0
+load16 r0 wordCount
 call putdec
 mov r0 ' '
 call putc0
@@ -178,10 +171,8 @@ load16 r0 r0
 call putdec
 
 ; Print path and close file (unless stdin)
-mov r0 fd
-load8 r0 r0
-mov r1 FdStdin
-cmp r1 r0 r1
+load8 r0 fd
+cmp r1 r0 FdStdin
 skipneq r1
 jmp wcPathStdin
 mov r0 ' '
@@ -189,8 +180,7 @@ call putc0
 pop16 r0
 call puts0
 mov r0 SyscallIdClose
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 syscall
 jmp wcPathEnd
 label wcPathStdin

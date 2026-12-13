@@ -158,8 +158,7 @@ call getpath
 
 ; Invoke remount syscall
 mov r0 SyscallIdRemount
-mov r1 typeId
-load16 r1 r1
+load16 r1 typeId
 mov r2 devicePath
 mov r3 dirPath
 syscall

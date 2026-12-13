@@ -19,8 +19,7 @@ pop8 r0
 ; digit 2
 push8 r0
 push16 r1
-mov r2 8
-shr r1 r1 r2
+shr r1 r1 8
 mov r2 15
 and r1 r1 r2
 call fputhexdigit
@@ -29,8 +28,7 @@ pop8 r0
 ; digit 3
 push8 r0
 push16 r1
-mov r2 4
-shr r1 r1 r2
+shr r1 r1 4
 mov r2 15
 and r1 r1 r2
 call fputhexdigit
@@ -53,8 +51,7 @@ label fputhex8
 ; digit 1
 push8 r0
 push8 r1
-mov r2 4
-shr r1 r1 r2
+shr r1 r1 4
 mov r2 15
 and r1 r1 r2
 call fputhexdigit
@@ -68,8 +65,7 @@ ret
 
 ; fputhexdigit(fd=r0, d=r1) - takes 4 bit value and prints as hex character to given fd
 label fputhexdigit
-mov r3 10
-cmp r3 r1 r3
+cmp r3 r1 10
 mov r2 '0'
 add r1 r1 r2
 skiplt r3

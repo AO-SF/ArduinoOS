@@ -58,8 +58,7 @@ pop16 r0
 mov r1 primes ; // primes array ptr
 label factorArgNLoopStart
 ; Number reduced to less than 2?
-mov r2 2
-cmp r2 r0 r2
+cmp r2 r0 2
 skipge r2
 jmp factorArgNLoopEnd
 

@@ -17,16 +17,13 @@ mov r1 pinopenPrefix
 call strcpy
 pop8 r1 ; pop passed pin number off stack
 ; Append given pin num to path buf
-mov r0 PathMax
-sub r0 r6 r0
-mov r2 pinopenPrefixLen
-add r0 r0 r2
+sub r0 r6 PathMax
+add r0 r0 pinopenPrefixLen
 mov r2 0 ; no padding
 call inttostr
 ; open file at calculated path
 mov r0 SyscallIdOpen
-mov r1 PathMax
-sub r6 r6 r1 ; restore stack
+sub r6 r6 PathMax ; restore stack
 mov r1 r6
 mov r2 FdModeRW
 syscall

@@ -68,15 +68,13 @@ label start
 
 ; Setup signal handler locks
 mov r1 0
-mov r0 suicideHandlerLock
-store8 r0 r1
+store8 suicideHandlerLock r1
 mov r0 interruptHandlerLock
 store8 r0 r1
 
 ; Clear child PIDs
-mov r0 childPid
 mov r1 PidMax
-store8 r0 r1
+store8 childPid r1
 mov r0 pipeLeftPid
 store8 r0 r1
 
@@ -101,23 +99,20 @@ skipneqz r1
 jmp noScript
 mov r1 FdModeRO
 call openpath
-mov r1 inputFd
-store8 r1 r0
+store8 inputFd r0
 mov r0 0
 mov r1 interactiveMode
 store8 r1 r0
 call shellRunFd
 mov r0 SyscallIdClose
-mov r1 inputFd
-load8 r1 r1
+load8 r1 inputFd
 syscall
 jmp finish
 label noScript
 
 ; Call shellRunFd on stdin fd
 mov r0 FdStdin
-mov r1 inputFd
-store8 r1 r0
+store8 inputFd r0
 
 mov r0 1
 mov r1 interactiveMode
@@ -148,8 +143,7 @@ mov r1 inputBuf
 add r1 r1 r0
 dec r1
 load8 r1 r1
-mov r2 '\n'
-cmp r2 r1 r2
+cmp r2 r1 '\n'
 skipneq r2
 jmp shellInputIsPartialLineFalse
 mov r0 1
@@ -165,8 +159,7 @@ call int32set16
 label shellRunFdInputLoopStart
 
 ; Only print prompt in interactive mode
-mov r0 interactiveMode
-load8 r0 r0
+load8 r0 interactiveMode
 cmp r0 r0 r0
 skipneqz r0
 jmp shellRunFdInputPromptEnd
@@ -181,8 +174,7 @@ call puts0
 label shellRunFdInputPromptEnd
 
 ; Read input
-mov r0 inputFd
-load8 r0 r0
+load8 r0 inputFd
 mov r1 readOffset
 mov r2 inputBuf
 mov r3 inputBufLen
@@ -211,8 +203,7 @@ jmp shellRunFdInputLenOk
 
 ; Discard rest of line (until newline or EOF) and print error
 label shellRunFdInputDiscard
-mov r0 inputFd
-load8 r0 r0
+load8 r0 inputFd
 mov r1 readOffset
 mov r2 inputBuf
 mov r3 inputBufLen
@@ -236,9 +227,8 @@ jmp shellRunFdInputLoopStart
 label shellRunFdInputLenOk
 
 ; Parse input - clear argc
-mov r0 argc
 mov r1 1 ; initially set to 1 as we always require a command (so can avoid an increment operation)
-store8 r0 r1
+store8 argc r1
 
 ; Parse input - trim trailing newline (if any)
 mov r0 inputBuf
@@ -252,17 +242,14 @@ cmp r2 r1 r1
 skipneqz r2
 jmp shellSubstEnd
 inc r0
-mov r2 '$'
-cmp r2 r1 r2
+cmp r2 r1 '$'
 skipeq r2
 jmp shellSubstLoop
 load8 r1 r0 ; character after '$'
-mov r2 '1'
-cmp r2 r1 r2
+cmp r2 r1 '1'
 skipge r2
 jmp shellSubstLoop
-mov r2 '9'
-cmp r2 r1 r2
+cmp r2 r1 '9'
 skiple r2
 jmp shellSubstLoop
 dec r0 ; back to '$'
@@ -297,16 +284,14 @@ store8 r0 r1
 label shellRunFdInputCommentRemoved
 
 ; Check for an empty line
-mov r0 inputBuf
-load8 r0 r0
+load8 r0 inputBuf
 cmp r0 r0 r0
 skipneqz r0
 jmp shellRunFdInputLoopStart
 
 ; Parse input - check for trailing '&' to indicate background
-mov r0 runInBackground
 mov r1 0
-store8 r0 r1
+store8 runInBackground r1
 
 mov r0 inputBuf
 call strlen
@@ -331,9 +316,8 @@ store8 r0 r1
 label shellRunFdInputBackgroundCheckEnd
 
 ; Parse input - check for a pipe ('|'), splitting the line into two commands if found
-mov r0 pipeRight
 mov r1 0
-store16 r0 r1
+store16 pipeRight r1
 
 mov r0 inputBuf
 mov r1 '|'
@@ -350,15 +334,13 @@ store16 r1 r0
 label shellRunFdInputPipeCheckEnd
 
 ; Parse input - check for redirections ('<', '>' and '>>') in each command, removing them from the commands
-mov r0 redirectInPath
 mov r1 0
-store16 r0 r1
+store16 redirectInPath r1
 mov r0 redirectOutPath
 store16 r0 r1
 mov r0 inputBuf
 call shellParseRedirects
-mov r0 pipeRight
-load16 r0 r0
+load16 r0 pipeRight
 cmp r1 r0 r0
 skipeqz r1
 call shellParseRedirects
@@ -366,8 +348,7 @@ call shellParseRedirects
 ; Parse input - remove trailing spaces (e.g. before a removed '&', comment or redirection)
 mov r0 inputBuf
 call shellTrimSpaces
-mov r0 pipeRight
-load16 r0 r0
+load16 r0 pipeRight
 cmp r1 r0 r0
 skipeqz r1
 call shellTrimSpaces
@@ -403,8 +384,7 @@ ret
 label shellRunFdBuiltinNoExit
 
 ; Otherwise try to run as program (or pair of programs if piped)
-mov r0 pipeRight
-load16 r0 r0
+load16 r0 pipeRight
 cmp r0 r0 r0
 skipeqz r0
 jmp shellRunFdExecPipe
@@ -423,20 +403,17 @@ jmp shellRunFdInputLoopStart
 
 ; r0=shellIsScriptEnd() - returns 1 if running a script, not in the background, and there is nothing after the current line
 label shellIsScriptEnd
-mov r0 interactiveMode
-load8 r0 r0
+load8 r0 interactiveMode
 cmp r0 r0 r0
 skipeqz r0
 jmp shellIsScriptEndFalse
-mov r0 runInBackground
-load8 r0 r0
+load8 r0 runInBackground
 cmp r0 r0 r0
 skipeqz r0
 jmp shellIsScriptEndFalse
 ; Try to read a byte after the current line
 mov r0 SyscallIdRead32
-mov r1 inputFd
-load8 r1 r1
+load8 r1 inputFd
 mov r2 readOffset
 mov r3 peekByte
 mov r4 1
@@ -454,8 +431,7 @@ label shellForkExec
 ; Fork
 mov r0 SyscallIdFork
 syscall
-mov r1 childPid
-store8 r1 r0
+store8 childPid r0
 
 mov r1 PidMax
 cmp r1 r0 r1
@@ -471,8 +447,7 @@ call shellApplyRedirectIn
 call shellApplyRedirectOut
 
 ; Call exec
-mov r0 argc
-load8 r0 r0
+load8 r0 argc
 mov r1 inputBuf
 call runpath
 
@@ -489,8 +464,7 @@ syscall
 
 label shellForkExecForkParent
 ; Wait for child to terminate (unless background set to true)
-mov r1 runInBackground
-load8 r1 r1
+load8 r1 runInBackground
 cmp r1 r1 r1
 skipeqz r1
 jmp shellRunFdRet
@@ -539,8 +513,7 @@ add r2 r2 r0
 push16 r4
 push16 r1
 push16 r3
-mov r1 inputBufLen
-cmp r1 r2 r1
+cmp r1 r2 inputBufLen
 skiple r1
 jmp shellSubstTooLong
 ; Move rest of line, then copy arg into the gap
@@ -639,30 +612,26 @@ label shellRunPipeOpened
 
 ; Grab pipe's path, so that the children can re-open it as their stdin/stdout
 mov r0 SyscallIdGetPath
-mov r1 pipeWriteFd
-load8 r1 r1
+load8 r1 pipeWriteFd
 mov r2 absBuf
 syscall
 
 ; Fork for first command (which writes into the pipe)
 mov r0 SyscallIdFork
 syscall
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneq r1
 jmp shellRunPipeForkError
 skipneqz r1
 jmp shellRunPipeLeftChild
-mov r1 pipeLeftPid
-store8 r1 r0
+store8 pipeLeftPid r0
 mov r1 childPid
 store8 r1 r0
 
 ; Fork for second command (which reads from the pipe)
 mov r0 SyscallIdFork
 syscall
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneq r1
 jmp shellRunPipeForkError
 skipneqz r1
@@ -674,25 +643,21 @@ store8 r1 r0
 call shellRunPipeCloseFds
 
 ; Wait for children to terminate (unless background set to true)
-mov r1 runInBackground
-load8 r1 r1
+load8 r1 runInBackground
 cmp r1 r1 r1
 skipeqz r1
 jmp shellRunPipeRet
 
-mov r0 childPid ; reader first (ctrl+c is sent to childPid)
-load8 r0 r0
+load8 r0 childPid
 call waitpid
 
-mov r0 pipeLeftPid ; then writer
-load8 r0 r0
+load8 r0 pipeLeftPid
 mov r1 childPid
 store8 r1 r0
 call waitpid
 
 mov r0 PidMax
-mov r1 childPid
-store8 r1 r0
+store8 childPid r0
 mov r1 pipeLeftPid
 store8 r1 r0
 
@@ -708,10 +673,8 @@ mov r0 forkErrorStr
 call puts0
 ; close pipe (any child already started will see end of file/a broken pipe) and wait for writer if started
 call shellRunPipeCloseFds
-mov r0 childPid
-load8 r0 r0
-mov r1 PidMax
-cmp r1 r0 r1
+load8 r0 childPid
+cmp r1 r0 PidMax
 skipneq r1
 jmp shellRunPipeRet
 call waitpid
@@ -732,15 +695,13 @@ syscall
 push8 r0
 call shellRunPipeCloseFds
 pop8 r0
-mov r1 FdStdout
-cmp r1 r0 r1
+cmp r1 r0 FdStdout
 skipeq r1
 jmp shellRunPipeChildError
 ; Apply any input redirection (output goes into the pipe)
 call shellApplyRedirectIn
 ; Exec (args already parsed)
-mov r0 argc
-load8 r0 r0
+load8 r0 argc
 mov r1 inputBuf
 jmp shellRunPipeChildExec
 
@@ -756,15 +717,13 @@ syscall
 push8 r0
 call shellRunPipeCloseFds
 pop8 r0
-mov r1 FdStdin
-cmp r1 r0 r1
+cmp r1 r0 FdStdin
 skipeq r1
 jmp shellRunPipeChildError
 ; Apply any output redirection (input comes from the pipe)
 call shellApplyRedirectOut
 ; Parse args then exec
-mov r0 pipeRight
-load16 r0 r0
+load16 r0 pipeRight
 push16 r0
 call shellParseArgs
 pop16 r1
@@ -786,12 +745,10 @@ syscall
 
 label shellRunPipeCloseFds
 mov r0 SyscallIdClose
-mov r1 pipeReadFd
-load8 r1 r1
+load8 r1 pipeReadFd
 syscall
 mov r0 SyscallIdClose
-mov r1 pipeWriteFd
-load8 r1 r1
+load8 r1 pipeWriteFd
 syscall
 ret
 
@@ -802,12 +759,10 @@ load8 r1 r0
 cmp r2 r1 r1
 skipneqz r2
 ret
-mov r2 '<'
-cmp r2 r1 r2
+cmp r2 r1 '<'
 skipneq r2
 jmp shellParseRedirectsFound
-mov r2 '>'
-cmp r2 r1 r2
+cmp r2 r1 '>'
 skipneq r2
 jmp shellParseRedirectsFound
 inc r0
@@ -819,8 +774,7 @@ store8 r0 r2
 inc r0
 ; Decide which file name this is ('<', '>' or '>>')
 mov r3 redirectInPath
-mov r2 '<'
-cmp r2 r1 r2
+cmp r2 r1 '<'
 skipneq r2
 jmp shellParseRedirectsName
 mov r3 redirectOutPath
@@ -828,8 +782,7 @@ mov r2 redirectAppend
 mov r4 0
 store8 r2 r4
 load8 r1 r0
-mov r4 '>'
-cmp r4 r1 r4
+cmp r4 r1 '>'
 skipeq r4
 jmp shellParseRedirectsName
 inc r0
@@ -847,12 +800,10 @@ load8 r1 r0
 cmp r2 r1 r1
 skipneqz r2
 ret
-mov r2 '<'
-cmp r2 r1 r2
+cmp r2 r1 '<'
 skipneq r2
 jmp shellParseRedirects
-mov r2 '>'
-cmp r2 r1 r2
+cmp r2 r1 '>'
 skipneq r2
 jmp shellParseRedirects
 mov r2 ' '
@@ -869,8 +820,7 @@ jmp shellParseRedirectsNameLoop
 
 ; shellApplyRedirectIn - if there was a '<', replaces stdin with the given file (exiting on failure). Only used in children about to exec.
 label shellApplyRedirectIn
-mov r0 redirectInPath
-load16 r0 r0
+load16 r0 redirectInPath
 cmp r1 r0 r0
 skipneqz r1
 ret
@@ -886,16 +836,14 @@ jmp shellApplyRedirectOpen
 
 ; shellApplyRedirectOut - if there was a '>' or '>>', replaces stdout with the given file, creating it if needed and emptying it first unless appending (exiting on failure). Only used in children about to exec.
 label shellApplyRedirectOut
-mov r0 redirectOutPath
-load16 r0 r0
+load16 r0 redirectOutPath
 cmp r1 r0 r0
 skipneqz r1
 ret
 push16 r0
 ; Create or empty file (unless appending to an existing file). Failure is ignored here as e.g. character devices cannot be resized, but open will still catch any real problem.
 mov r1 r0
-mov r0 redirectAppend
-load8 r0 r0
+load8 r0 redirectAppend
 cmp r0 r0 r0
 skipneqz r0
 jmp shellApplyRedirectOutResize
@@ -921,9 +869,8 @@ mov r1 FdStdout
 syscall
 mov r0 SyscallIdOpen
 pop16 r1
-mov r2 FdModeWO
 mov r3 FdModeAppend
-or r2 r2 r3
+or r2 r3 FdModeWO
 mov r3 FdStdout
 
 ; open path (r1) with mode r2, checking it became the fd in r3 (open uses the lowest free fd, which is the one just closed)
@@ -938,8 +885,7 @@ skipneq r4
 ret
 ; Failed - if stdout was closed, reopen it (path saved in absBuf) to report the error
 push16 r1
-mov r4 FdStdout
-cmp r4 r3 r4
+cmp r4 r3 FdStdout
 skipeq r4
 jmp shellApplyRedirectError
 mov r0 SyscallIdOpen
@@ -959,8 +905,7 @@ syscall
 
 label shellCd
 ; If path is missing or empty, use '/home'
-mov r0 argc ; check if we have more than 0 args
-load8 r0 r0
+load8 r0 argc
 cmp r0 r0 r0
 skipneqz r0
 jmp shellCdHome
@@ -1055,20 +1000,16 @@ cmp r0 r0 r0
 skipneqz r0
 jmp interruptHandlerRet
 ; if running a pipe, first stop the writer (the other child is in childPid)
-mov r1 pipeLeftPid
-load8 r1 r1
-mov r0 childPid
-load8 r0 r0
+load8 r1 pipeLeftPid
+load8 r0 childPid
 cmp r0 r0 r1 ; skip if writer is already the main child (i.e. the reader has finished)
 skipneq r0
 jmp interruptHandlerPipeEnd
 call interruptHandlerStopChild
 label interruptHandlerPipeEnd
-mov r1 childPid
-load8 r1 r1
+load8 r1 childPid
 ; do we not even have a child?
-mov r0 PidMax
-cmp r0 r1 r0
+cmp r0 r1 PidMax
 skipneq r0
 jmp interruptHandlerReleaseLock
 call interruptHandlerStopChild
@@ -1088,8 +1029,7 @@ ret
 
 ; interruptHandlerStopChild(pid=r1) - sends suicide signal to the given child, killing it if it has not exited after 5s (does nothing if pid is PidMax)
 label interruptHandlerStopChild
-mov r0 PidMax
-cmp r0 r1 r0
+cmp r0 r1 PidMax
 skipneq r0
 jmp interruptHandlerStopChildRet
 ; send child suicide signal

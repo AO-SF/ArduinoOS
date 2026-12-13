@@ -15,8 +15,7 @@ call getpath
 pop8 r2 ; restore mode
 ; Try to open
 mov r0 SyscallIdOpen
-mov r1 PathMax
-sub r1 r6 r1
+sub r1 r6 PathMax
 syscall
 ; Restore stack
 mov r6 r1

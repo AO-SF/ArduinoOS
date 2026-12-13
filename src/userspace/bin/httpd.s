@@ -63,9 +63,8 @@ ab buf BufSize
 
 ; Register handlers for ctrl+c (interrupt) and kill (suicide) which close the sockets before exiting
 ; (handlers must be within the first 256 bytes of the program, so this is done first)
-mov r0 listenNum
 mov r1 65535
-store16 r0 r1
+store16 listenNum r1
 mov r0 connNum
 mov r1 255
 store8 r0 r1
@@ -90,13 +89,11 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 call strtoint
-mov r1 slot
-store8 r1 r0
+store8 slot r0
 mov r1 r0
 mov r0 SyscallIdHwDeviceGetType
 syscall
-mov r1 SyscallHwDeviceTypeWinc1500
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeWinc1500
 skipeq r1
 jmp noDevice
 
@@ -107,8 +104,7 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 dirPtr
-store16 r1 r0
+store16 dirPtr r0
 
 ; Grab optional port (default 80)
 mov r1 port
@@ -130,35 +126,29 @@ label portDone
 
 ; Listen, and open the listening socket's file (reading it gives accepted connections)
 mov r0 SyscallIdHwDeviceWinc1500TcpListen
-mov r1 slot
-load8 r1 r1
-mov r2 port
-load16 r2 r2
+load8 r1 slot
+load16 r2 port
 syscall
-mov r1 listenNum
-store16 r1 r0
+store16 listenNum r0
 mov r1 65535
 cmp r1 r0 r1
 skipneq r1
 jmp listenFailed
 mov r0 devPath
 mov r1 devPathStr
-mov r2 listenNum
-load16 r2 r2
+load16 r2 listenNum
 call netdevpath
 mov r0 devPath
 mov r1 FdModeRO
 call fopen
-mov r1 listenFd
-store8 r1 r0
+store8 listenFd r0
 cmp r1 r0 r0
 skipneqz r1
 jmp listenFailed
 
 mov r0 listeningStr
 call puts0
-mov r0 port
-load16 r0 r0
+load16 r0 port
 call putdec
 mov r0 '\n'
 call putc0
@@ -166,8 +156,7 @@ call putc0
 ; Wait for a connection (read gives its device number)
 label acceptLoop
 mov r0 SyscallIdRead
-mov r1 listenFd
-load8 r1 r1
+load8 r1 listenFd
 mov r2 0
 mov r3 buf
 mov r4 1
@@ -175,10 +164,8 @@ syscall
 cmp r0 r0 r0
 skipneqz r0
 jmp listenerClosed
-mov r0 buf
-load8 r0 r0
-mov r1 connNum
-store8 r1 r0
+load8 r0 buf
+store8 connNum r0
 
 ; Open connection's file
 mov r2 r0
@@ -188,15 +175,13 @@ call netdevpath
 mov r0 devPath
 mov r1 FdModeRW
 call fopen
-mov r1 connFd
-store8 r1 r0
+store8 connFd r0
 cmp r1 r0 r0
 skipneqz r1
 jmp connDone
 
 ; Read request line (e.g. 'GET /index.html HTTP/1.1')
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 mov r1 0
 mov r2 line
 mov r3 LineMax
@@ -213,9 +198,8 @@ cmp r0 r0 r0
 skipeqz r0
 jmp badRequest
 ; Terminate path at the first space, '?', CR or newline (and the query string after any '?' likewise)
-mov r0 queryPtr
 mov r1 0
-store16 r0 r1
+store16 queryPtr r1
 mov r0 line
 inc4 r0
 label pathEndLoop
@@ -224,16 +208,13 @@ mov r2 ' '
 cmp r2 r1 r2
 skipneq r2
 jmp pathEndFound
-mov r2 '?'
-cmp r2 r1 r2
+cmp r2 r1 '?'
 skipneq r2
 jmp pathQuery
-mov r2 '\r'
-cmp r2 r1 r2
+cmp r2 r1 '\r'
 skipneq r2
 jmp pathEndFound
-mov r2 '\n'
-cmp r2 r1 r2
+cmp r2 r1 '\n'
 skipneq r2
 jmp pathEndFound
 cmp r2 r1 r1
@@ -258,12 +239,10 @@ mov r2 ' '
 cmp r2 r1 r2
 skipneq r2
 jmp queryEndFound
-mov r2 '\r'
-cmp r2 r1 r2
+cmp r2 r1 '\r'
 skipneq r2
 jmp queryEndFound
-mov r2 '\n'
-cmp r2 r1 r2
+cmp r2 r1 '\n'
 skipneq r2
 jmp queryEndFound
 cmp r2 r1 r1
@@ -286,8 +265,7 @@ label pathTerminated
 mov r0 line
 inc4 r0
 load8 r1 r0
-mov r2 '/'
-cmp r2 r1 r2
+cmp r2 r1 '/'
 skipeq r2
 jmp badRequest
 label dotDotLoop
@@ -296,13 +274,11 @@ cmp r2 r1 r1
 skipneqz r2
 jmp dotDotDone
 inc r0
-mov r2 '.'
-cmp r2 r1 r2
+cmp r2 r1 '.'
 skipeq r2
 jmp dotDotLoop
 load8 r1 r0
-mov r2 '.'
-cmp r2 r1 r2
+cmp r2 r1 '.'
 skipneq r2
 jmp badRequest
 jmp dotDotLoop
@@ -310,8 +286,7 @@ label dotDotDone
 
 ; Skip remaining request headers (until a blank line, or end of file)
 label headerLoop
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 mov r1 0
 mov r2 fullPath ; (used as a scratch buffer)
 mov r3 LineMax
@@ -319,22 +294,18 @@ call fgets
 cmp r1 r0 r0
 skipneqz r1
 jmp headersDone
-mov r0 fullPath
-load8 r0 r0
-mov r1 '\r'
-cmp r1 r0 r1
+load8 r0 fullPath
+cmp r1 r0 '\r'
 skipneq r1
 jmp headersDone
-mov r1 '\n'
-cmp r1 r0 r1
+cmp r1 r0 '\n'
 skipneq r1
 jmp headersDone
 jmp headerLoop
 label headersDone
 
 ; Check the full path will fit (dir, the path, and index.html plus the terminator)
-mov r0 dirPtr
-load16 r0 r0
+load16 r0 dirPtr
 call strlen
 push16 r0
 mov r0 line
@@ -342,8 +313,7 @@ inc4 r0
 call strlen
 pop16 r1
 add r0 r0 r1
-mov r1 11
-add r0 r0 r1
+add r0 r0 11
 mov r1 FullPathMax
 cmp r1 r0 r1
 skipgt r1
@@ -353,8 +323,7 @@ label fullPathFits
 
 ; Build full path: dir then the path, adding index.html if it ends in '/'
 mov r0 fullPath
-mov r1 dirPtr
-load16 r1 r1
+load16 r1 dirPtr
 call strcpy
 mov r0 fullPath
 mov r1 line
@@ -366,8 +335,7 @@ mov r1 fullPath
 add r0 r0 r1
 dec r0
 load8 r0 r0
-mov r1 '/'
-cmp r1 r0 r1
+cmp r1 r0 '/'
 skipeq r1
 jmp fullPathDone
 mov r0 fullPath
@@ -389,8 +357,7 @@ jmp runCgi
 mov r0 fullPath
 mov r1 FdModeRO
 call fopen
-mov r1 fileFd
-store8 r1 r0
+store8 fileFd r0
 cmp r1 r0 r0
 skipneqz r1
 jmp notFound
@@ -450,8 +417,7 @@ mov r1 0
 call int32set16
 label sendLoop
 mov r0 SyscallIdRead32
-mov r1 fileFd
-load8 r1 r1
+load8 r1 fileFd
 mov r2 fileOffset
 mov r3 buf
 mov r4 BufSize
@@ -465,8 +431,7 @@ mov r0 fileOffset
 call int32add16
 pop16 r4
 mov r0 SyscallIdWrite
-mov r1 connFd
-load8 r1 r1
+load8 r1 connFd
 mov r2 0
 mov r3 buf
 push16 r4
@@ -476,8 +441,7 @@ cmp r1 r0 r4
 skipneq r1
 jmp sendLoop ; whole buffer written - otherwise connection lost
 label sendDone
-mov r0 fileFd
-load8 r0 r0
+load8 r0 fileFd
 call fclose
 mov r0 line
 inc4 r0
@@ -499,8 +463,7 @@ mov r0 fullPath
 call strlen
 inc r0
 push16 r0
-mov r0 queryPtr
-load16 r0 r0
+load16 r0 queryPtr
 cmp r1 r0 r0
 skipneqz r1
 jmp cgiNoQuery
@@ -509,8 +472,7 @@ pop16 r1
 push16 r1
 add r0 r0 r1
 inc r0
-mov r1 FullPathMax
-cmp r1 r0 r1
+cmp r1 r0 FullPathMax
 skipgt r1
 jmp cgiArgsFit
 pop16 r0
@@ -524,8 +486,7 @@ label cgiArgsFit
 pop16 r0
 mov r1 fullPath
 add r0 r0 r1 ; dest
-mov r1 queryPtr
-load16 r1 r1 ; src
+load16 r1 queryPtr ; src
 mov r4 2 ; argc
 label cgiCopyLoop
 load8 r2 r1
@@ -533,8 +494,7 @@ inc r1
 cmp r3 r2 r2
 skipneqz r3
 jmp cgiCopyEnd
-mov r3 '&'
-cmp r3 r2 r3
+cmp r3 r2 '&'
 skipeq r3
 jmp cgiCopyChar
 mov r2 0 ; '&' ends an argument
@@ -557,8 +517,7 @@ call connPuts
 ; Run it in a child, with stdout replaced by the connection
 mov r0 SyscallIdFork
 syscall
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneq r1
 jmp cgiFailed
 cmp r1 r0 r0
@@ -581,11 +540,9 @@ syscall
 mov r0 devPath
 mov r1 FdModeWO
 call fopen
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 call fclose
-mov r0 listenFd
-load8 r0 r0
+load8 r0 listenFd
 call fclose
 pop8 r0 ; argc
 mov r1 fullPath
@@ -632,24 +589,20 @@ mov r0 listenFailedStr
 call puts0
 label exitClose
 call connClose
-mov r0 listenNum
-load16 r0 r0
+load16 r0 listenNum
 mov r1 65535
 cmp r1 r0 r1
 skipneq r1
 jmp exitFailure
-mov r0 listenFd
-load8 r0 r0
+load8 r0 listenFd
 cmp r1 r0 r0
 skipneqz r1
 jmp exitCloseNoFile
 call fclose
 label exitCloseNoFile
 mov r0 SyscallIdHwDeviceWinc1500SocketClose
-mov r1 slot
-load8 r1 r1
-mov r2 listenNum
-load16 r2 r2
+load8 r1 slot
+load16 r2 listenNum
 syscall
 jmp exitFailure
 
@@ -668,35 +621,28 @@ call exit
 ; connPuts(str=r0) - writes string to the connection
 label connPuts
 mov r2 r0
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 mov r1 0
 call fputs
 ret
 
 ; connClose() - closes the current connection (if any)
 label connClose
-mov r0 connNum
-load8 r0 r0
-mov r1 255
-cmp r1 r0 r1
+load8 r0 connNum
+cmp r1 r0 255
 skipneq r1
 ret
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 cmp r1 r0 r0
 skipneqz r1
 jmp connCloseNoFile
 call fclose
 label connCloseNoFile
-mov r0 connFd
 mov r1 0
-store8 r0 r1
+store8 connFd r1
 mov r0 SyscallIdHwDeviceWinc1500SocketClose
-mov r1 slot
-load8 r1 r1
-mov r2 connNum
-load8 r2 r2
+load8 r1 slot
+load8 r2 connNum
 syscall
 mov r0 connNum
 mov r1 255
@@ -707,30 +653,24 @@ ret
 label queryCharAllowed
 mov r1 r0
 mov r0 1
-mov r2 'a'
-cmp r2 r1 r2
+cmp r2 r1 'a'
 skipge r2
 jmp queryCharNotLower
-mov r2 'z'
-cmp r2 r1 r2
+cmp r2 r1 'z'
 skipgt r2
 ret
 label queryCharNotLower
-mov r2 'A'
-cmp r2 r1 r2
+cmp r2 r1 'A'
 skipge r2
 jmp queryCharNotUpper
-mov r2 'Z'
-cmp r2 r1 r2
+cmp r2 r1 'Z'
 skipgt r2
 ret
 label queryCharNotUpper
-mov r2 '0'
-cmp r2 r1 r2
+cmp r2 r1 '0'
 skipge r2
 jmp queryCharNotDigit
-mov r2 '9'
-cmp r2 r1 r2
+cmp r2 r1 '9'
 skipgt r2
 ret
 label queryCharNotDigit

@@ -70,12 +70,10 @@ label int32fromStrLoopStart
 ; Subtract '0' from char and test if in valid range
 load8 r2 r1
 dec48 r2
-mov r3 0
-cmp r3 r2 r3
+cmp r3 r2 0
 skipge r3
 jmp int32fromStrLoopEnd
-mov r3 9
-cmp r3 r2 r3
+cmp r3 r2 9
 skiple r3
 jmp int32fromStrLoopEnd
 ; Append this digit to running total

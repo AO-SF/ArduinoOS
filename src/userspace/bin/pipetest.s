@@ -17,9 +17,8 @@ const parentBufLen 32
 ab parentBuf parentBufLen
 
 ; Clear child PID
-mov r0 childPid
 mov r1 PidMax
-store8 r0 r1
+store8 childPid r1
 
 ; Create pipe
 mov r0 SyscallIdPipeOpen
@@ -34,8 +33,7 @@ jmp pipeError
 ; Fork
 mov r0 SyscallIdFork
 syscall
-mov r1 childPid
-store8 r1 r0
+store8 childPid r0
 
 mov r1 PidMax
 cmp r1 r0 r1
@@ -49,12 +47,10 @@ jmp forkParent
 label forkChild
 ; Close read end of pipe
 mov r0 SyscallIdClose
-mov r1 pipeReadFd
-load8 r1 r1
+load8 r1 pipeReadFd
 syscall
 ; Write string into pipe
-mov r0 pipeWriteFd
-load8 r0 r0
+load8 r0 pipeWriteFd
 mov r1 0
 mov r2 childStr
 call fputs
@@ -66,16 +62,13 @@ call exit
 label forkParent
 ; Close write end of pipe
 mov r0 SyscallIdClose
-mov r1 pipeWriteFd
-load8 r1 r1
+load8 r1 pipeWriteFd
 syscall
 ; Wait for child to terminate
-mov r0 childPid
-load8 r0 r0
+load8 r0 childPid
 call waitpid
 ; Read from pipe and print to stdout
-mov r0 pipeReadFd
-load8 r0 r0
+load8 r0 pipeReadFd
 mov r1 0
 mov r2 parentBuf
 mov r3 parentBufLen

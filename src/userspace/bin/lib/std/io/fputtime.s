@@ -11,8 +11,7 @@ jmp fputtime
 label fputtime
 
 ; Divide by 3600 to test for hours
-mov r2 3600
-div r2 r1 r2
+div r2 r1 3600
 
 cmp r3 r2 r2
 skipneqz r3
@@ -41,8 +40,7 @@ sub r1 r1 r2
 ; Divide by 60 to test for minutes
 label minutes
 
-mov r2 60
-div r2 r1 r2
+div r2 r1 60
 
 cmp r3 r2 r2
 skipneqz r3

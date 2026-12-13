@@ -49,8 +49,7 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 pathPtr
-store16 r1 r0
+store16 pathPtr r0
 mov r0 SyscallIdArgvN
 mov r1 2
 syscall
@@ -69,9 +68,8 @@ jmp usage
 mov r1 r0
 mov r0 toTime
 call int32fromStr
-mov r0 points
 mov r1 0
-store16 r0 r1
+store16 points r1
 mov r0 SyscallIdArgvN
 mov r1 4
 syscall
@@ -85,15 +83,13 @@ label argsDone
 
 ; Open file and get its length
 mov r0 SyscallIdOpen
-mov r1 pathPtr
-load16 r1 r1
+load16 r1 pathPtr
 mov r2 FdModeRO
 syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp openError
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 mov r0 SyscallIdGetFileLen32
 mov r1 pathPtr
 load16 r1 r1
@@ -113,8 +109,7 @@ mov r1 pos
 call int32set32
 
 ; Every line wanted?
-mov r0 points
-load16 r0 r0
+load16 r0 points
 cmp r0 r0 r0
 skipneqz r0
 jmp printAll
@@ -127,8 +122,7 @@ mov r0 step
 mov r1 startOff
 call int32sub32
 mov r0 step
-mov r1 points
-load16 r1 r1
+load16 r1 points
 call int32div16
 mov r0 target
 mov r1 startOff
@@ -136,8 +130,7 @@ call int32set32
 
 ; Print the line starting at or after each target
 label pointsLoop
-mov r0 points
-load16 r0 r0
+load16 r0 points
 cmp r0 r0 r0
 skipneqz r0
 jmp done
@@ -196,8 +189,7 @@ call exit
 label openError
 mov r0 openErrorStr
 call puts0
-mov r0 pathPtr
-load16 r0 r0
+load16 r0 pathPtr
 call puts0
 mov r0 '\n'
 call putc0
@@ -206,8 +198,7 @@ call exit
 
 ; printLine() - prints the line at pos, advancing pos past it
 label printLine
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 pos
 mov r2 lineBuf
 mov r3 LineBufLen
@@ -257,8 +248,7 @@ mov r0 pos
 mov r1 1
 call int32sub16
 label nextLineStartLoop
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 pos
 mov r2 lineBuf
 mov r3 LineBufLen
@@ -300,8 +290,7 @@ pop16 r1
 mov r0 1
 ret
 label atOrAfterRead
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 pos
 mov r2 lineBuf
 mov r3 LineBufLen

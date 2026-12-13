@@ -45,16 +45,14 @@ mov r1 queryDirFd
 store8 r1 r0
 
 ; Check for bad fd
-mov r0 queryDirFd
-load8 r0 r0
+load8 r0 queryDirFd
 cmp r0 r0 r0
 skipneqz r0
 jmp error
 
 ; Read path back from fd (to handle user passing relative paths for example)
 mov r0 SyscallIdGetPath
-mov r1 queryDirFd
-load8 r1 r1
+load8 r1 queryDirFd
 mov r2 queryDir
 syscall
 
@@ -70,8 +68,7 @@ push8 r2
 
 label loopStart
 mov r0 SyscallIdDirGetChildN
-mov r1 queryDirFd
-load8 r1 r1
+load8 r1 queryDirFd
 pop8 r2
 mov r3 queryDir
 syscall
@@ -86,12 +83,10 @@ push8 r2
 
 ; Strip queryDir from front of child path
 mov r0 queryDir
-mov r1 queryDirLen
-load8 r1 r1
+load8 r1 queryDirLen
 add r0 r0 r1
 
-mov r2 1
-cmp r2 r1 r2
+cmp r2 r1 1
 skiple r2
 inc r0
 

@@ -50,8 +50,7 @@ mov r0 SyscallIdOpen
 mov r2 FdModeRO
 syscall
 
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 
 ; Check for bad fd
 cmp r1 r0 r0
@@ -59,9 +58,8 @@ skipneqz r1
 jmp error
 
 ; Read data from file, printing to stdout
-mov r0 hash
 mov r1 5381
-store16 r0 r1
+store16 hash r1
 
 mov r0 fileOffset
 mov r1 0
@@ -69,8 +67,7 @@ call int32set16
 label hashArgNLoopStart
 
 ; Read character
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 fileOffset
 call fgetc32
 
@@ -83,8 +80,7 @@ jmp hashArgNLoopEnd
 ; Add character to hash
 mov r4 hash
 load16 r2 r4
-mov r3 5
-shl r2 r2 r3
+shl r2 r2 5
 add r2 r2 r0
 load16 r3 r4
 add r2 r2 r3
@@ -97,16 +93,14 @@ jmp hashArgNLoopStart
 label hashArgNLoopEnd
 
 ; Print hash in hex
-mov r0 hash
-load16 r0 r0
+load16 r0 hash
 call puthex16
 mov r0 '\n'
 call putc0
 
 ; Close file
 mov r0 SyscallIdClose
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 syscall
 
 ret

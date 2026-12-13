@@ -37,9 +37,8 @@ ab buf BufSize
 
 ; Register handlers for ctrl+c (interrupt) and kill (suicide) which close the socket before exiting
 ; (handlers must be within the first 256 bytes of the program, so this is done first)
-mov r0 sockNum
 mov r1 65535
-store16 r0 r1
+store16 sockNum r1
 mov r0 SyscallIdRegisterSignalHandler
 mov r1 SignalIdInterrupt
 mov r2 signalHandler
@@ -61,8 +60,7 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 call strtoint
-mov r1 slot
-store8 r1 r0
+store8 slot r0
 
 mov r0 SyscallIdArgvN
 mov r1 2
@@ -70,8 +68,7 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 hostPtr
-store16 r1 r0
+store16 hostPtr r0
 
 mov r0 SyscallIdArgvN
 mov r1 3
@@ -80,8 +77,7 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 call strtoint
-mov r1 port
-store16 r1 r0
+store16 port r0
 
 mov r1 waitMs
 mov r0 WaitDefault
@@ -93,40 +89,33 @@ cmp r1 r0 r0
 skipneqz r1
 jmp waitArgDone
 call strtoint
-mov r1 WaitMax
-cmp r1 r0 r1
+cmp r1 r0 WaitMax
 skiple r1
 jmp usage
 mov r1 waitMs
 store16 r1 r0
 label waitArgDone
-mov r1 waitMs
-load16 r0 r1
+load16 r0 waitMs
 mov r2 1000
 mul r0 r0 r2
-store16 r1 r0
+store16 waitMs r0
 
 ; Check slot contains a WiFi module
 mov r0 SyscallIdHwDeviceGetType
 mov r1 slot
 load8 r1 r1
 syscall
-mov r1 SyscallHwDeviceTypeWinc1500
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeWinc1500
 skipeq r1
 jmp noDevice
 
 ; Open connection
 mov r0 SyscallIdHwDeviceWinc1500UdpOpen
-mov r1 slot
-load8 r1 r1
-mov r2 hostPtr
-load16 r2 r2
-mov r3 port
-load16 r3 r3
+load8 r1 slot
+load16 r2 hostPtr
+load16 r3 port
 syscall
-mov r1 sockNum
-store16 r1 r0
+store16 sockNum r0
 mov r1 65535
 cmp r1 r0 r1
 skipneq r1
@@ -135,16 +124,14 @@ jmp openFailed
 ; Build path of device file (e.g. /dev/tcp2)
 mov r0 path
 mov r1 devPathStr
-mov r2 sockNum
-load16 r2 r2
+load16 r2 sockNum
 call netdevpath
 
 ; Open device file
 mov r0 path
 mov r1 FdModeRW
 call fopen
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 cmp r1 r0 r0
 skipneqz r1
 jmp fileFailed
@@ -152,8 +139,7 @@ jmp fileFailed
 ; Send each line of stdin as a datagram (writes wait until the socket is ready)
 label sendLoop
 mov r0 FdStdin
-mov r1 inOffset
-load16 r1 r1
+load16 r1 inOffset
 mov r2 buf
 mov r3 BufSize
 call fgets
@@ -161,10 +147,9 @@ cmp r1 r0 r0
 skipneqz r1
 jmp done
 mov r4 r0
-mov r1 inOffset
-load16 r2 r1
+load16 r2 inOffset
 add r2 r2 r0
-store16 r1 r2
+store16 inOffset r2
 mov r0 SyscallIdWrite
 mov r1 fd
 load8 r1 r1
@@ -181,8 +166,7 @@ mov r1 lastRecvTime
 store16 r1 r0
 label recvLoop
 mov r0 SyscallIdTryReadByte
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 syscall
 mov r1 256
 cmp r1 r0 r1
@@ -195,19 +179,16 @@ store16 r1 r0
 jmp recvLoop
 label recvNone
 call timeNow
-mov r1 lastRecvTime
-load16 r1 r1
+load16 r1 lastRecvTime
 sub r0 r0 r1 ; elapsed ms (wrapping is fine as wait is at most 60s)
-mov r1 waitMs
-load16 r1 r1
+load16 r1 waitMs
 cmp r1 r0 r1
 skipge r1
 jmp recvLoop
 jmp sendLoop
 
 label done
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 call fclose
 label closeSocket
 call socketClose
@@ -216,17 +197,13 @@ call exit
 
 ; Send failed - report why (high byte of status)
 label sendFailed
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 call fclose
 mov r0 SyscallIdHwDeviceWinc1500SocketGetStatus
-mov r1 slot
-load8 r1 r1
-mov r2 sockNum
-load16 r2 r2
+load8 r1 slot
+load16 r2 sockNum
 syscall
-mov r1 8
-shr r0 r0 r1
+shr r0 r0 8
 mov r1 255
 cmp r1 r0 r1
 skipneq r1
@@ -257,14 +234,12 @@ mov r0 1
 call exit
 
 label signalExit
-mov r0 sockNum
-load16 r0 r0
+load16 r0 sockNum
 mov r1 65535
 cmp r1 r0 r1
 skipneq r1
 jmp signalExitNoSocket
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 cmp r1 r0 r0
 skipneqz r1
 jmp signalExitNoFile
@@ -301,10 +276,8 @@ call exit
 ; socketClose() - closes the socket (removing its device file)
 label socketClose
 mov r0 SyscallIdHwDeviceWinc1500SocketClose
-mov r1 slot
-load8 r1 r1
-mov r2 sockNum
-load16 r2 r2
+load8 r1 slot
+load16 r2 sockNum
 syscall
 ret
 

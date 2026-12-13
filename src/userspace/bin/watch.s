@@ -29,10 +29,8 @@ mov r0 quitFlag
 mov r1 1
 store8 r0 r1
 ; Check for child
-mov r1 childPid
-load8 r1 r1
-mov r2 PidMax
-cmp r2 r1 r2
+load8 r1 childPid
+cmp r2 r1 PidMax
 skipneq r2
 jmp suicideHandlerEnd
 ; Pass suicide signal onto child
@@ -58,9 +56,8 @@ skipge r0
 jmp usage
 
 ; Store invalid PID in childPid in case suicide handle is invoked before we fork
-mov r0 childPid
 mov r1 PidMax
-store8 r0 r1
+store8 childPid r1
 
 ; Set quit flag to false now before we register suicide hander
 mov r0 quitFlag
@@ -87,8 +84,7 @@ store16 r1 r0
 label runCommand
 
 ; Told to quit by suicide handler?
-mov r0 quitFlag
-load8 r0 r0
+load8 r0 quitFlag
 cmp r0 r0 r0
 skipeqz r0
 jmp done
@@ -97,8 +93,7 @@ jmp done
 mov r0 SyscallIdFork
 syscall
 
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneqz r1
 jmp forkChild
 skipneq r1
@@ -124,9 +119,8 @@ store8 r1 r0
 call waitpid ; childs PID is in r0 already
 
 ; Clear stored child PID
-mov r0 childPid
 mov r1 PidMax
-store8 r0 r1
+store8 childPid r1
 
 ; Told to quit by suicide handler?
 mov r0 quitFlag
@@ -136,8 +130,7 @@ skipeqz r0
 jmp done
 
 ; Wait for given delay
-mov r0 delayTime
-load16 r0 r0
+load16 r0 delayTime
 call sleep
 
 ; Loop to run command again

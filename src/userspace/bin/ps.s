@@ -40,8 +40,7 @@ mov r1 0
 mov r2 cpuCounts
 mov r3 0
 label cpusumstart
-mov r4 PidMax
-cmp r4 r3 r4
+cmp r4 r3 PidMax
 skipneq r4
 jmp cpusumend
 load16 r4 r2
@@ -51,16 +50,14 @@ inc r3
 jmp cpusumstart
 label cpusumend
 
-mov r0 cpuTotal
-store16 r0 r1
+store16 cpuTotal r1
 
 ; Loop over pids
 mov r0 0
 label loopstart
 
 ; Hit max pid?
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skiplt r1
 jmp loopend
 
@@ -81,8 +78,7 @@ call exit
 label psPid
 
 ; Store pid
-mov r1 psPidPid
-store8 r1 r0
+store8 psPidPid r0
 
 ; Grab state and check for existence of process
 mov r0 SyscallIdGetPidState
@@ -97,8 +93,7 @@ ret
 label psPidGotState
 
 ; Print pid
-mov r0 psPidPid
-load8 r0 r0
+load8 r0 psPidPid
 mov r1 2
 call putdecpad
 mov r0 ' '
@@ -107,10 +102,8 @@ mov r0 ' '
 call putc0
 
 ; Print cpu load
-mov r0 psPidPid
-load8 r0 r0
-mov r1 2
-mul r0 r0 r1
+load8 r0 psPidPid
+mul r0 r0 2
 mov r1 cpuCounts
 add r0 r0 r1
 load16 r0 r0
@@ -121,8 +114,7 @@ mov r2 100
 call int32mul1616
 
 mov r0 psCpuLoadInt32
-mov r1 cpuTotal
-load16 r1 r1
+load16 r1 cpuTotal
 call int32div16
 
 mov r0 psCpuLoadInt32
@@ -134,8 +126,7 @@ call putc0
 
 ; Print ram
 mov r0 SyscallIdGetPidRam
-mov r1 psPidPid
-load8 r1 r1
+load8 r1 psPidPid
 syscall
 mov r1 4
 call putdecpad
@@ -155,8 +146,7 @@ call putc0
 
 ; Print command
 mov r0 SyscallIdGetPidPath
-mov r1 psPidPid
-load8 r1 r1
+load8 r1 psPidPid
 mov r2 psPidScratchBuf
 syscall
 

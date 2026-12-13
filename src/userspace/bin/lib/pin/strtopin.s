@@ -9,21 +9,17 @@ require pinnames.s
 label strtopin
 ; Check for analogue prefix
 load8 r1 r0
-mov r2 'A'
-cmp r2 r1 r2
+cmp r2 r1 'A'
 skipneq r2
 jmp strtopinAnalogue
-mov r2 'a'
-cmp r2 r1 r2
+cmp r2 r1 'a'
 skipneq r2
 jmp strtopinAnalogue
 ; Check for digital prefix
-mov r2 'D'
-cmp r2 r1 r2
+cmp r2 r1 'D'
 skipneq r2
 jmp strtopinDigital
-mov r2 'd'
-cmp r2 r1 r2
+cmp r2 r1 'd'
 skipneq r2
 jmp strtopinDigital
 ; Otherwise raw number
@@ -37,8 +33,7 @@ ret
 label strtopinAnalogue
 inc r0 ; skip 'A'
 call strtopinNum
-mov r1 pinNamesAnalogueCount
-cmp r1 r0 r1
+cmp r1 r0 pinNamesAnalogueCount
 skiplt r1
 jmp strtopinBadPin
 mov r1 pinNamesAnalogueArray
@@ -49,8 +44,7 @@ ret
 label strtopinDigital
 inc r0 ; skip 'D'
 call strtopinNum
-mov r1 pinNamesDigitalCount
-cmp r1 r0 r1
+cmp r1 r0 pinNamesDigitalCount
 skiplt r1
 jmp strtopinBadPin
 mov r1 pinNamesDigitalArray
@@ -71,17 +65,14 @@ load8 r2 r0
 cmp r4 r2 r2
 skipneqz r4
 jmp strtopinNumEnd
-mov r4 '0'
-cmp r4 r2 r4
+cmp r4 r2 '0'
 skipge r4
 jmp strtopinNumBad
-mov r4 '9'
-cmp r4 r2 r4
+cmp r4 r2 '9'
 skiple r4
 jmp strtopinNumBad
 dec48 r2
-mov r4 10
-mul r1 r1 r4
+mul r1 r1 10
 add r1 r1 r2
 mov r4 1000 ; stop before overflowing (anything this large is invalid anyway)
 cmp r4 r1 r4

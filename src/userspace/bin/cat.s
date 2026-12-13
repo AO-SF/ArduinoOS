@@ -82,8 +82,7 @@ jmp catArgNSetupFdCommon
 
 ; Check valid fd stored
 label catArgNSetupFdCommon
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 cmp r1 r0 r0
 skipneqz r1
 jmp error
@@ -96,8 +95,7 @@ label catArgNLoopStart
 
 ; Read block (reusing pathBuf)
 mov r0 SyscallIdRead32
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 mov r2 readOffset
 mov r3 pathBuf
 mov r4 PathMax
@@ -130,10 +128,8 @@ label catArgNLoopEnd
 ; Close file
 ; Skip this for stdin
 mov r0 SyscallIdClose
-mov r1 fd
-load8 r1 r1
-mov r2 FdStdin
-cmp r2 r1 r2
+load8 r1 fd
+cmp r2 r1 FdStdin
 skipeq r2
 syscall
 

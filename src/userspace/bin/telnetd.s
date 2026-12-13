@@ -44,9 +44,8 @@ ab line LineMax
 
 ; Register handlers for ctrl+c (interrupt) and kill (suicide) which close the sockets before exiting
 ; (handlers must be within the first 256 bytes of the program, so this is done first)
-mov r0 listenNum
 mov r1 65535
-store16 r0 r1
+store16 listenNum r1
 mov r0 connNum
 mov r1 255
 store8 r0 r1
@@ -71,13 +70,11 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 call strtoint
-mov r1 slot
-store8 r1 r0
+store8 slot r0
 mov r1 r0
 mov r0 SyscallIdHwDeviceGetType
 syscall
-mov r1 SyscallHwDeviceTypeWinc1500
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeWinc1500
 skipeq r1
 jmp noDevice
 
@@ -88,8 +85,7 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 passwordPtr
-store16 r1 r0
+store16 passwordPtr r0
 
 ; Grab optional port (default 2323 - not 23, so that telnet clients do not try to negotiate options, which we do not support)
 mov r1 port
@@ -111,35 +107,29 @@ label portDone
 
 ; Listen, and open the listening socket's file (reading it gives accepted connections)
 mov r0 SyscallIdHwDeviceWinc1500TcpListen
-mov r1 slot
-load8 r1 r1
-mov r2 port
-load16 r2 r2
+load8 r1 slot
+load16 r2 port
 syscall
-mov r1 listenNum
-store16 r1 r0
+store16 listenNum r0
 mov r1 65535
 cmp r1 r0 r1
 skipneq r1
 jmp listenFailed
 mov r0 devPath
 mov r1 devPathStr
-mov r2 listenNum
-load16 r2 r2
+load16 r2 listenNum
 call netdevpath
 mov r0 devPath
 mov r1 FdModeRO
 call fopen
-mov r1 listenFd
-store8 r1 r0
+store8 listenFd r0
 cmp r1 r0 r0
 skipneqz r1
 jmp listenFailed
 
 mov r0 listeningStr
 call puts0
-mov r0 port
-load16 r0 r0
+load16 r0 port
 call putdec
 mov r0 '\n'
 call putc0
@@ -147,8 +137,7 @@ call putc0
 ; Wait for a connection (read gives its device number)
 label acceptLoop
 mov r0 SyscallIdRead
-mov r1 listenFd
-load8 r1 r1
+load8 r1 listenFd
 mov r2 0
 mov r3 line
 mov r4 1
@@ -156,10 +145,8 @@ syscall
 cmp r0 r0 r0
 skipneqz r0
 jmp listenerClosed
-mov r0 line
-load8 r0 r0
-mov r1 connNum
-store8 r1 r0
+load8 r0 line
+store8 connNum r0
 
 ; Open connection's file
 mov r2 r0
@@ -169,8 +156,7 @@ call netdevpath
 mov r0 devPath
 mov r1 FdModeRW
 call fopen
-mov r1 connFd
-store8 r1 r0
+store8 connFd r0
 cmp r1 r0 r0
 skipneqz r1
 jmp connDone
@@ -178,8 +164,7 @@ jmp connDone
 ; Ask for password
 mov r0 passwordPromptStr
 call connPuts
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 mov r1 0
 mov r2 line
 mov r3 LineMax
@@ -194,12 +179,10 @@ load8 r1 r0
 cmp r2 r1 r1
 skipneqz r2
 jmp trimDone
-mov r2 '\r'
-cmp r2 r1 r2
+cmp r2 r1 '\r'
 skipneq r2
 jmp trimDone
-mov r2 '\n'
-cmp r2 r1 r2
+cmp r2 r1 '\n'
 skipneq r2
 jmp trimDone
 inc r0
@@ -210,8 +193,7 @@ store8 r0 r1
 ; Check it
 mov r0 SyscallIdStrCmp
 mov r1 line
-mov r2 passwordPtr
-load16 r2 r2
+load16 r2 passwordPtr
 syscall
 cmp r0 r0 r0
 skipneqz r0
@@ -233,8 +215,7 @@ call puts0
 ; Run shell in a child, with stdin and stdout replaced by the connection
 mov r0 SyscallIdFork
 syscall
-mov r1 PidMax
-cmp r1 r0 r1
+cmp r1 r0 PidMax
 skipneq r1
 jmp forkFailed
 cmp r1 r0 r0
@@ -261,11 +242,9 @@ syscall
 mov r0 devPath
 mov r1 FdModeWO
 call fopen
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 call fclose
-mov r0 listenFd
-load8 r0 r0
+load8 r0 listenFd
 call fclose
 mov r0 SyscallIdExec
 mov r1 1
@@ -294,24 +273,20 @@ mov r0 listenFailedStr
 call puts0
 label exitClose
 call connClose
-mov r0 listenNum
-load16 r0 r0
+load16 r0 listenNum
 mov r1 65535
 cmp r1 r0 r1
 skipneq r1
 jmp exitFailure
-mov r0 listenFd
-load8 r0 r0
+load8 r0 listenFd
 cmp r1 r0 r0
 skipneqz r1
 jmp exitCloseNoFile
 call fclose
 label exitCloseNoFile
 mov r0 SyscallIdHwDeviceWinc1500SocketClose
-mov r1 slot
-load8 r1 r1
-mov r2 listenNum
-load16 r2 r2
+load8 r1 slot
+load16 r2 listenNum
 syscall
 jmp exitFailure
 
@@ -330,35 +305,28 @@ call exit
 ; connPuts(str=r0) - writes string to the connection
 label connPuts
 mov r2 r0
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 mov r1 0
 call fputs
 ret
 
 ; connClose() - closes the current connection (if any)
 label connClose
-mov r0 connNum
-load8 r0 r0
-mov r1 255
-cmp r1 r0 r1
+load8 r0 connNum
+cmp r1 r0 255
 skipneq r1
 ret
-mov r0 connFd
-load8 r0 r0
+load8 r0 connFd
 cmp r1 r0 r0
 skipneqz r1
 jmp connCloseNoFile
 call fclose
 label connCloseNoFile
-mov r0 connFd
 mov r1 0
-store8 r0 r1
+store8 connFd r1
 mov r0 SyscallIdHwDeviceWinc1500SocketClose
-mov r1 slot
-load8 r1 r1
-mov r2 connNum
-load8 r2 r2
+load8 r1 slot
+load8 r2 connNum
 syscall
 mov r0 connNum
 mov r1 255

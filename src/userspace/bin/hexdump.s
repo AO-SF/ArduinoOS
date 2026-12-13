@@ -98,8 +98,7 @@ label hexDumpArgNLoopStart
 
 ; Read block (reusing pathBuf)
 mov r0 SyscallIdRead32
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 mov r2 fileOffset
 mov r3 pathBuf
 mov r4 PathMax

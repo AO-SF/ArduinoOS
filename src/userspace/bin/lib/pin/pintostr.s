@@ -13,8 +13,7 @@ cmp r3 r3 r1
 skipneq r3
 jmp pintostrDigitalFound
 inc r2
-mov r3 pinNamesDigitalCount
-cmp r3 r2 r3
+cmp r3 r2 pinNamesDigitalCount
 skipge r3
 jmp pintostrDigitalLoop
 ; Search analogue table
@@ -27,8 +26,7 @@ cmp r3 r3 r1
 skipneq r3
 jmp pintostrAnalogueFound
 inc r2
-mov r3 pinNamesAnalogueCount
-cmp r3 r2 r3
+cmp r3 r2 pinNamesAnalogueCount
 skipge r3
 jmp pintostrAnalogueLoop
 ; No name - use raw number

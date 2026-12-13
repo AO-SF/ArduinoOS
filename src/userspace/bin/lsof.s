@@ -22,8 +22,7 @@ label processLoopStart
 
 ; Load pid path and check if even exists
 mov r0 SyscallIdGetPidPath
-mov r1 pid
-load8 r1 r1
+load8 r1 pid
 mov r2 pidPath
 syscall
 
@@ -41,10 +40,8 @@ label localFdLoopStart
 
 ; Check if local fd is in use
 mov r0 SyscallIdGetPidFdN
-mov r1 pid
-load8 r1 r1
-mov r2 localFd
-load8 r2 r2
+load8 r1 pid
+load8 r2 localFd
 syscall
 
 cmp r1 r0 r0
@@ -63,8 +60,7 @@ jmp localFdLoopContinue
 
 ; Print pid, pid path, local fd, global fd and fd path
 push8 r1 ; protect global fd
-mov r0 pid
-load8 r0 r0
+load8 r0 pid
 mov r1 2
 call putdecpad
 mov r0 ' '
@@ -73,8 +69,7 @@ mov r0 pidPath
 call puts0
 mov r0 ' '
 call putc0
-mov r0 localFd
-load8 r0 r0
+load8 r0 localFd
 mov r1 2
 call putdecpad
 mov r0 ' '
@@ -97,8 +92,7 @@ inc r1
 store8 r0 r1
 
 ; End of fd indices?
-mov r2 MaxFds
-cmp r2 r1 r2
+cmp r2 r1 MaxFds
 skiplt r2
 jmp localFdLoopEnd
 
@@ -114,8 +108,7 @@ inc r1
 store8 r0 r1
 
 ; End of processes?
-mov r2 PidMax
-cmp r2 r1 r2
+cmp r2 r1 PidMax
 skiplt r2
 jmp processLoopEnd
 

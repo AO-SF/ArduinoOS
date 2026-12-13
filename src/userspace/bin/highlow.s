@@ -32,9 +32,8 @@ db guessHighStr 'Your guess was too high.\n',0
 require lib/std/proc/suicidehandler.s
 
 ; Set attempts to 0
-mov r0 attempts
 mov r1 0
-store8 r0 r1
+store8 attempts r1
 
 ; Ask player for maximum
 mov r0 maxPromptStr
@@ -47,8 +46,7 @@ call gets0
 mov r0 scratchBuf
 call strtoint
 
-mov r1 max
-store16 r1 r0
+store16 max r0
 
 ; Bad maximum?
 mov r1 2
@@ -60,16 +58,14 @@ jmp badMax
 mov r0 startPreStr
 call puts0
 
-mov r0 max
-load16 r0 r0
+load16 r0 max
 call putdec
 
 mov r0 startPostStr
 call puts0
 
 ; Pick random value
-mov r0 max
-load16 r0 r0
+load16 r0 max
 call randN
 inc r0
 mov r1 value
@@ -79,16 +75,14 @@ store16 r1 r0
 label gameLoopStart
 
 ; Increase attempts
-mov r0 attempts
-load8 r1 r0
+load8 r1 attempts
 inc r1
-store8 r0 r1
+store8 attempts r1
 
 ; Print prompt string
 mov r0 guessPromptPreStr
 call puts0
-mov r0 attempts
-load8 r0 r0
+load8 r0 attempts
 call putdec
 mov r0 guessPromptPostStr
 call puts0
@@ -102,8 +96,7 @@ mov r0 scratchBuf
 call strtoint
 
 ; Check for high/low/correct
-mov r1 value
-load16 r1 r1
+load16 r1 value
 cmp r2 r0 r1
 skipneq r2
 jmp guessCorrect

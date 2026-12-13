@@ -36,8 +36,7 @@ jmp usage
 mov r1 patternPtr
 store16 r1 r0
 call strlen
-mov r1 patternLen
-store16 r1 r0
+store16 patternLen r0
 mov r0 matched
 mov r1 0
 store8 r0 r1
@@ -45,8 +44,7 @@ store8 r0 r1
 ; No file arguments? Use stdin
 mov r0 SyscallIdArgc
 syscall
-mov r1 3
-cmp r1 r0 r1
+cmp r1 r0 3
 skiplt r1
 jmp grepArgs
 mov r0 dashStr
@@ -71,8 +69,7 @@ jmp grepArgsLoop
 
 ; Exit with status 0 if any line matched, otherwise 1
 label done
-mov r0 matched
-load8 r0 r0
+load8 r0 matched
 mov r1 1
 xor r0 r0 r1
 call exit
@@ -108,8 +105,7 @@ skipneqz r1
 jmp grepPathOpenError
 
 label grepPathGotFd
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 mov r0 fileOffset
 mov r1 0
 call int32set16
@@ -125,8 +121,7 @@ mov r1 lineBuf
 add r1 r1 r0
 dec r1
 load8 r2 r1
-mov r3 '\n'
-cmp r3 r2 r3
+cmp r3 r2 '\n'
 skipeq r3
 jmp grepLongOrLastLine
 dec r0
@@ -149,8 +144,7 @@ mov r1 lineBuf
 add r1 r1 r0
 dec r1
 load8 r2 r1
-mov r3 '\n'
-cmp r3 r2 r3
+cmp r3 r2 '\n'
 skipeq r3
 jmp grepSkipLoop
 jmp grepLineStart
@@ -159,10 +153,8 @@ label grepEof
 ; Close file (unless stdin)
 pop16 r0
 mov r0 SyscallIdClose
-mov r1 fd
-load8 r1 r1
-mov r2 FdStdin
-cmp r2 r1 r2
+load8 r1 fd
+cmp r2 r1 FdStdin
 skipeq r2
 syscall
 ret
@@ -179,8 +171,7 @@ call exit
 
 ; r0=grepReadPiece() - reads the next line (or up to LineLenMax bytes of a long line) into lineBuf, advancing fileOffset, returns length read (0 at end of file)
 label grepReadPiece
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 fileOffset
 mov r2 lineBuf
 mov r3 LineLenMax
@@ -197,8 +188,7 @@ ret
 label grepCheckLine
 ; Add null terminator
 mov r0 lineBuf
-mov r1 lineLen
-load16 r1 r1
+load16 r1 lineLen
 add r0 r0 r1
 mov r1 0
 store8 r0 r1
@@ -206,21 +196,17 @@ store8 r0 r1
 ; Try each offset in turn
 mov r0 0
 label grepCheckLoop
-mov r1 patternLen
-load16 r1 r1
+load16 r1 patternLen
 add r1 r1 r0
-mov r2 lineLen
-load16 r2 r2
+load16 r2 lineLen
 cmp r2 r1 r2
 skiple r2
 ret ; pattern would extend past end of line - no match
 push16 r0
 mov r1 lineBuf
 add r0 r1 r0
-mov r1 patternPtr
-load16 r1 r1
-mov r2 patternLen
-load16 r2 r2
+load16 r1 patternPtr
+load16 r2 patternLen
 call memcmp
 cmp r1 r0 r0
 pop16 r0
@@ -231,9 +217,8 @@ jmp grepCheckLoop
 
 ; Match - print line
 label grepCheckMatch
-mov r0 matched
 mov r1 1
-store8 r0 r1
+store8 matched r1
 mov r0 lineBuf
 call puts0
 mov r0 '\n'

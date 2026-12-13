@@ -48,8 +48,7 @@ label printDirIndentLoopEnd
 pop8 r0
 
 ; Print name
-mov r1 1
-cmp r1 r0 r1
+cmp r1 r0 1
 skiple r1
 inc r0
 

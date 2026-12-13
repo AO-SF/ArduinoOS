@@ -22,8 +22,7 @@ mov r1 1
 xchg8 r0 r1
 ; if lock was free, xchg returns 0, if lock was taken, xchg returns 1,
 ; so xor to invert the result ready to return
-mov r0 1
-xor r0 r1 r0
+xor r0 r1 1
 ret
 
 label lockpost ; r0=lock ptr, releases lock

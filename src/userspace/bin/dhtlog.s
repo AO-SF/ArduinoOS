@@ -54,9 +54,8 @@ mov r1 slot
 store8 r1 r0
 jmp slotDone
 label slotIsFake
-mov r0 slot
 mov r1 FakeSlot
-store8 r0 r1
+store8 slot r1
 mov r0 fakeTemperature
 mov r1 210
 store16 r0 r1
@@ -72,8 +71,7 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp usage
-mov r1 pathPtr
-store16 r1 r0
+store16 pathPtr r0
 
 ; Interval (optional, at least 1)
 mov r0 interval
@@ -94,8 +92,7 @@ store16 r1 r0
 label intervalDone
 
 ; A real sensor needs a couple of seconds after registering before its first reading
-mov r0 slot
-load8 r0 r0
+load8 r0 slot
 mov r1 FakeSlot
 cmp r0 r0 r1
 skipneq r0
@@ -120,28 +117,23 @@ inc r0
 push16 r0
 
 ; Read values (temperature in r0, humidity in r1, both times 10)
-mov r0 slot
-load8 r0 r0
+load8 r0 slot
 mov r1 FakeSlot
 cmp r0 r0 r1
 skipneq r0
 jmp readFake
-mov r0 slot
-load8 r0 r0
+load8 r0 slot
 call dht22GetTemperature
 push16 r0
-mov r0 slot
-load8 r0 r0
+load8 r0 slot
 call dht22GetHumidity
 mov r1 r0
 pop16 r0
 jmp readDone
 label readFake
 call fakeStep
-mov r0 fakeTemperature
-load16 r0 r0
-mov r1 fakeHumidity
-load16 r1 r1
+load16 r0 fakeTemperature
+load16 r1 fakeHumidity
 label readDone
 
 ; Append values to line
@@ -162,8 +154,7 @@ mov r1 lineBuf
 sub r2 r0 r1 ; length
 
 ; Append line to file
-mov r0 pathPtr
-load16 r0 r0
+load16 r0 pathPtr
 mov r1 lineBuf
 call fputappend
 cmp r0 r0 r0
@@ -171,8 +162,7 @@ skipneqz r0
 jmp writeError
 
 ; Wait for next sample
-mov r0 interval
-load16 r0 r0
+load16 r0 interval
 call sleep
 jmp loopStart
 
@@ -202,9 +192,8 @@ mov r2 0
 sub r1 r2 r1
 label putFixed1Positive
 ; Whole part
-mov r2 10
-div r3 r1 r2
-mul r4 r3 r2
+div r3 r1 10
+mul r4 r3 10
 sub r4 r1 r4 ; fraction digit
 push8 r4
 mov r1 r3
@@ -225,8 +214,7 @@ label fakeStep
 mov r0 7
 call randN
 dec3 r0
-mov r1 fakeTemperature
-load16 r1 r1
+load16 r1 fakeTemperature
 add r0 r0 r1
 mov r1 150
 mov r2 280
@@ -236,8 +224,7 @@ store16 r1 r0
 mov r0 11
 call randN
 dec5 r0
-mov r1 fakeHumidity
-load16 r1 r1
+load16 r1 fakeHumidity
 add r0 r0 r1
 mov r1 300
 mov r2 650

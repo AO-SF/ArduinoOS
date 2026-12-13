@@ -53,9 +53,8 @@ ab buf BufSize
 
 ; Register handlers for ctrl+c (interrupt) and kill (suicide) which close the socket before exiting
 ; (handlers must be within the first 256 bytes of the program, so this is done first)
-mov r0 sockNum
 mov r1 65535
-store16 r0 r1
+store16 sockNum r1
 mov r0 SyscallIdRegisterSignalHandler
 mov r1 SignalIdInterrupt
 mov r2 signalHandler
@@ -77,13 +76,11 @@ cmp r1 r0 r0
 skipneqz r1
 jmp usage
 call strtoint
-mov r1 slot
-store8 r1 r0
+store8 slot r0
 mov r1 r0
 mov r0 SyscallIdHwDeviceGetType
 syscall
-mov r1 SyscallHwDeviceTypeWinc1500
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeWinc1500
 skipeq r1
 jmp noDevice
 
@@ -125,12 +122,10 @@ load8 r0 r4
 cmp r1 r0 r0
 skipneqz r1
 jmp hostEnd
-mov r1 ':'
-cmp r1 r0 r1
+cmp r1 r0 ':'
 skipneq r1
 jmp hostEnd
-mov r1 '/'
-cmp r1 r0 r1
+cmp r1 r0 '/'
 skipneq r1
 jmp hostEnd
 store8 r3 r0
@@ -152,9 +147,8 @@ skipneq r1
 jmp badUrl ; empty host
 
 ; Port (default 80)
-mov r1 port
 mov r2 80
-store16 r1 r2
+store16 port r2
 load8 r0 r4
 mov r1 ':'
 cmp r1 r0 r1
@@ -164,12 +158,10 @@ inc r4
 mov r2 0 ; port value
 label portLoop
 load8 r0 r4
-mov r1 '0'
-cmp r1 r0 r1
+cmp r1 r0 '0'
 skipge r1
 jmp portLoopEnd
-mov r1 '9'
-cmp r1 r0 r1
+cmp r1 r0 '9'
 skiple r1
 jmp portLoopEnd
 mov r1 10
@@ -191,8 +183,7 @@ load8 r0 r4
 cmp r1 r0 r0
 skipneqz r1
 jmp pathRoot
-mov r1 '/'
-cmp r1 r0 r1
+cmp r1 r0 '/'
 skipeq r1
 jmp badUrl ; junk after port
 mov r1 pathPtr
@@ -209,8 +200,7 @@ mov r0 req
 mov r1 reqStr0
 call strcpy
 mov r0 req
-mov r1 pathPtr
-load16 r1 r1
+load16 r1 pathPtr
 call strcat
 mov r0 req
 mov r1 reqStr1
@@ -224,14 +214,11 @@ call strcat
 
 ; Open connection
 mov r0 SyscallIdHwDeviceWinc1500TcpOpen
-mov r1 slot
-load8 r1 r1
+load8 r1 slot
 mov r2 host
-mov r3 port
-load16 r3 r3
+load16 r3 port
 syscall
-mov r1 sockNum
-store16 r1 r0
+store16 sockNum r0
 mov r1 65535
 cmp r1 r0 r1
 skipneq r1
@@ -240,14 +227,12 @@ jmp openFailed
 ; Build path of device file (e.g. /dev/tcp2) and open it
 mov r0 devPath
 mov r1 devPathStr
-mov r2 sockNum
-load16 r2 r2
+load16 r2 sockNum
 call netdevpath
 mov r0 devPath
 mov r1 FdModeRW
 call fopen
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 cmp r1 r0 r0
 skipneqz r1
 jmp fileFailed
@@ -257,8 +242,7 @@ mov r0 req
 call strlen
 mov r4 r0
 mov r0 SyscallIdWrite
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 mov r2 0
 mov r3 req
 syscall
@@ -269,8 +253,7 @@ mov r1 1
 store8 r0 r1
 label readLoop
 mov r0 SyscallIdRead
-mov r1 fd
-load8 r1 r1
+load8 r1 fd
 mov r2 0
 mov r3 buf
 mov r4 BufSize
@@ -278,23 +261,19 @@ syscall
 cmp r1 r0 r0
 skipneqz r1
 jmp readDone
-mov r1 chunkLen
-store16 r1 r0
+store16 chunkLen r0
 mov r1 chunkPos
 mov r0 0
 store16 r1 r0
 
 ; Still in headers? If so scan them a byte at a time
-mov r0 inHeaders
-load8 r0 r0
+load8 r0 inHeaders
 cmp r0 r0 r0
 skipneqz r0
 jmp writeRest
 label headerLoop
-mov r0 chunkPos
-load16 r0 r0
-mov r1 chunkLen
-load16 r1 r1
+load16 r0 chunkPos
+load16 r1 chunkLen
 cmp r1 r0 r1
 skiplt r1
 jmp readLoop ; end of chunk
@@ -302,44 +281,36 @@ mov r1 buf
 add r1 r1 r0
 load8 r1 r1 ; r1 = byte
 inc r0
-mov r2 chunkPos
-store16 r2 r0
+store16 chunkPos r0
 ; newline?
 mov r2 '\n'
 cmp r2 r1 r2
 skipeq r2
 jmp headerNotNewline
-mov r2 lineLen
-load8 r2 r2
+load8 r2 lineLen
 cmp r2 r2 r2
 skipneqz r2
 jmp headersDone
-mov r2 lineLen
 mov r3 0
-store8 r2 r3
+store8 lineLen r3
 mov r2 lineNum
 mov r3 1
 store8 r2 r3
 jmp headerLoop
 label headerNotNewline
-mov r2 '\r'
-cmp r2 r1 r2
+cmp r2 r1 '\r'
 skipneq r2
 jmp headerLoop
 ; status code is the 3 characters at 9-11 of the first line ('HTTP/1.x NNN')
-mov r2 lineNum
-load8 r2 r2
+load8 r2 lineNum
 cmp r2 r2 r2
 skipeqz r2
 jmp headerCountChar
-mov r2 lineLen
-load8 r2 r2
-mov r3 9
-cmp r3 r2 r3
+load8 r2 lineLen
+cmp r3 r2 9
 skipge r3
 jmp headerCountChar
-mov r3 11
-cmp r3 r2 r3
+cmp r3 r2 11
 skiple r3
 jmp headerCountChar
 mov r2 status
@@ -352,22 +323,19 @@ store16 r2 r3
 label headerCountChar
 mov r2 lineLen
 load8 r3 r2
-mov r0 255
-cmp r0 r3 r0
+cmp r0 r3 255
 skipeq r0
 inc r3
 store8 r2 r3
 jmp headerLoop
 
 label headersDone
-mov r0 inHeaders
 mov r1 0
-store8 r0 r1
+store8 inHeaders r1
 ; Check status is 2xx
 mov r0 status
 load16 r0 r0
-mov r1 200
-cmp r1 r0 r1
+cmp r1 r0 200
 skipge r1
 jmp badStatus
 mov r1 299
@@ -377,10 +345,8 @@ jmp badStatus
 
 ; Write rest of chunk (from chunkPos) to stdout
 label writeRest
-mov r3 chunkPos
-load16 r3 r3
-mov r4 chunkLen
-load16 r4 r4
+load16 r3 chunkPos
+load16 r4 chunkLen
 sub r4 r4 r3
 cmp r1 r4 r4
 skipneqz r1
@@ -398,24 +364,19 @@ jmp readLoop
 
 label readDone
 ; Connection closed - if we never got past the headers, find out why
-mov r0 inHeaders
-load8 r0 r0
+load8 r0 inHeaders
 cmp r0 r0 r0
 skipneqz r0
 jmp done
 mov r0 SyscallIdHwDeviceWinc1500SocketGetStatus
-mov r1 slot
-load8 r1 r1
-mov r2 sockNum
-load16 r2 r2
+load8 r1 slot
+load16 r2 sockNum
 syscall
-mov r1 8
-shr r0 r0 r1
+shr r0 r0 8
 cmp r1 r0 r0
 skipneqz r1
 jmp badResponse
-mov r1 255
-cmp r1 r0 r1
+cmp r1 r0 255
 skipneq r1
 jmp dnsFailed
 ; sign extend 8 bit error code
@@ -441,8 +402,7 @@ call exit
 label badStatus
 mov r0 statusStr
 call puts0
-mov r0 status
-load16 r0 r0
+load16 r0 status
 call putdec
 mov r0 '\n'
 call putc0
@@ -500,24 +460,20 @@ call exit
 
 ; cleanup() - closes the device file and socket, if open
 label cleanup
-mov r0 sockNum
-load16 r0 r0
+load16 r0 sockNum
 mov r1 65535
 cmp r1 r0 r1
 skipneq r1
 ret
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 cmp r1 r0 r0
 skipneqz r1
 jmp cleanupNoFile
 call fclose
 label cleanupNoFile
 mov r0 SyscallIdHwDeviceWinc1500SocketClose
-mov r1 slot
-load8 r1 r1
-mov r2 sockNum
-load16 r2 r2
+load8 r1 slot
+load16 r2 sockNum
 syscall
 mov r0 sockNum
 mov r1 65535

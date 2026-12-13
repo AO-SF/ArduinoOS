@@ -46,8 +46,7 @@ call openpath
 cmp r1 r0 r0
 skipneqz r1
 jmp couldNotOpenSource
-mov r1 sourceFd
-store8 r1 r0
+store8 sourceFd r0
 
 ; Grab size of source
 mov r0 SyscallIdGetFileLen32
@@ -84,8 +83,7 @@ call openpath
 cmp r1 r0 r0
 skipneqz r1
 jmp couldNotOpenDest
-mov r1 destFd
-store8 r1 r0
+store8 destFd r0
 
 ; Copy source file to dest file, a buffer at a time
 mov r0 sourceLen
@@ -97,8 +95,7 @@ call int32set16
 label cpCopyLoopStart
 ; Read a chunk from source (fewer bytes, or none, at the end)
 mov r0 SyscallIdRead32
-mov r1 sourceFd
-load8 r1 r1
+load8 r1 sourceFd
 mov r2 fileOffset
 mov r3 buf
 mov r4 PathMax
@@ -110,8 +107,7 @@ jmp cpCopyLoopEnd
 mov r4 r0
 push16 r4
 mov r0 SyscallIdWrite32
-mov r1 destFd
-load8 r1 r1
+load8 r1 destFd
 mov r2 fileOffset
 mov r3 buf
 syscall

@@ -35,8 +35,7 @@ ret
 ; spiOpen (r0=slaveSelectPin, returns 1/0 for success/failure in r0)
 label spiOpen
 ; Save slaveSelectPin
-mov r1 spiSlaveSelect
-store8 r1 r0
+store8 spiSlaveSelect r0
 ; Attempt to open '/dev/spi'
 mov r0 SyscallIdOpen
 mov r1 spiDevPath
@@ -48,8 +47,7 @@ cmp r0 r0 r0
 skipneqz r0
 jmp spiOpenFailure
 ; Enable slave
-mov r0 spiSlaveSelect
-load8 r0 r0
+load8 r0 spiSlaveSelect
 call spiSlaveSelectEnable
 ; Indicate success
 mov r0 1
@@ -62,13 +60,11 @@ ret
 ; spiClose
 label spiClose
 ; Disable slave
-mov r0 spiSlaveSelect
-load8 r0 r0
+load8 r0 spiSlaveSelect
 call spiSlaveSelectDisable
 ; Close '/dev/spi'
 mov r0 SyscallIdClose
-mov r1 spiFd
-load8 r1 r1
+load8 r1 spiFd
 syscall
 ret
 
@@ -76,8 +72,7 @@ ret
 label spiReadByte
 ; Prepare for read syscall
 mov r0 SyscallIdRead
-mov r1 spiFd
-load8 r1 r1
+load8 r1 spiFd
 mov r2 0 ; offset is ignored anyway
 mov r3 r6 ; use stack to store returned byte
 mov r4 1; data len
@@ -100,8 +95,7 @@ label spiWriteByte
 push8 r0
 ; Prepare for write syscall
 mov r0 SyscallIdWrite
-mov r1 spiFd
-load8 r1 r1
+load8 r1 spiFd
 mov r2 0 ; offset is ignored anyway
 mov r3 r6 ; data
 dec r3

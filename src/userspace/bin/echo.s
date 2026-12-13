@@ -12,8 +12,7 @@ mov r1 1
 label loopstart
 
 ; Print space if needed
-mov r0 1
-cmp r2 r1 r0
+cmp r2 r1 1
 mov r0 ' '
 push8 r1
 skiple r2

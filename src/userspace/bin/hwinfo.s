@@ -38,28 +38,23 @@ push8 r1
 mov r0 SyscallIdHwDeviceGetType
 syscall
 
-mov r1 SyscallHwDeviceTypeUnused
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeUnused
 skipneq r1
 jmp printTypeUnused
 
-mov r1 SyscallHwDeviceTypeKeypad
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeKeypad
 skipneq r1
 jmp printTypeKeypad
 
-mov r1 SyscallHwDeviceTypeSdCardReader
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeSdCardReader
 skipneq r1
 jmp printTypeSdCardReader
 
-mov r1 SyscallHwDeviceTypeDht22
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeDht22
 skipneq r1
 jmp printTypeDht22
 
-mov r1 SyscallHwDeviceTypeWinc1500
-cmp r1 r0 r1
+cmp r1 r0 SyscallHwDeviceTypeWinc1500
 skipneq r1
 jmp printTypeWinc1500
 
@@ -139,8 +134,7 @@ pop8 r4
 mov r3 1
 label printPinsNext
 inc r4
-mov r0 HwDevicePinMax
-cmp r0 r4 r0
+cmp r0 r4 HwDevicePinMax
 skipge r0
 jmp printPinsLoop
 mov r0 ')'
@@ -154,8 +148,7 @@ call putc0
 ; Increment device id and check for max
 pop8 r1
 inc r1
-mov r4 SyscallHwDeviceIdMax
-cmp r4 r1 r4
+cmp r4 r1 SyscallHwDeviceIdMax
 skiplt r4
 jmp loopend
 

@@ -65,28 +65,22 @@ cmp r1 r0 r1
 skipneq r1
 jmp inputLoop
 ; Parse key
-mov r1 'r'
-cmp r1 r0 r1
+cmp r1 r0 'r'
 skipneq r1
 jmp redraw
-mov r1 'q'
-cmp r1 r0 r1
+cmp r1 r0 'q'
 skipneq r1
 jmp done
-mov r1 'a'
-cmp r1 r0 r1
+cmp r1 r0 'a'
 skipneq r1
 jmp moveLeft
-mov r1 'd'
-cmp r1 r0 r1
+cmp r1 r0 'd'
 skipneq r1
 jmp moveRight
-mov r1 'w'
-cmp r1 r0 r1
+cmp r1 r0 'w'
 skipneq r1
 jmp moveUp
-mov r1 's'
-cmp r1 r0 r1
+cmp r1 r0 's'
 skipneq r1
 jmp moveDown
 
@@ -146,14 +140,11 @@ skipneqz r1
 jmp levelReadLoopEnd
 
 ; If player or player-on-goal, set playerX and Y
-mov r1 scratchByte
-load8 r1 r1
-mov r3 '+'
-cmp r3 r1 r3
+load8 r1 scratchByte
+cmp r3 r1 '+'
 skipneq r3
 jmp levelReadLoopPlayerGoal
-mov r3 '@'
-cmp r3 r1 r3
+cmp r3 r1 '@'
 skipneq r3
 jmp levelReadLoopPlayer
 jmp levelReadLoopNotPlayer
@@ -162,8 +153,7 @@ label levelReadLoopPlayerGoal
 mov r1 scratchByte
 mov r3 '.'
 store8 r1 r3
-mov r3 playerX
-store8 r3 r5
+store8 playerX r5
 mov r3 playerY
 store8 r3 r4
 jmp levelReadLoopNotPlayer
@@ -172,8 +162,7 @@ label levelReadLoopPlayer
 mov r1 scratchByte
 mov r3 ' '
 store8 r1 r3
-mov r3 playerX
-store8 r3 r5
+store8 playerX r5
 mov r3 playerY
 store8 r3 r4
 jmp levelReadLoopNotPlayer
@@ -183,16 +172,13 @@ label levelReadLoopNotPlayer
 ; store character in current row
 mov r1 levelArray
 add r1 r1 r5
-mov r3 maxH
-mul r3 r3 r4
+mul r3 r4 maxH
 add r1 r1 r3
-mov r3 scratchByte
-load8 r3 r3
+load8 r3 scratchByte
 store8 r1 r3
 
 ; newline?
-mov r1 '\n'
-cmp r1 r3 r1
+cmp r1 r3 '\n'
 skipeq r1
 jmp levelReadLoopNotNewline
 inc r4 ; advance current row
@@ -246,8 +232,7 @@ pop8 r3
 pop8 r0
 
 ; end of row?
-mov r1 '\n'
-cmp r1 r0 r1
+cmp r1 r0 '\n'
 skipeq r1
 jmp levelDrawXContinue
 ; end of level? (0 length row)
@@ -274,8 +259,7 @@ ret
 label levelLoadCell
 mov r2 levelArray ; base offset
 add r0 r0 r2 ; add x
-mov r2 maxH ; add y*maxH
-mul r2 r2 r1
+mul r2 r1 maxH
 add r0 r0 r2
 load8 r0 r0 ; load cell
 ret
@@ -290,13 +274,11 @@ mov r2 r0
 pop8 r1
 pop8 r0
 ; check if this is the players cell also
-mov r3 playerX
-load8 r3 r3
+load8 r3 playerX
 cmp r3 r0 r3
 skipeq r3
 jmp levelLoadCellAdjustedRet
-mov r3 playerY
-load8 r3 r3
+load8 r3 playerY
 cmp r3 r1 r3
 skipeq r3
 jmp levelLoadCellAdjustedRet
@@ -317,8 +299,7 @@ ret
 label levelSetCell
 mov r3 levelArray ; base offset
 add r0 r0 r3 ; add x
-mov r3 maxH ; add y*maxH
-mul r3 r3 r1
+mul r3 r1 maxH
 add r0 r0 r3
 store8 r0 r2 ; update cell
 ret
@@ -343,8 +324,7 @@ ret
 label levelDrawUpdateCellRawPrint
 mov r2 r0
 mov r0 cellColourStrGrey
-mov r1 '+'
-cmp r1 r2 r1
+cmp r1 r2 '+'
 skiplt r1
 mov r0 cellColourStrYellow
 mov r1 '*'
@@ -363,15 +343,12 @@ ret
 
 label moveLeft
 ; load cell at (px-1,py)
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 dec r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 call levelLoadCell
 ; if wall cannot move
-mov r1 '#'
-cmp r1 r0 r1
+cmp r1 r0 '#'
 skipneq r1
 jmp inputLoop
 ; if floor or goal (without box) then we can move here
@@ -379,100 +356,78 @@ mov r1 ' '
 cmp r1 r0 r1
 skipneq r1
 jmp moveLeftMovePlayer
-mov r1 '.'
-cmp r1 r0 r1
+cmp r1 r0 '.'
 skipneq r1
 jmp moveLeftMovePlayer
 ; otherwise we have a box or box on a goal
 ; need to check the next cell again
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 dec2 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 call levelLoadCell
 ; if next cell again is a wall, a box or a box on a goal, we cannot push the first box, and thus cannot move
-mov r1 '#'
-cmp r1 r0 r1
+cmp r1 r0 '#'
 skipneq r1
 jmp inputLoop
-mov r1 '$'
-cmp r1 r0 r1
+cmp r1 r0 '$'
 skipneq r1
 jmp inputLoop
-mov r1 '*'
-cmp r1 r0 r1
+cmp r1 r0 '*'
 skipneq r1
 jmp inputLoop
 ; we can move to next cell
 ; if it is a goal cell, change to box on goal
-mov r1 '.'
-cmp r1 r0 r1
+cmp r1 r0 '.'
 skipeq r1
 jmp moveLeft2ndEmpty
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 dec2 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 mov r2 '*'
 call levelSetCell
 jmp moveLeft2ndFinal
 ; otherwise it is empty, change to a box
 label moveLeft2ndEmpty
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 dec2 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 mov r2 '$'
 call levelSetCell
 label moveLeft2ndFinal
 ; update on screen the extra cell we have changed
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 dec2 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 call levelDrawUpdateCell
 ; change players to-square to be empty or goal if previous box-on-goal not just box
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 dec r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 call levelLoadCell
-mov r1 '*'
-cmp r1 r0 r1
+cmp r1 r0 '*'
 skipeq r1
 jmp moveLeft2ndFinalEmpty
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 dec r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 mov r2 '.'
 call levelSetCell
 jmp moveLeftMovePlayer
 label moveLeft2ndFinalEmpty
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 dec r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 mov r2 ' '
 call levelSetCell
 ; move player
 label moveLeftMovePlayer
-mov r0 playerX
-load8 r1 r0
+load8 r1 playerX
 dec r1
-store8 r0 r1
+store8 playerX r1
 ; redraw players from and to squares
 mov r0 playerX
 load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 push8 r0
 push8 r1
 call levelDrawUpdateCell
@@ -485,15 +440,12 @@ jmp inputLoop
 
 label moveRight
 ; load cell at (px+1,py)
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 inc r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 call levelLoadCell
 ; if wall cannot move
-mov r1 '#'
-cmp r1 r0 r1
+cmp r1 r0 '#'
 skipneq r1
 jmp inputLoop
 ; if floor or goal (without box) then we can move here
@@ -501,100 +453,78 @@ mov r1 ' '
 cmp r1 r0 r1
 skipneq r1
 jmp moveRightMovePlayer
-mov r1 '.'
-cmp r1 r0 r1
+cmp r1 r0 '.'
 skipneq r1
 jmp moveRightMovePlayer
 ; otherwise we have a box or box on a goal
 ; need to check the next cell again
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 inc2 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 call levelLoadCell
 ; if next cell is a wall, a box or a box on a goal, we cannot push the first box, and thus cannot move
-mov r1 '#'
-cmp r1 r0 r1
+cmp r1 r0 '#'
 skipneq r1
 jmp inputLoop
-mov r1 '$'
-cmp r1 r0 r1
+cmp r1 r0 '$'
 skipneq r1
 jmp inputLoop
-mov r1 '*'
-cmp r1 r0 r1
+cmp r1 r0 '*'
 skipneq r1
 jmp inputLoop
 ; we can move to next cell
 ; if it is a goal cell, change to box on goal
-mov r1 '.'
-cmp r1 r0 r1
+cmp r1 r0 '.'
 skipeq r1
 jmp moveRight2ndEmpty
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 inc2 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 mov r2 '*'
 call levelSetCell
 jmp moveRight2ndFinal
 ; otherwise it is empty, change to a box
 label moveRight2ndEmpty
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 inc2 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 mov r2 '$'
 call levelSetCell
 label moveRight2ndFinal
 ; update on screen the extra cell we have changed
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 inc2 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 call levelDrawUpdateCell
 ; change players to-square to be empty or goal if previous box-on-goal not just box
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 inc r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 call levelLoadCell
-mov r1 '*'
-cmp r1 r0 r1
+cmp r1 r0 '*'
 skipeq r1
 jmp moveRight2ndFinalEmpty
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 inc r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 mov r2 '.'
 call levelSetCell
 jmp moveRightMovePlayer
 label moveRight2ndFinalEmpty
-mov r0 playerX
-load8 r0 r0
+load8 r0 playerX
 inc r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 mov r2 ' '
 call levelSetCell
 ; move player
 label moveRightMovePlayer
-mov r0 playerX
-load8 r1 r0
+load8 r1 playerX
 inc r1
-store8 r0 r1
+store8 playerX r1
 ; redraw players from and to squares
 mov r0 playerX
 load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 push8 r0
 push8 r1
 call levelDrawUpdateCell
@@ -607,15 +537,12 @@ jmp inputLoop
 
 label moveUp
 ; load cell at (px,py-1)
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 dec r1
 call levelLoadCell
 ; if wall cannot move
-mov r1 '#'
-cmp r1 r0 r1
+cmp r1 r0 '#'
 skipneq r1
 jmp inputLoop
 ; if floor or goal (without box) then we can move here
@@ -623,100 +550,78 @@ mov r1 ' '
 cmp r1 r0 r1
 skipneq r1
 jmp moveUpMovePlayer
-mov r1 '.'
-cmp r1 r0 r1
+cmp r1 r0 '.'
 skipneq r1
 jmp moveUpMovePlayer
 ; otherwise we have a box or box on a goal
 ; need to check the next cell again
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 dec2 r1
 call levelLoadCell
 ; if next cell is a wall, a box or a box on a goal, we cannot push the first box, and thus cannot move
-mov r1 '#'
-cmp r1 r0 r1
+cmp r1 r0 '#'
 skipneq r1
 jmp inputLoop
-mov r1 '$'
-cmp r1 r0 r1
+cmp r1 r0 '$'
 skipneq r1
 jmp inputLoop
-mov r1 '*'
-cmp r1 r0 r1
+cmp r1 r0 '*'
 skipneq r1
 jmp inputLoop
 ; we can move to next cell
 ; if it is a goal cell, change to box on goal
-mov r1 '.'
-cmp r1 r0 r1
+cmp r1 r0 '.'
 skipeq r1
 jmp moveUp2ndEmpty
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 dec2 r1
 mov r2 '*'
 call levelSetCell
 jmp moveUp2ndFinal
 ; otherwise it is empty, change to a box
 label moveUp2ndEmpty
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 dec2 r1
 mov r2 '$'
 call levelSetCell
 label moveUp2ndFinal
 ; update on screen the extra cell we have changed
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 dec2 r1
 call levelDrawUpdateCell
 ; change players to-square to be empty or goal if previous box-on-goal not just box
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 dec r1
 call levelLoadCell
-mov r1 '*'
-cmp r1 r0 r1
+cmp r1 r0 '*'
 skipeq r1
 jmp moveUp2ndFinalEmpty
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 dec r1
 mov r2 '.'
 call levelSetCell
 jmp moveUpMovePlayer
 label moveUp2ndFinalEmpty
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 dec r1
 mov r2 ' '
 call levelSetCell
 ; move player
 label moveUpMovePlayer
-mov r0 playerY
-load8 r1 r0
+load8 r1 playerY
 dec r1
-store8 r0 r1
+store8 playerY r1
 ; redraw players from and to squares
 mov r0 playerX
 load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 push8 r0
 push8 r1
 call levelDrawUpdateCell
@@ -729,15 +634,12 @@ jmp inputLoop
 
 label moveDown
 ; load cell at (px,py+1)
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 inc r1
 call levelLoadCell
 ; if wall cannot move
-mov r1 '#'
-cmp r1 r0 r1
+cmp r1 r0 '#'
 skipneq r1
 jmp inputLoop
 ; if floor or goal (without box) then we can move here
@@ -745,100 +647,78 @@ mov r1 ' '
 cmp r1 r0 r1
 skipneq r1
 jmp moveDownMovePlayer
-mov r1 '.'
-cmp r1 r0 r1
+cmp r1 r0 '.'
 skipneq r1
 jmp moveDownMovePlayer
 ; otherwise we have a box or box on a goal
 ; need to check the next cell again
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 inc2 r1
 call levelLoadCell
 ; if next cell is a wall, a box or a box on a goal, we cannot push the first box, and thus cannot move
-mov r1 '#'
-cmp r1 r0 r1
+cmp r1 r0 '#'
 skipneq r1
 jmp inputLoop
-mov r1 '$'
-cmp r1 r0 r1
+cmp r1 r0 '$'
 skipneq r1
 jmp inputLoop
-mov r1 '*'
-cmp r1 r0 r1
+cmp r1 r0 '*'
 skipneq r1
 jmp inputLoop
 ; we can move to next cell
 ; if it is a goal cell, change to box on goal
-mov r1 '.'
-cmp r1 r0 r1
+cmp r1 r0 '.'
 skipeq r1
 jmp moveDown2ndEmpty
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 inc2 r1
 mov r2 '*'
 call levelSetCell
 jmp moveDown2ndFinal
 ; otherwise it is empty, change to a box
 label moveDown2ndEmpty
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 inc2 r1
 mov r2 '$'
 call levelSetCell
 label moveDown2ndFinal
 ; update on screen the extra cell we have changed
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 inc2 r1
 call levelDrawUpdateCell
 ; change players to-square to be empty or goal if previous box-on-goal not just box
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 inc r1
 call levelLoadCell
-mov r1 '*'
-cmp r1 r0 r1
+cmp r1 r0 '*'
 skipeq r1
 jmp moveDown2ndFinalEmpty
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 inc r1
 mov r2 '.'
 call levelSetCell
 jmp moveDownMovePlayer
 label moveDown2ndFinalEmpty
-mov r0 playerX
-load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r0 playerX
+load8 r1 playerY
 inc r1
 mov r2 ' '
 call levelSetCell
 ; move player
 label moveDownMovePlayer
-mov r0 playerY
-load8 r1 r0
+load8 r1 playerY
 inc r1
-store8 r0 r1
+store8 playerY r1
 ; redraw players from and to squares
 mov r0 playerX
 load8 r0 r0
-mov r1 playerY
-load8 r1 r1
+load8 r1 playerY
 push8 r0
 push8 r1
 call levelDrawUpdateCell

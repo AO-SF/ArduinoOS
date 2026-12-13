@@ -4,8 +4,7 @@ require ../io/fputdec.s
 label memprint
 
 ; We only need to worry about kb or bytes
-mov r1 1024
-cmp r1 r0 r1
+cmp r1 r0 1024
 skipge r1
 jmp memprintbytes
 

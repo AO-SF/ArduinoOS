@@ -26,9 +26,8 @@ ab lineBuf LineBufLen
 require lib/std/proc/suicidehandler.s
 
 ; Default line count and first file argument
-mov r0 linesLeft
 mov r1 DefaultLines
-store16 r0 r1
+store16 linesLeft r1
 mov r0 argIndex
 mov r1 1
 store8 r0 r1
@@ -52,8 +51,7 @@ cmp r1 r0 r0
 skipneqz r1
 jmp done ; '-n' without count
 call strtoint
-mov r1 linesLeft
-store16 r1 r0
+store16 linesLeft r0
 mov r0 argIndex
 mov r1 3
 store8 r0 r1
@@ -61,8 +59,7 @@ store8 r0 r1
 ; File given?
 label parseFile
 mov r0 SyscallIdArgvN
-mov r1 argIndex
-load8 r1 r1
+load8 r1 argIndex
 syscall
 cmp r1 r0 r0
 skipeqz r1
@@ -101,21 +98,18 @@ skipneqz r1
 jmp headPathOpenError
 
 label headPathGotFd
-mov r1 fd
-store8 r1 r0
+store8 fd r0
 mov r0 fileOffset
 mov r1 0
 call int32set16
 
 ; Copy lines (or pieces of long lines) until enough lines or end of file
 label headLoop
-mov r0 linesLeft
-load16 r0 r0
+load16 r0 linesLeft
 cmp r0 r0 r0
 skipneqz r0
 jmp headLoopEnd
-mov r0 fd
-load8 r0 r0
+load8 r0 fd
 mov r1 fileOffset
 mov r2 lineBuf
 mov r3 LineBufLen
@@ -159,10 +153,8 @@ label headLoopEnd
 ; Close file (unless stdin)
 pop16 r0
 mov r0 SyscallIdClose
-mov r1 fd
-load8 r1 r1
-mov r2 FdStdin
-cmp r2 r1 r2
+load8 r1 fd
+cmp r2 r1 FdStdin
 skipeq r2
 syscall
 ret
