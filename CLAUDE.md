@@ -33,7 +33,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 - `make pc` - builds tools, runs `builder`, then the PC kernel at `bin/kernel`.
 - `make arduino` - same but cross-compiles the kernel with avr-gcc and produces `bin/kernel.hex`. `make upload` flashes it (and the `eeprom` image) via avrdude on `/dev/ttyACM0`.
-- Run the PC kernel **from the repo root** (it opens `./eeprom` and writes `./kernel.log`): `./bin/kernel`. Useful options: `--Winfo` (verbose log), `--profile`, `--mountfile /media/x hostfile` (expose a host file read-only inside the VM - handy for running a freshly assembled test binary; `--mountfilerw` is the same but writable), `--noecho` (don't echo terminal input; used by the tests).
+- Run the PC kernel **from the repo root** (it opens `./eeprom` and writes `./kernel.log`): `./bin/kernel`. Useful options: `--Winfo` (verbose log), `--profile`, `--mountfile /media/x hostfile` (expose a host file read-only inside the VM - handy for running a freshly assembled test binary; `--mountfilerw` is the same but writable), `--noecho` (don't echo terminal input; used by the tests), `--fast` (skip the 10 ms minimum tick time, `kernelTickMinTimeMs`, so CPU-bound programs run flat out - but uses a whole host core even when idle).
 - The kernel's build always needs `builder` to have run first because it `#include`s the generated `tmp/progmemdata/*.h`.
 - The top-level Makefile runs `make clean` in `src/kernel` between tool and kernel builds because both share object file names; don't remove that.
 

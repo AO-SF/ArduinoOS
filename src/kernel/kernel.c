@@ -130,6 +130,7 @@ int main(int argc, char **argv) {
 	// Handle arguments
 	kernelFlagProfile=false;
 	bool noEcho=false;
+	bool fast=false;
 	LogLevel logLevel=LogLevelWarning;
 	KernelExternalMountEntry *externalMountEntries=NULL;
 	size_t externalMountEntryCount=0;
@@ -169,6 +170,8 @@ int main(int argc, char **argv) {
 			logLevel=LogLevelNone;
 		else if (strcmp(argv[i], "--noecho")==0)
 			noEcho=true;
+		else if (strcmp(argv[i], "--fast")==0)
+			fast=true;
 		else
 			printf("Warning: Unknown option '%s'\n", argv[i]);
 	}
@@ -248,7 +251,7 @@ int main(int argc, char **argv) {
 
 		#ifndef ARDUINO
 		t=ktimeGetMonotonicMs()-t;
-		if (t<kernelTickMinTimeMs)
+		if (!fast && t<kernelTickMinTimeMs) // (--fast: run flat out, e.g. for long CPU bound programs - uses a whole host CPU core even when idle)
 			ktimeDelayMs(kernelTickMinTimeMs-t);
 		#endif
 	}

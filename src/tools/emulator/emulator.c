@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,7 +31,9 @@ typedef struct {
 
 	unsigned skipCounter; // skip next n instructions?
 
-	unsigned instructionCount;
+	uint64_t instructionCount; // executed (not counting skipped instructions)
+	uint64_t skippedCount;
+	uint64_t *profileCounts; // per instruction address (of executed instructions), if --profile given
 	BytecodeWord pid;
 
 	ProcessEnvVars envVars;
@@ -42,6 +45,8 @@ bool infoInstructions=false;
 bool infoState=false;
 bool slow=false;
 bool passOnExitStatus=false;
+bool printCount=false;
+const char *profilePath=NULL;
 int exitStatus=EXIT_SUCCESS;
 
 uint64_t bootTimeMs;
@@ -60,7 +65,9 @@ int main(int argc, char **argv) {
 
 	// Parse arguments
 	if (argc<2) {
-		printf("Usage: %s [--infosyscalls] [--infoinstructions] [--infostate] [--slow] [--passonexitstatus] inputfile [inputargs ...]\n", argv[0]);
+		printf("Usage: %s [--infosyscalls] [--infoinstructions] [--infostate] [--slow] [--passonexitstatus] [--count] [--profile FILE] inputfile [inputargs ...]\n", argv[0]);
+		printf("	--count: print the number of instructions executed (and skipped) to stderr at exit\n");
+		printf("	--profile FILE: at exit write each executed instruction address and its count (as text, 'ADDR COUNT' in hex and decimal) to FILE\n");
 		goto done;
 	}
 
@@ -78,6 +85,10 @@ int main(int argc, char **argv) {
 			passOnExitStatus=true;
 		else if (strcmp(argv[i], "--slow")==0)
 			slow=true;
+		else if (strcmp(argv[i], "--count")==0)
+			printCount=true;
+		else if (strcmp(argv[i], "--profile")==0 && i+1<argc)
+			profilePath=argv[++i];
 		else
 			printf("Warning: unknown option '%s'\n", argv[i]);
 	}
@@ -95,6 +106,15 @@ int main(int argc, char **argv) {
 	process->regs[BytecodeRegisterIP]=0;
 	process->skipCounter=0;
 	process->instructionCount=0;
+	process->skippedCount=0;
+	process->profileCounts=NULL;
+	if (profilePath!=NULL) {
+		process->profileCounts=calloc(BytecodeMemoryProgmemSize, sizeof(uint64_t));
+		if (process->profileCounts==NULL) {
+			printf("Error: Could not allocate profiling counts\n");
+			goto done;
+		}
+	}
 	srand(time(NULL));
 	process->pid=(rand()%(ProcManPidMax-1))+1; // +1 to avoid InitPid at 0
 
@@ -156,10 +176,27 @@ int main(int argc, char **argv) {
 			processDebug(process);
 	} while(processRunNextInstruction(process));
 
+	// Report instruction counts if requested
+	if (printCount)
+		fprintf(stderr, "instructions: %"PRIu64" executed, %"PRIu64" skipped\n", process->instructionCount, process->skippedCount);
+	if (process->profileCounts!=NULL) {
+		FILE *profileFile=fopen(profilePath, "w");
+		if (profileFile==NULL)
+			fprintf(stderr, "Warning: could not open profile file '%s'\n", profilePath);
+		else {
+			for(unsigned addr=0; addr<BytecodeMemoryProgmemSize; ++addr)
+				if (process->profileCounts[addr]>0)
+					fprintf(profileFile, "%04X %"PRIu64"\n", addr, process->profileCounts[addr]);
+			fclose(profileFile);
+		}
+	}
+
 	// Done
 	done:
 	if (inputFile!=NULL && strcmp(inputPath, "-")!=0)
 		fclose(inputFile);
+	if (process!=NULL)
+		free(process->profileCounts);
 	free(process);
 
 	return exitStatus;
@@ -183,8 +220,13 @@ bool processRunNextInstruction(Process *process) {
 		if (infoInstructions)
 			printf("Info: Skipping instruction\n");
 		--process->skipCounter;
+		++process->skippedCount;
 		return true;
 	}
+
+	++process->instructionCount;
+	if (process->profileCounts!=NULL && originalIP<BytecodeMemoryProgmemSize)
+		++process->profileCounts[originalIP];
 
 	switch(info.type) {
 		case BytecodeInstructionTypeMemory:
@@ -1493,8 +1535,6 @@ bool processRunNextInstruction(Process *process) {
 		break;
 	}
 
-	++process->instructionCount;
-
 	return true;
 }
 
@@ -1503,7 +1543,7 @@ void processDebug(const Process *process) {
 	printf("	PID: %u\n", process->pid);
 	printf("	IP: %u\n", process->regs[BytecodeRegisterIP]);
 	printf("	SP: %u\n", process->regs[BytecodeRegisterSP]);
-	printf("	Instruction count: %u\n", process->instructionCount);
+	printf("	Instruction count: %"PRIu64"\n", process->instructionCount);
 	printf("	Regs:");
 	for(int i=0; i<8; ++i)
 		printf(" r%i=%u", i, process->regs[i]);

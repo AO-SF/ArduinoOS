@@ -224,6 +224,12 @@ typedef struct {
 
 	uint16_t pointerLineIndex; // pointer to instruction actually containing data. set to self initially and if not pointing into another define's data
 	uint16_t pointerOffset; // how far into pointed-to-data is our data?
+
+	// Elements given as symbols (labels, other defines, allocations or constants), e.g. 'dw table labelA,labelB', which are resolved
+	// once addresses are known (in assemblerProgramGenerateMachineCode). Defines with any are never merged with others by assemblerProgramShrinkDefines.
+	unsigned symbolRefCount;
+	uint16_t *symbolRefIndices; // element index (not byte offset)
+	char **symbolRefNames;
 } AssemblerInstructionDefine;
 
 typedef struct {
@@ -1012,12 +1018,25 @@ bool assemblerProgramParseLines(AssemblerProgram *program) {
 			instruction->d.define.membSize=membSize;
 			instruction->d.define.len=0;
 
-			char tempInteger[32], *tempIntegerNext;
-			tempIntegerNext=tempInteger;
+			instruction->d.define.symbolRefCount=0;
+			instruction->d.define.symbolRefIndices=NULL;
+			instruction->d.define.symbolRefNames=NULL;
+
+			// Data is a list of strings ('...', with escapes), numbers (decimal, or hex with 0x) and symbols, separated by commas (and/or spaces)
+			char token[128];
+			unsigned tokenLen=0;
 			char *dataChar=symbol+strlen(symbol)+1; // TODO: This is not safe if no other data given
 			bool inDataString=false;
-			while(*dataChar!='\0') {
+			while(1) {
 				if (inDataString) {
+					if (*dataChar=='\0') {
+						printf("error - unterminated string (%s:%u '%s')\n", assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+						return false;
+					}
+					if (instruction->d.define.len>=sizeof(instruction->d.define.data)) {
+						printf("error - too much data (%s:%u '%s')\n", assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+						return false;
+					}
 					if (*dataChar=='\'') {
 						inDataString=false;
 					} else if (*dataChar=='\\') {
@@ -1049,57 +1068,73 @@ bool assemblerProgramParseLines(AssemblerProgram *program) {
 						// Append character
 						instruction->d.define.data[instruction->d.define.len++]=*dataChar;
 					}
-				} else {
-					if (*dataChar=='\'') {
-						inDataString=true;
-					} else if (*dataChar==',') {
-						if (tempIntegerNext>tempInteger) {
-							// Append integer
-							*tempIntegerNext++='\0';
-							int16_t value=atoi(tempInteger);
-							switch(instruction->d.define.membSize) {
-								case 1:
-									instruction->d.define.data[instruction->d.define.len++]=(int8_t)value;
-								break;
-								case 2:
-									instruction->d.define.data[instruction->d.define.len*instruction->d.define.membSize]=(value>>8);
-									instruction->d.define.data[instruction->d.define.len*instruction->d.define.membSize+1]=(value&0xFF);
-									instruction->d.define.len++;
-								break;
-								default:
-									assert(false); // TODO: Handle better
-								break;
-							}
-							tempIntegerNext=tempInteger;
+				} else if (*dataChar=='\'' || *dataChar==',' || *dataChar==' ' || *dataChar=='\t' || *dataChar=='\0') {
+					// End of any number/symbol token
+					if (tokenLen>0) {
+						token[tokenLen]='\0';
+						tokenLen=0;
+						if ((instruction->d.define.len+1)*instruction->d.define.membSize>sizeof(instruction->d.define.data)) {
+							printf("error - too much data (%s:%u '%s')\n", assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+							return false;
 						}
-					} else if (isdigit(*dataChar) || *dataChar=='-') { // FIXME: allows minus sign anywhere in constant
-						// Add digit to integer
-						// TODO: Handle this better - we currently simply ignore non-numeric characters
-						*tempIntegerNext++=*dataChar;
+						long value=0;
+						if (isdigit(token[0]) || (token[0]=='-' && isdigit(token[1]))) {
+							// Number
+							char *endPtr;
+							bool hex=(token[0]=='0' && (token[1]=='x' || token[1]=='X'));
+							value=strtol(token, &endPtr, hex ? 16 : 10);
+							if (*endPtr!='\0') {
+								printf("error - bad number '%s' (%s:%u '%s')\n", token, assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+								return false;
+							}
+						} else if (isalpha(token[0]) || token[0]=='_') {
+							// Symbol - resolved later, once addresses are known
+							for(const char *c=token; *c!='\0'; ++c)
+								if (!isalnum(*c) && *c!='_') {
+									printf("error - bad symbol name '%s' (%s:%u '%s')\n", token, assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+									return false;
+								}
+							unsigned n=instruction->d.define.symbolRefCount;
+							instruction->d.define.symbolRefIndices=realloc(instruction->d.define.symbolRefIndices, (n+1)*sizeof(uint16_t));
+							instruction->d.define.symbolRefNames=realloc(instruction->d.define.symbolRefNames, (n+1)*sizeof(char *));
+							assert(instruction->d.define.symbolRefIndices!=NULL && instruction->d.define.symbolRefNames!=NULL);
+							instruction->d.define.symbolRefIndices[n]=instruction->d.define.len;
+							instruction->d.define.symbolRefNames[n]=strdup(token);
+							instruction->d.define.symbolRefCount=n+1;
+						} else {
+							printf("error - expected number, string or symbol, got '%s' (%s:%u '%s')\n", token, assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+							return false;
+						}
+
+						// Append value (0 as a placeholder for symbols)
+						switch(instruction->d.define.membSize) {
+							case 1:
+								instruction->d.define.data[instruction->d.define.len++]=(uint8_t)value;
+							break;
+							case 2:
+								instruction->d.define.data[instruction->d.define.len*instruction->d.define.membSize]=((value>>8)&0xFF);
+								instruction->d.define.data[instruction->d.define.len*instruction->d.define.membSize+1]=(value&0xFF);
+								instruction->d.define.len++;
+							break;
+							default:
+								assert(false); // TODO: Handle better
+							break;
+						}
 					}
+					if (*dataChar=='\0')
+						break;
+					if (*dataChar=='\'')
+						inDataString=true;
+				} else {
+					// Part of a number or symbol
+					if (tokenLen+1>=sizeof(token)) {
+						printf("error - number or symbol too long (%s:%u '%s')\n", assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+						return false;
+					}
+					token[tokenLen++]=*dataChar;
 				}
 
 				++dataChar;
-			}
-
-			if (tempIntegerNext>tempInteger) {
-				// Append integer
-				*tempIntegerNext++='\0';
-				int16_t value=atoi(tempInteger);
-				switch(instruction->d.define.membSize) {
-					case 1:
-						instruction->d.define.data[instruction->d.define.len++]=(int8_t)value;
-					break;
-					case 2:
-						instruction->d.define.data[instruction->d.define.len*instruction->d.define.membSize]=(value>>8);
-						instruction->d.define.data[instruction->d.define.len*instruction->d.define.membSize+1]=(value&0xFF);
-						instruction->d.define.len++;
-					break;
-					default:
-						assert(false); // TODO: Handle better
-					break;
-				}
-				tempIntegerNext=tempInteger;
 			}
 
 			instruction->d.define.totalSize=instruction->d.define.membSize*instruction->d.define.len;
@@ -1460,6 +1495,8 @@ bool assemblerProgramShrinkDefines(AssemblerProgram *program) {
 				continue;
 			if (instruction->d.define.pointerLineIndex!=instruction->lineIndex)
 				continue; // already handled
+			if (instruction->d.define.symbolRefCount>0)
+				continue; // data not known yet
 
 			for(unsigned j=0; j<program->instructionsNext-1; ++j) {
 				if (i==j)
@@ -1469,6 +1506,8 @@ bool assemblerProgramShrinkDefines(AssemblerProgram *program) {
 					continue;
 				if (loopInstruction->d.define.pointerLineIndex!=loopInstruction->lineIndex)
 					continue; // no point using this instruction as if we are a subset of it, we are also a subset of whatever this points to currently
+				if (loopInstruction->d.define.symbolRefCount>0)
+					continue; // data not known yet
 
 				// We have found a pair of defines
 				// Check if the main define's data exists within the loop define's data
@@ -1607,8 +1646,14 @@ bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *progra
 				instruction->machineCodeInstructions=2;
 			break;
 			case AssemblerInstructionTypeCall:
-				instruction->machineCodeLen=5;
-				instruction->machineCodeInstructions=2;
+				if (assemblerRegisterFromStr(instruction->d.call.label)!=BytecodeRegisterNB) {
+					// Indirect call through a register: just the call instruction
+					instruction->machineCodeLen=2;
+					instruction->machineCodeInstructions=1;
+				} else {
+					instruction->machineCodeLen=5;
+					instruction->machineCodeInstructions=2;
+				}
 			break;
 			case AssemblerInstructionTypeRet:
 				instruction->machineCodeLen=2;
@@ -1703,6 +1748,36 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				// If we are not pointing into some other define's space, simply copy data into program memory directly
 				if (instruction->d.define.pointerLineIndex==instruction->lineIndex)
 					memcpy(instruction->machineCode, instruction->d.define.data, instruction->d.define.totalSize);
+
+				// Fill in any elements given as symbols (such defines are never merged, so the data is ours)
+				for(unsigned j=0; j<instruction->d.define.symbolRefCount; ++j) {
+					const char *name=instruction->d.define.symbolRefNames[j];
+					int value=assemblerGetLabelSymbolAddr(program, name);
+					if (value==-1)
+						value=assemblerGetDefineSymbolAddr(program, name);
+					if (value==-1)
+						value=assemblerGetAllocationSymbolAddr(program, name);
+					bool found=(value!=-1);
+					if (!found && assemblerGetConstSymbolInstructionIndex(program, name)!=-1) {
+						value=assemblerGetConstSymbolValue(program, name)&0xFFFF; // (65535 comes back as -1)
+						found=true;
+					}
+					if (!found) {
+						printf("error - unknown symbol '%s' (%s:%u '%s')\n", name, line->file, line->lineNum, line->original);
+						return false;
+					}
+					unsigned offset=instruction->d.define.symbolRefIndices[j]*instruction->d.define.membSize;
+					if (instruction->d.define.membSize==1) {
+						if (value>255) {
+							printf("error - value of symbol '%s' (%i) does not fit in a byte (%s:%u '%s')\n", name, value, line->file, line->lineNum, line->original);
+							return false;
+						}
+						instruction->machineCode[offset]=value;
+					} else {
+						instruction->machineCode[offset]=((value>>8)&0xFF);
+						instruction->machineCode[offset+1]=(value&0xFF);
+					}
+				}
 			break;
 			case AssemblerInstructionTypeMov: {
 				// Verify dest is a valid register
@@ -1975,6 +2050,19 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				if (program->noStack) {
 					printf("error - call requires stack register but nostack set (%s:%u '%s')\n", line->file, line->lineNum, line->original);
 					return false;
+				}
+
+				// Indirect call through a register (e.g. from a table of labels made with dw)?
+				BytecodeRegister callReg=assemblerRegisterFromStr(instruction->d.call.label);
+				if (callReg!=BytecodeRegisterNB) {
+					if (callReg==BytecodeRegisterSP || callReg==BytecodeRegisterIP) {
+						printf("error - cannot call through r6 or r7 (%s:%u '%s')\n", line->file, line->lineNum, line->original);
+						return false;
+					}
+					BytecodeInstruction2Byte callOp=bytecodeInstructionCreateAlu(BytecodeInstructionAluTypeExtra, callReg, BytecodeRegisterSP, (BytecodeRegister)BytecodeInstructionAluExtraTypeCall);
+					instruction->machineCode[0]=(callOp>>8);
+					instruction->machineCode[1]=(callOp&0xFF);
+					break;
 				}
 
 				// Search through instructions looking for the label being defined

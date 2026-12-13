@@ -38,6 +38,7 @@ The PC kernel accepts the following optional arguments:
 * ``--profile`` - write per-process instruction counts to ``profile.*`` files when each process exits
 * ``--mountfile DEST SRC`` - expose the host file ``SRC`` as a read-only file at ``DEST`` inside the virtual filesystem (e.g. ``--mountfile /media/prog ./prog.bin``), handy for running a freshly assembled program (``--mountfilerw DEST SRC`` is the same but writable, e.g. for a FAT disk image)
 * ``--noecho`` - do not echo terminal input back to the screen (useful when piping input in, as the tests do)
+* ``--fast`` - do not wait out the 10ms minimum time per scheduler tick, so CPU-bound programs run as fast as the host allows (at the cost of using a whole CPU core, even when idle)
 
 ## Arduino
 Note: Currently only the Arduino Mega 2560 is supported.
