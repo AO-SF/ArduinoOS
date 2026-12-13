@@ -1646,7 +1646,7 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 					regs[BytecodeRegisterIP]+=(int8_t)byte2;
 				return ProcManFastResultDone;
 			}
-			if (!((0xCFFCu>>type)&1)) // no immediate form (illegal - see bytecodeInstructionAluTypeHasImmediateForm), or syscall with id
+			if ((type&0xE)==12) // 12 (syscall with id) or 13 (illegal) - see bytecodeInstructionAluTypeHasImmediateForm (types 0 and 1 are handled above; not a shift of a mask, as AVR shifts a bit at a time)
 				return ProcManFastResultNotHandled;
 			destReg=((byte1>>3)&7);
 			opAReg=(byte1&7);
@@ -1778,11 +1778,27 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 	return ProcManFastResultNotHandled;
 }
 
+static inline bool procManProcessExecSyscallInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus) {
+	// exec is handled separately, as loading a program can need a deep stack (e.g. reading a FAT volume on an SD card on a partition), so procManProcessExecSyscall's large frame should not be underneath it
+	if (procData->regs[0]==BytecodeSyscallIdExec || procData->regs[0]==BytecodeSyscallIdExec2) {
+		procManPrefetchDataClear(prefetchData); // the prefetched instructions may be from the old executable
+		return procManProcessExecSyscallExec(process, procData);
+	}
+	return procManProcessExecSyscall(process, procData, exitStatus);
+}
+
 bool procManProcessExecInstruction(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeInstruction3Byte instruction, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus) {
 	assert(process!=NULL);
 	assert(procData!=NULL);
 	assert(prefetchData!=NULL);
 	assert(exitStatus!=NULL);
+
+	// Syscalls are by far the most common instruction to get here, so recognise them without a full parse
+	if (instruction[0]==0xC1 || (instruction[0]==0xCB && instruction[1]<0x40)) { // syscall, or syscall with id (see bytecodeInstructionParse)
+		if (instruction[0]==0xCB)
+			procData->regs[0]=((((uint16_t)instruction[1])<<8)|instruction[2]);
+		return procManProcessExecSyscallInstruction(process, procData, prefetchData, exitStatus);
+	}
 
 	// Parse instruction
 	BytecodeInstructionInfo info;
@@ -2030,12 +2046,7 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 			procData->regs[0]=info->d.misc.d.syscallId;
 			// fall through
 		case BytecodeInstructionMiscTypeSyscall:
-			// exec is handled separately, as loading a program can need a deep stack (e.g. reading a FAT volume on an SD card on a partition), so procManProcessExecSyscall's large frame should not be underneath it
-			if (procData->regs[0]==BytecodeSyscallIdExec || procData->regs[0]==BytecodeSyscallIdExec2) {
-				procManPrefetchDataClear(prefetchData); // the prefetched instructions may be from the old executable
-				return procManProcessExecSyscallExec(process, procData);
-			}
-			return procManProcessExecSyscall(process, procData, exitStatus);
+			return procManProcessExecSyscallInstruction(process, procData, prefetchData, exitStatus); // (normally handled by procManProcessExecInstruction before getting here)
 		break;
 		case BytecodeInstructionMiscTypeIllegal:
 			kernelLog(LogTypeWarning, kstrP("illegal instruction, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
