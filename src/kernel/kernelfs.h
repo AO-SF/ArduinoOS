@@ -116,6 +116,7 @@ bool kernelFsFileIsDir(const char *path);
 bool kernelFsFileIsDirEmpty(const char *path);
 bool kernelFsFileIsCharacter(const char *path);
 bool kernelFsFileIsCharacterFd(KernelFsFd fd); // true if the file open as fd is a character device (e.g. /dev/ttyS0 or a pipe)
+int16_t kernelFsFileReadCharacter(KernelFsFd fd); // reads a single byte from a character device opened for reading, returning -1 if none is available (or on error, or at end of file) - use kernelFsFileCanRead to tell these apart
 KernelFsFileOffset kernelFsFileGetLen(const char *path);
 KernelFsFileOffset kernelFsFileGetLenFd(KernelFsFd fd); // equivalent to kernelFsFileGetLen on the fd's path, but faster for files stored directly in RAM
 
@@ -162,6 +163,7 @@ KernelFsFileOffset kernelFsFileAppend(KernelFsFd fd, const uint8_t *data, Kernel
 // Otherwise returns false and the regular read/write functions must be used.
 // The region is only valid until kernelFsLayoutGeneration changes (which happens whenever a file is created, deleted or resized, a device is added, updated or removed, or a new fd is opened).
 bool kernelFsFileGetDirect(KernelFsFd fd, KernelFsDirectRegion *region);
+const KernelFsDirectRegion *kernelFsFileGetDirectCached(KernelFsFd fd); // as kernelFsFileGetDirect but without checking the fd's mode, and cached (until kernelFsLayoutGeneration changes) - returns NULL if direct access is unavailable
 // If the given file is stored contiguously in flash (e.g. a file in one of the built-in read-only volumes), fills in region and returns true,
 // so that it can be read with kernelFsFlashRead without going through the filesystem. Flash volumes never change, so the region stays valid while the fd is open.
 bool kernelFsFileGetFlash(KernelFsFd fd, KernelFsFlashRegion *region);

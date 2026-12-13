@@ -4517,25 +4517,39 @@ bool procManProcessReadLine(ProcManProcess *process, ProcManProcessProcData *pro
 
 	if (kernelFsFileIsCharacterFd(globalFd)) {
 		// Character devices (e.g. the terminal or a pipe) cannot be read ahead without losing data, so read a byte at a time
-		while(done<max) {
+		// (collecting them in the scratch buffer, to be copied into the process's memory in one go)
+		uint16_t chunkLen=0;
+		bool wait=false;
+		while(done+chunkLen<max) {
 			// No data yet? Wait for more, keeping what we have so far (so that the caller gets a whole line, as if blocking on each byte)
 			if (!kernelFsFileCanRead(globalFd)) {
-				if (!procManProcessMemoryWriteByte(process, procData, bufAddr+done, '\0'))
-					return false;
-				process->state=ProcManProcessStateWaitingReadLine;
-				process->stateData.waitingReadLine.globalFd=globalFd;
-				process->stateData.waitingReadLine.done=done;
-				return true;
+				wait=true;
+				break;
 			}
 
-			uint8_t c;
-			if (kernelFsFileReadOffset(globalFd, 0, &c, 1)!=1)
+			int16_t c=kernelFsFileReadCharacter(globalFd);
+			if (c<0)
 				break; // end of file
-			if (!procManProcessMemoryWriteByte(process, procData, bufAddr+done, c))
-				return false;
-			++done;
+			procManScratchBuf256[chunkLen++]=c;
 			if (c=='\n')
 				break;
+			if (chunkLen==sizeof(procManScratchBuf256)) {
+				if (!procManProcessMemoryWriteBlock(process, procData, bufAddr+done, (const uint8_t *)procManScratchBuf256, chunkLen))
+					return false;
+				done+=chunkLen;
+				chunkLen=0;
+			}
+		}
+		if (chunkLen>0 && !procManProcessMemoryWriteBlock(process, procData, bufAddr+done, (const uint8_t *)procManScratchBuf256, chunkLen))
+			return false;
+		done+=chunkLen;
+		if (wait) {
+			if (!procManProcessMemoryWriteByte(process, procData, bufAddr+done, '\0'))
+				return false;
+			process->state=ProcManProcessStateWaitingReadLine;
+			process->stateData.waitingReadLine.globalFd=globalFd;
+			process->stateData.waitingReadLine.done=done;
+			return true;
 		}
 	} else {
 		// Other files can be read a block at a time from the given offset, stopping after the first newline

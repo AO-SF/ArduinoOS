@@ -45,6 +45,17 @@ KernelFsFileOffset kernelMountCircBufGetBufferSize(KernelFsFd deviceFd); // tota
 KernelFsFileOffset kernelMountCircBufGetBackingSize(KernelFsFd deviceFd); // total size available to circ buf implementation
 KernelFsFileOffset kernelMountCircBufIncOffset(KernelFsFd deviceFd, KernelFsFileOffset offset);
 
+// Fast path for circular buffers whose backing file is stored directly in RAM (e.g. pipes, in /tmp): rather than going through
+// the backing file a few bytes at a time, access its contents directly. The layout is the same - head then tail offset (each
+// offsetSize bytes, big endian) followed by the buffer itself.
+typedef struct {
+	uint8_t *ptr; // NULL if direct access is unavailable (or the offsets are invalid), in which case the other fields are undefined
+	KernelFsFileOffset bufferSize, head, tail;
+	uint8_t offsetSize;
+} KernelMountCircBufDirect;
+void kernelMountCircBufDirectLoad(KernelFsFd deviceFd, KernelMountCircBufDirect *circBuf);
+void kernelMountCircBufDirectStoreOffset(const KernelMountCircBufDirect *circBuf, uint8_t index, KernelFsFileOffset value); // index 0 for head, 1 for tail
+
 bool kernelMount(KernelMountFormat format, const char *devicePath, const char *dirPath) {
 	// Check paths are valid
 	if (!kernelFsPathIsValid(devicePath) || !kernelFsPathIsValid(dirPath)) {
@@ -566,6 +577,17 @@ int16_t kernelMountCharacterReadFunctor(void *userData) {
 			return -1;
 		} break;
 		case KernelMountFormatCircBuf: {
+			// Fast path
+			KernelMountCircBufDirect direct;
+			kernelMountCircBufDirectLoad(deviceFd, &direct);
+			if (direct.ptr!=NULL) {
+				if (direct.head==direct.tail)
+					return -1;
+				uint8_t result=direct.ptr[2*direct.offsetSize+direct.head];
+				kernelMountCircBufDirectStoreOffset(&direct, 0, (direct.head+1<direct.bufferSize ? direct.head+1 : 0));
+				return result;
+			}
+
 			// Get offset info
 			KernelFsFileOffset offsetSize=kernelMountCircBufGetOffsetSize(deviceFd);
 			KernelFsFileOffset headOffset=kernelMountCircBufGetHeadOffset(deviceFd);
@@ -615,6 +637,15 @@ bool kernelMountCharacterCanReadFunctor(void *userData) {
 			return false;
 		} break;
 		case KernelMountFormatCircBuf: {
+			// Fast path
+			KernelMountCircBufDirect direct;
+			kernelMountCircBufDirectLoad(deviceFd, &direct);
+			if (direct.ptr!=NULL) {
+				if (direct.head!=direct.tail)
+					return true;
+				return !kernelFsDeviceIsOpenWithMode(&kernelMountFsFunctor, userData, KernelFsFdModeWO);
+			}
+
 			// Grab head and tail offsets
 			KernelFsFileOffset headOffset=kernelMountCircBufGetHeadOffset(deviceFd);
 			KernelFsFileOffset tailOffset=kernelMountCircBufGetTailOffset(deviceFd);
@@ -658,6 +689,23 @@ KernelFsFileOffset kernelMountCharacterWriteFunctor(void *userData, const uint8_
 			return 0;
 		} break;
 		case KernelMountFormatCircBuf: {
+			// Fast path
+			KernelMountCircBufDirect direct;
+			kernelMountCircBufDirectLoad(deviceFd, &direct);
+			if (direct.ptr!=NULL) {
+				uint8_t *buffer=direct.ptr+2*direct.offsetSize;
+				KernelFsFileOffset tail=direct.tail, written;
+				for(written=0; written<len; ++written) {
+					KernelFsFileOffset newTail=(tail+1<direct.bufferSize ? tail+1 : 0);
+					if (newTail==direct.head)
+						break; // full
+					buffer[tail]=data[written];
+					tail=newTail;
+				}
+				kernelMountCircBufDirectStoreOffset(&direct, 1, tail);
+				return written;
+			}
+
 			// Get offset info
 			KernelFsFileOffset offsetSize=kernelMountCircBufGetOffsetSize(deviceFd);
 			KernelFsFileOffset headOffset=kernelMountCircBufGetHeadOffset(deviceFd);
@@ -714,6 +762,15 @@ bool kernelMountCharacterCanWriteFunctor(void *userData) {
 			return false;
 		} break;
 		case KernelMountFormatCircBuf: {
+			// Fast path
+			KernelMountCircBufDirect direct;
+			kernelMountCircBufDirectLoad(deviceFd, &direct);
+			if (direct.ptr!=NULL) {
+				if ((direct.tail+1<direct.bufferSize ? direct.tail+1 : 0)!=direct.head)
+					return true;
+				return !kernelFsDeviceIsOpenWithMode(&kernelMountFsFunctor, userData, KernelFsFdModeRO);
+			}
+
 			// Grab head and tail offsets
 			KernelFsFileOffset headOffset=kernelMountCircBufGetHeadOffset(deviceFd);
 			KernelFsFileOffset tailOffset=kernelMountCircBufGetTailOffset(deviceFd);
@@ -852,4 +909,46 @@ KernelFsFileOffset kernelMountCircBufIncOffset(KernelFsFd deviceFd, KernelFsFile
 		return offset+1;
 	else
 		return 0;
+}
+
+void kernelMountCircBufDirectLoad(KernelFsFd deviceFd, KernelMountCircBufDirect *circBuf) {
+	const KernelFsDirectRegion *region=kernelFsFileGetDirectCached(deviceFd);
+	if (region==NULL || region->len<4) {
+		circBuf->ptr=NULL;
+		return;
+	}
+
+	// Common case of small buffers (e.g. pipes) with 1 byte offsets
+	if (region->len<256) {
+		uint8_t len=region->len, head=region->ptr[0], tail=region->ptr[1];
+		circBuf->offsetSize=1;
+		circBuf->bufferSize=len-2;
+		circBuf->head=head;
+		circBuf->tail=tail;
+		circBuf->ptr=(head<len-2 && tail<len-2 ? region->ptr : NULL);
+		return;
+	}
+
+	// Same layout as kernelMountCircBufGetOffsetSize and kernelMountCircBufGetBufferSize
+	circBuf->offsetSize=(region->len<(((KernelFsFileOffset)1)<<8) ? 1 : (region->len<(((KernelFsFileOffset)1)<<16) ? 2 : 4));
+	circBuf->bufferSize=region->len-2*circBuf->offsetSize;
+
+	KernelFsFileOffset offsets[2]={0, 0};
+	const uint8_t *ptr=region->ptr;
+	for(uint8_t i=0; i<2; ++i)
+		for(uint8_t j=0; j<circBuf->offsetSize; ++j)
+			offsets[i]=(offsets[i]<<8)|*ptr++;
+	circBuf->head=offsets[0];
+	circBuf->tail=offsets[1];
+
+	// The backing file can be written by anyone, so check the offsets are within the buffer (using the slow path if not, which fails safely)
+	circBuf->ptr=(circBuf->head<circBuf->bufferSize && circBuf->tail<circBuf->bufferSize ? region->ptr : NULL);
+}
+
+void kernelMountCircBufDirectStoreOffset(const KernelMountCircBufDirect *circBuf, uint8_t index, KernelFsFileOffset value) {
+	uint8_t *ptr=circBuf->ptr+(index+1)*circBuf->offsetSize;
+	for(uint8_t j=0; j<circBuf->offsetSize; ++j) {
+		*--ptr=(value&255);
+		value>>=8;
+	}
 }

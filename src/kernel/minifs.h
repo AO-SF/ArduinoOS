@@ -22,6 +22,8 @@ typedef struct {
 	MiniFsReadFunctor *readFunctor;
 	MiniFsWriteFunctor *writeFunctor; // NULL if read-only
 	void *functorUserData;
+	uint8_t *direct; // if non-NULL the volume's first directLen bytes are stored here, in RAM, and are accessed directly rather than via the functors (see miniFsSetDirect)
+	uint16_t directLen;
 } MiniFs;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -33,6 +35,7 @@ bool miniFsFormat(MiniFsWriteFunctor *writeFunctor, void *functorUserData, uint1
 // In the following two functions the readFunctor is required, but the writeFunctor may be null to mount as read-only.
 bool miniFsMountFast(MiniFs *fs, MiniFsReadFunctor *readFunctor, MiniFsWriteFunctor *writeFunctor, void *functorUserData); // No integrity checking performed (at all)
 bool miniFsMountSafe(MiniFs *fs, MiniFsReadFunctor *readFunctor, MiniFsWriteFunctor *writeFunctor, void *functorUserData); // Verify the header is sensible before mounting
+void miniFsSetDirect(MiniFs *fs, uint8_t *direct, uint16_t directLen); // optional, after mounting: tells MiniFs the volume's contents are stored in RAM at direct (any accesses beyond directLen still use the functors)
 void miniFsUnmount(MiniFs *fs);
 
 bool miniFsGetReadOnly(const MiniFs *fs);

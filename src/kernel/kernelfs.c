@@ -101,6 +101,14 @@ typedef struct {
 KernelFsDirectCacheEntry kernelFsDirectCache[KernelFsDirectCacheSize];
 uint8_t kernelFsDirectCacheNext=0;
 
+// The MiniFs volume (block device) last mounted by kernelFsDeviceMiniFsMount, with its direct access region if it is stored in RAM (e.g. /tmp on /dev/ram),
+// given to MiniFs so that its many small reads and writes of its header are simple memory accesses (keyed on kernelFsLayoutGeneration as above)
+KernelFsDeviceIndex kernelFsDevicesUsedEnd=0; // devices at this index and above are all unused (so loops over the devices can stop here)
+
+const KernelFsDevice *kernelFsMiniFsDirectDevice=NULL;
+uint16_t kernelFsMiniFsDirectGeneration;
+KernelFsDirectRegion kernelFsMiniFsDirectRegion; // ptr is NULL if direct access is unavailable
+
 char kernelFsPathSplitStaticBuf[KernelFsPathMax];
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -117,11 +125,27 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subP
 KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(const KStr *path, KStr *subPath); // if a device is found and subPath is non-NULL, then *subPath is set to point into path after the device's mount point (so *path must outlive *subPath)
 KernelFsDeviceIndex kernelFsGetDeviceIndexFromDevice(const KernelFsDevice *device);
 bool kernelFsFileGetDirectRaw(KernelFsFd fd, KernelFsDirectRegion *region); // like kernelFsFileGetDirect but without checking the fd's mode
-const KernelFsDirectRegion *kernelFsFileGetDirectCached(KernelFsFd fd); // returns NULL if direct access unavailable
 KernelFsDevice *kernelFsGetFatDeviceFromPath(const char *path, char **subPath); // if path is within (but not the mount point of) a FAT volume, returns the device and sets *subPath to the path within the volume, otherwise returns NULL
 bool kernelFsFatGetChildN(KernelFsDevice *device, KStr subPath, unsigned childNum, char childPath[KernelFsPathMax]); // childPath should initially hold the directory path, the child's name is appended (children whose full path would be too long are skipped)
 
 KernelFsDevice *kernelFsAddDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor, void *userData, KernelFsDeviceType type, bool writable);
+
+// Each device's mount point has a small hash stored in its spare bits, so that the lookups by path (which are done for almost every file
+// operation, and loop over every device - most of them /dev/pinN - with mount points mostly stored in flash) can skip almost every device
+// without comparing strings. kernelFsPathPrefixHashMask gives a bit for the hash of the path itself and each of its parent directories.
+#define KernelFsMountPointHashMax KStrSpareMax
+STATICASSERT(KernelFsMountPointHashMax%8==0);
+uint8_t kernelFsPathHashStep(uint8_t hash, char c);
+uint8_t kernelFsPathHashFinal(uint8_t hash);
+uint8_t kernelFsPathHash(const char *path);
+uint8_t kernelFsPathHashKStr(KStr path);
+typedef struct {
+	uint8_t bytes[KernelFsMountPointHashMax/8]; // bit per hash (stored as bytes, as AVR has no barrel shifter and so shifting a 32 bit value by a variable amount is slow)
+} KernelFsPathHashMask;
+void kernelFsPathPrefixHashMask(const char *path, KernelFsPathHashMask *mask);
+void kernelFsPathPrefixHashMaskKStr(KStr path, KernelFsPathHashMask *mask);
+void kernelFsPathHashMaskAdd(KernelFsPathHashMask *mask, uint8_t hash);
+bool kernelFsPathHashMaskHas(const KernelFsPathHashMask *mask, uint8_t hash);
 void kernelFsRemoveDeviceFileRaw(KernelFsDevice *device);
 
 bool kernelFsDeviceIsChildOfPath(KernelFsDevice *device, const char *parentDir);
@@ -160,6 +184,7 @@ void kernelFsSetFileSpare(KernelFsFd fd, uint8_t spare);
 // with the KernelFsDevice pointer passed as the userData field
 uint16_t kernelFsDeviceMiniFsReadWrapper(uint16_t addr, uint8_t *data, uint16_t len, void *userData);
 uint16_t kernelFsDeviceMiniFsWriteWrapper(uint16_t addr, const uint8_t *data, uint16_t len, void *userData);
+bool kernelFsDeviceMiniFsMount(MiniFs *miniFs, const KernelFsDevice *device, bool writable, bool safe); // mounts the MiniFs volume on a device (giving MiniFs direct access if it is stored in RAM), with consistency checks if safe is true
 
 // These two functions can be passed to the fatMount functions to allow reading/writing a FAT volume in an open file,
 // with the KernelFsDevice pointer passed as the userData field
@@ -175,6 +200,7 @@ void kernelFsInit(void) {
 	// Clear direct access cache
 	for(uint8_t i=0; i<KernelFsDirectCacheSize; ++i)
 		kernelFsDirectCache[i].fd=KernelFsFdInvalid;
+	kernelFsMiniFsDirectDevice=NULL;
 
 	// Clear file descriptor table
 	for(KernelFsFd i=0; i<KernelFsFdMax; ++i) {
@@ -185,6 +211,17 @@ void kernelFsInit(void) {
 	// Clear virtual device array
 	for(KernelFsDeviceIndex i=0; i<KernelFsDevicesMax; ++i)
 		kernelFsData.devices[i].common.type=KernelFsDeviceTypeNB;
+	kernelFsDevicesUsedEnd=0;
+}
+
+static const uint8_t kernelFsPathHashMaskBits[8]={1, 2, 4, 8, 16, 32, 64, 128};
+
+void kernelFsPathHashMaskAdd(KernelFsPathHashMask *mask, uint8_t hash) {
+	mask->bytes[hash/8]|=kernelFsPathHashMaskBits[hash%8];
+}
+
+bool kernelFsPathHashMaskHas(const KernelFsPathHashMask *mask, uint8_t hash) {
+	return (mask->bytes[hash/8] & kernelFsPathHashMaskBits[hash%8]);
 }
 
 void kernelFsQuit(void) {
@@ -245,7 +282,7 @@ bool kernelFsAddBlockDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *functor,
 	switch(format) {
 		case KernelFsBlockDeviceFormatCustomMiniFs: {
 			MiniFs miniFs;
-			if (!miniFsMountSafe(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), device))
+			if (!kernelFsDeviceMiniFsMount(&miniFs, device, writable, true))
 				goto error;
 			miniFsUnmount(&miniFs);
 		} break;
@@ -303,7 +340,7 @@ bool kernelFsUpdateBlockDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *funct
 	switch(format) {
 		case KernelFsBlockDeviceFormatCustomMiniFs: {
 			MiniFs miniFs;
-			if (!miniFsMountSafe(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), device))
+			if (!kernelFsDeviceMiniFsMount(&miniFs, device, writable, true))
 				goto error;
 			miniFsUnmount(&miniFs);
 		} break;
@@ -362,7 +399,7 @@ bool kernelFsDeviceFileIsInUse(const char *mountPoint) {
 
 	// Any other devices mounted below this one?
 	unsigned mountPointLen=strlen(mountPoint);
-	for(KernelFsDeviceIndex i=0; i<KernelFsDevicesMax; ++i) {
+	for(KernelFsDeviceIndex i=0; i<kernelFsDevicesUsedEnd; ++i) {
 		KernelFsDevice *other=&kernelFsData.devices[i];
 		if (other==device || other->common.type==KernelFsDeviceTypeNB)
 			continue;
@@ -415,7 +452,7 @@ bool kernelFsFileExistsKStr(KStr path) {
 				switch(device->block.format) {
 					case KernelFsBlockDeviceFormatCustomMiniFs: {
 						MiniFs miniFs;
-						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (device->common.writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), device);
+						kernelFsDeviceMiniFsMount(&miniFs, device, device->common.writable, false);
 						bool res=miniFsFileExists(&miniFs, basename);
 						miniFsUnmount(&miniFs);
 						return res;
@@ -533,6 +570,14 @@ bool kernelFsFileIsCharacterFd(KernelFsFd fd) {
 	return (kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask].common.type==KernelFsDeviceTypeCharacter);
 }
 
+int16_t kernelFsFileReadCharacter(KernelFsFd fd) {
+	assert(fd<KernelFsFdMax);
+	if (!kernelFsFileIsCharacterFd(fd) || !(kernelFsGetFileMode(fd) & KernelFsFdModeRO))
+		return -1;
+	int16_t c=kernelFsDeviceInvokeFunctorCharacterRead(&kernelFsData.devices[kernelFsData.fdt[fd].deviceIndex & KernelFsFdtDeviceIndexMask]);
+	return (c>=0 && c<256 ? c : -1);
+}
+
 KernelFsFileOffset kernelFsFileGetLenFd(KernelFsFd fd) {
 	assert(fd<KernelFsFdMax);
 
@@ -616,7 +661,7 @@ KernelFsFileOffset kernelFsFileGetLen(const char *path) {
 				switch(parentDevice->block.format) {
 					case KernelFsBlockDeviceFormatCustomMiniFs: {
 						MiniFs miniFs;
-						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (parentDevice->common.writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), parentDevice);
+						kernelFsDeviceMiniFsMount(&miniFs, parentDevice, parentDevice->common.writable, false);
 						KernelFsFileOffset res=miniFsFileGetLen(&miniFs, basename);
 						miniFsUnmount(&miniFs);
 						return res;
@@ -717,7 +762,7 @@ bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size) {
 						bool res=false;
 						if (device->common.writable) {
 							MiniFs miniFs;
-							miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, &kernelFsDeviceMiniFsWriteWrapper, device);
+							kernelFsDeviceMiniFsMount(&miniFs, device, true, false);
 							res=miniFsFileCreate(&miniFs, basename, size);
 							miniFsUnmount(&miniFs);
 						}
@@ -826,7 +871,7 @@ bool kernelFsFileDelete(const char *path) {
 				switch(parentDevice->block.format) {
 					case KernelFsBlockDeviceFormatCustomMiniFs: {
 						MiniFs miniFs;
-						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (parentDevice->common.writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), parentDevice);
+						kernelFsDeviceMiniFsMount(&miniFs, parentDevice, parentDevice->common.writable, false);
 						bool res=miniFsFileDelete(&miniFs, basename);
 						miniFsUnmount(&miniFs);
 						return res;
@@ -935,7 +980,7 @@ bool kernelFsFileResizeRaw(const char *path, KernelFsFileOffset newSize) {
 						if (newSize>=UINT16_MAX)
 							return false; // minifs limits files to 64kb
 						MiniFs miniFs;
-						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (parentDevice->common.writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), parentDevice);
+						kernelFsDeviceMiniFsMount(&miniFs, parentDevice, parentDevice->common.writable, false);
 						bool res=miniFsFileResize(&miniFs, basename, newSize);
 						miniFsUnmount(&miniFs);
 						return res;
@@ -1183,7 +1228,7 @@ bool kernelFsFileGetDirectRaw(KernelFsFd fd, KernelFsDirectRegion *region) {
 
 	KStr subPath=kstrO(&kernelFsData.fdt[fd].path, kstrStrlen(device->common.mountPoint)+1); // +1 to skip '/' also
 	MiniFs miniFs;
-	miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, &kernelFsDeviceMiniFsWriteWrapper, device);
+	kernelFsDeviceMiniFsMount(&miniFs, device, true, false);
 	uint16_t contentOffset, contentLen;
 	bool found=miniFsFileGetContentRegionKStr(&miniFs, subPath, &contentOffset, &contentLen);
 	miniFsUnmount(&miniFs);
@@ -1229,7 +1274,7 @@ bool kernelFsFileGetFlash(KernelFsFd fd, KernelFsFlashRegion *region) {
 
 	KStr subPath=kstrO(&kernelFsData.fdt[fd].path, kstrStrlen(device->common.mountPoint)+1); // +1 to skip '/' also
 	MiniFs miniFs;
-	miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, &kernelFsDeviceMiniFsWriteWrapper, device);
+	kernelFsDeviceMiniFsMount(&miniFs, device, true, false);
 	uint16_t contentOffset, contentLen;
 	bool found=miniFsFileGetContentRegionKStr(&miniFs, subPath, &contentOffset, &contentLen);
 	miniFsUnmount(&miniFs);
@@ -1338,7 +1383,7 @@ KernelFsFileOffset kernelFsFileReadOffset(KernelFsFd fd, KernelFsFileOffset offs
 						}
 
 						MiniFs miniFs;
-						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (device->common.writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), device);
+						kernelFsDeviceMiniFsMount(&miniFs, device, device->common.writable, false);
 						uint16_t read=miniFsFileReadKStr(&miniFs, subPath, offset, data, dataLen);
 						miniFsUnmount(&miniFs);
 						return read;
@@ -1543,7 +1588,7 @@ KernelFsFileOffset kernelFsFileWriteOffset(KernelFsFd fd, KernelFsFileOffset off
 
 
 						MiniFs miniFs;
-						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, &kernelFsDeviceMiniFsWriteWrapper, device);
+						kernelFsDeviceMiniFsMount(&miniFs, device, true, false);
 						KernelFsFileOffset res=miniFsFileWrite(&miniFs, basename, offset, data, dataLen);
 						miniFsUnmount(&miniFs);
 						return res;
@@ -1683,7 +1728,7 @@ bool kernelFsDirectoryGetChild(KernelFsFd fd, unsigned childNum, char childPath[
 				switch(device->block.format) {
 					case KernelFsBlockDeviceFormatCustomMiniFs: {
 						MiniFs miniFs;
-						miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (device->common.writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), device);
+						kernelFsDeviceMiniFsMount(&miniFs, device, device->common.writable, false);
 
 						KernelFsFd j=0;
 						for(KernelFsFd i=0; i<MINIFSMAXFILES; ++i) {
@@ -1723,7 +1768,7 @@ bool kernelFsDirectoryGetChild(KernelFsFd fd, unsigned childNum, char childPath[
 			case KernelFsDeviceTypeDirectory: {
 				// Check for virtual devices as children
 				uint8_t foundCount=0;
-				for(uint8_t i=0; i<KernelFsDevicesMax; ++i) {
+				for(uint8_t i=0; i<kernelFsDevicesUsedEnd; ++i) {
 					KernelFsDevice *childDevice=&kernelFsData.devices[i];
 					if (childDevice->common.type==KernelFsDeviceTypeNB)
 						continue;
@@ -2007,21 +2052,81 @@ KernelFsDevice *kernelFsGetDeviceFromPath(const char *path) {
 	assert(path!=NULL);
 
 	// Note: we use kstrStrcmp rather than kernelFsGetDeviceFromPathKStr as it is much faster for mount points stored in flash
-	for(KernelFsDeviceIndex i=0; i<KernelFsDevicesMax; ++i) {
+	uint8_t hash=kernelFsPathHash(path);
+	for(KernelFsDeviceIndex i=0; i<kernelFsDevicesUsedEnd; ++i) {
 		KernelFsDevice *device=&kernelFsData.devices[i];
-		if (device->common.type!=KernelFsDeviceTypeNB && kstrStrcmp(path, device->common.mountPoint)==0)
+		if (device->common.type!=KernelFsDeviceTypeNB && kstrGetSpare(device->common.mountPoint)==hash && kstrStrcmp(path, device->common.mountPoint)==0)
 			return device;
 	}
 	return NULL;
 }
 
 KernelFsDevice *kernelFsGetDeviceFromPathKStr(KStr path) {
-	for(KernelFsDeviceIndex i=0; i<KernelFsDevicesMax; ++i) {
+	uint8_t hash=kernelFsPathHashKStr(path);
+	for(KernelFsDeviceIndex i=0; i<kernelFsDevicesUsedEnd; ++i) {
 		KernelFsDevice *device=&kernelFsData.devices[i];
-		if (device->common.type!=KernelFsDeviceTypeNB && kstrDoubleStrcmp(path, device->common.mountPoint)==0)
+		if (device->common.type!=KernelFsDeviceTypeNB && kstrGetSpare(device->common.mountPoint)==hash && kstrDoubleStrcmp(path, device->common.mountPoint)==0)
 			return device;
 	}
 	return NULL;
+}
+
+uint8_t kernelFsPathHashStep(uint8_t hash, char c) {
+	return hash*33+(uint8_t)c;
+}
+
+uint8_t kernelFsPathHashFinal(uint8_t hash) {
+	return (hash^(hash>>5))%KernelFsMountPointHashMax;
+}
+
+uint8_t kernelFsPathHash(const char *path) {
+	uint8_t hash=0;
+	while(*path!='\0')
+		hash=kernelFsPathHashStep(hash, *path++);
+	return kernelFsPathHashFinal(hash);
+}
+
+uint8_t kernelFsPathHashKStr(KStr path) {
+	uint8_t hash=0;
+	for(size_t i=0; ; ++i) {
+		char c=kstrGetChar(path, i);
+		if (c=='\0')
+			break;
+		hash=kernelFsPathHashStep(hash, c);
+	}
+	return kernelFsPathHashFinal(hash);
+}
+
+void kernelFsPathPrefixHashMask(const char *path, KernelFsPathHashMask *mask) {
+	// Add the hash of each prefix ending at a component boundary (plus the root directory '/', which is a prefix of every path)
+	memset(mask, 0, sizeof(*mask));
+	uint8_t hash=0;
+	for(size_t i=0; ; ++i) {
+		char c=path[i];
+		if (i>0 && (c=='/' || c=='\0'))
+			kernelFsPathHashMaskAdd(mask, kernelFsPathHashFinal(hash));
+		if (c=='\0')
+			break;
+		hash=kernelFsPathHashStep(hash, c);
+		if (i==0)
+			kernelFsPathHashMaskAdd(mask, kernelFsPathHashFinal(hash));
+	}
+}
+
+void kernelFsPathPrefixHashMaskKStr(KStr path, KernelFsPathHashMask *mask) {
+	// As kernelFsPathPrefixHashMask
+	memset(mask, 0, sizeof(*mask));
+	uint8_t hash=0;
+	for(size_t i=0; ; ++i) {
+		char c=kstrGetChar(path, i);
+		if (i>0 && (c=='/' || c=='\0'))
+			kernelFsPathHashMaskAdd(mask, kernelFsPathHashFinal(hash));
+		if (c=='\0')
+			break;
+		hash=kernelFsPathHashStep(hash, c);
+		if (i==0)
+			kernelFsPathHashMaskAdd(mask, kernelFsPathHashFinal(hash));
+	}
 }
 
 KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subPath) {
@@ -2031,15 +2136,17 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursive(const char *path, char **subP
 	// A device matches if its mount point is the path itself, or one of the path's parent directories.
 	// Mount points must match whole path components, e.g. '/usr/man' must not match '/usr/bin' or '/usr/manx'.
 	unsigned pathLen=strlen(path);
+	KernelFsPathHashMask prefixHashMask;
+	kernelFsPathPrefixHashMask(path, &prefixHashMask);
 
 	unsigned bestMatchLen=0;
 	KernelFsDevice *bestDevice=NULL;
 
-	for(KernelFsDeviceIndex i=0; i<KernelFsDevicesMax; ++i) {
+	for(KernelFsDeviceIndex i=0; i<kernelFsDevicesUsedEnd; ++i) {
 		KernelFsDevice *device=&kernelFsData.devices[i];
 
-		// Skip unused device entries
-		if (device->common.type==KernelFsDeviceTypeNB)
+		// Skip unused device entries, and those whose mount point cannot be the path or one of its parent directories
+		if (device->common.type==KernelFsDeviceTypeNB || !kernelFsPathHashMaskHas(&prefixHashMask, kstrGetSpare(device->common.mountPoint)))
 			continue;
 
 		// Mount point must be a prefix of the path (i.e. the whole mount point must match), and longer than the current best
@@ -2113,15 +2220,17 @@ KernelFsDevice *kernelFsGetDeviceFromPathRecursiveKStr(const KStr *path, KStr *s
 	// Loop over devices looking for nearest parent/exact match for given path.
 	// See kernelFsGetDeviceFromPathRecursive for details.
 	unsigned pathLen=kstrStrlen(*path);
+	KernelFsPathHashMask prefixHashMask;
+	kernelFsPathPrefixHashMaskKStr(*path, &prefixHashMask);
 
 	unsigned bestMatchLen=0;
 	KernelFsDevice *bestDevice=NULL;
 
-	for(KernelFsDeviceIndex i=0; i<KernelFsDevicesMax; ++i) {
+	for(KernelFsDeviceIndex i=0; i<kernelFsDevicesUsedEnd; ++i) {
 		KernelFsDevice *device=&kernelFsData.devices[i];
 
-		// Skip unused device entries
-		if (device->common.type==KernelFsDeviceTypeNB)
+		// Skip unused device entries, and those whose mount point cannot be the path or one of its parent directories (see kernelFsGetDeviceFromPathRecursive)
+		if (device->common.type==KernelFsDeviceTypeNB || !kernelFsPathHashMaskHas(&prefixHashMask, kstrGetSpare(device->common.mountPoint)))
 			continue;
 
 		// Mount point must be a prefix of the path (i.e. the whole mount point must match), and longer than the current best
@@ -2188,7 +2297,10 @@ KernelFsDevice *kernelFsAddDeviceFile(KStr mountPoint, KernelFsDeviceFunctor *fu
 		if (device->common.type!=KernelFsDeviceTypeNB)
 			continue;
 
+		if (i>=kernelFsDevicesUsedEnd)
+			kernelFsDevicesUsedEnd=i+1;
 		device->common.mountPoint=mountPoint;
+		kstrSetSpare(&device->common.mountPoint, kernelFsPathHashKStr(mountPoint));
 		device->common.functor=functor;
 		device->common.userData=userData;
 		device->common.type=type;
@@ -2303,7 +2415,7 @@ bool kernelFsDeviceIsDirEmpty(const KernelFsDevice *device, const char *subPath)
 						return false;
 
 					MiniFs miniFs;
-					miniFsMountFast(&miniFs, &kernelFsDeviceMiniFsReadWrapper, (device->common.writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL), (KernelFsDevice *)device);
+					kernelFsDeviceMiniFsMount(&miniFs, device, device->common.writable, false);
 					bool res=miniFsIsEmpty(&miniFs);
 					miniFsUnmount(&miniFs);
 					return res;
@@ -2335,7 +2447,7 @@ bool kernelFsDeviceIsDirEmpty(const KernelFsDevice *device, const char *subPath)
 				return false;
 
 			// Check explicit virtual devices as children
-			for(uint8_t i=0; i<KernelFsDevicesMax; ++i) {
+			for(uint8_t i=0; i<kernelFsDevicesUsedEnd; ++i) {
 				KernelFsDevice *childDevice=&kernelFsData.devices[i];
 				if (childDevice->common.type==KernelFsDeviceTypeNB)
 					continue;
@@ -2457,6 +2569,32 @@ uint16_t kernelFsDeviceMiniFsWriteWrapper(uint16_t addr, const uint8_t *data, ui
 	assert(device->common.writable);
 
 	return kernelFsDeviceInvokeFunctorBlockWrite(device, data, len, addr);
+}
+
+bool kernelFsDeviceMiniFsMount(MiniFs *miniFs, const KernelFsDevice *device, bool writable, bool safe) {
+	MiniFsWriteFunctor *writeFunctor=(writable ? &kernelFsDeviceMiniFsWriteWrapper : NULL);
+	if (safe) {
+		if (!miniFsMountSafe(miniFs, &kernelFsDeviceMiniFsReadWrapper, writeFunctor, (void *)device))
+			return false;
+	} else
+		miniFsMountFast(miniFs, &kernelFsDeviceMiniFsReadWrapper, writeFunctor, (void *)device);
+
+	// Stored directly in RAM? (only writable devices can be)
+	if (device->common.writable) {
+		// Update cache if needed
+		if (device!=kernelFsMiniFsDirectDevice || kernelFsMiniFsDirectGeneration!=kernelFsLayoutGeneration) {
+			kernelFsMiniFsDirectDevice=device;
+			kernelFsMiniFsDirectGeneration=kernelFsLayoutGeneration;
+			if (!device->common.functor(KernelFsDeviceFunctorTypeBlockGetDirect, device->common.userData, (uint8_t *)&kernelFsMiniFsDirectRegion, 0, 0))
+				kernelFsMiniFsDirectRegion.ptr=NULL;
+			else if (kernelFsMiniFsDirectRegion.len>device->block.size)
+				kernelFsMiniFsDirectRegion.len=device->block.size;
+		}
+		if (kernelFsMiniFsDirectRegion.ptr!=NULL)
+			miniFsSetDirect(miniFs, kernelFsMiniFsDirectRegion.ptr, (kernelFsMiniFsDirectRegion.len<UINT16_MAX ? kernelFsMiniFsDirectRegion.len : UINT16_MAX));
+	}
+
+	return true;
 }
 
 bool kernelFsFatMountFast(Fat *fat, const KernelFsDevice *device, bool writable) {

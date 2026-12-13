@@ -114,8 +114,15 @@ bool miniFsMountFast(MiniFs *fs, MiniFsReadFunctor *readFunctor, MiniFsWriteFunc
 	fs->readFunctor=readFunctor;
 	fs->writeFunctor=writeFunctor;
 	fs->functorUserData=functorUserData;
+	fs->direct=NULL;
+	fs->directLen=0;
 
 	return true;
+}
+
+void miniFsSetDirect(MiniFs *fs, uint8_t *direct, uint16_t directLen) {
+	fs->direct=direct;
+	fs->directLen=(direct!=NULL ? directLen : 0);
 }
 
 bool miniFsMountSafe(MiniFs *fs, MiniFsReadFunctor *readFunctor, MiniFsWriteFunctor *writeFunctor, void *functorUserData) {
@@ -503,21 +510,36 @@ uint8_t miniFsGetTotalSizeFactorMinusOne(const MiniFs *fs) {
 }
 
 uint16_t miniFsRead(const MiniFs *fs, uint16_t addr, uint8_t *data, uint16_t len) {
+	if (((uint32_t)addr)+len<=fs->directLen) {
+		memcpy(data, fs->direct+addr, len);
+		return len;
+	}
 	return fs->readFunctor(addr, data, len, fs->functorUserData);
 }
 
 uint8_t miniFsReadByte(const MiniFs *fs, uint16_t addr) {
+	if (addr<fs->directLen)
+		return fs->direct[addr];
 	uint8_t value;
 	miniFsRead(fs, addr, &value, 1);
 	return value;
 }
 
 uint16_t miniFsWrite(MiniFs *fs, uint16_t addr, const uint8_t *data, uint16_t len) {
+	if (fs->writeFunctor==NULL)
+		return 0;
+	if (((uint32_t)addr)+len<=fs->directLen) {
+		memmove(fs->direct+addr, data, len); // (data may be within the volume, e.g. when moving a file)
+		return len;
+	}
 	return fs->writeFunctor(addr, data, len, fs->functorUserData);
 }
 
 void miniFsWriteByte(MiniFs *fs, uint16_t addr, uint8_t value) {
-	miniFsWrite(fs, addr, &value, 1);
+	if (fs->writeFunctor!=NULL && addr<fs->directLen)
+		fs->direct[addr]=value;
+	else
+		miniFsWrite(fs, addr, &value, 1);
 }
 
 bool miniFsGetFilenameFromIndex(const MiniFs *fs, uint8_t index, char filename[MiniFsPathMax]) {

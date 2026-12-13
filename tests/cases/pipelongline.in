@@ -1,0 +1,3 @@
+/media/t | wc
+/media/t | grep short
+/media/t | head -n 1
