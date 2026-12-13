@@ -1,4 +1,6 @@
 #include <ctype.h>
+#include <inttypes.h>
+#include <stdbool.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -10,7 +12,9 @@
 
 // Global hacks for ease
 FILE *inputFile=NULL;
-FILE *profileFile=NULL;
+uint64_t *profileCounts=NULL; // per address, if a profile file was given
+
+bool disassemblerLoadProfile(const char *path); // accepts either the kernel's --profile output (an array of ProfileCounter values, indexed by address) or aosf-emu's (text lines 'ADDR COUNT', address in hex)
 
 void disassemblerPrint(uint16_t addr, BytecodeInstruction3Byte instruction, const char *fmt, ...);
 void disassemblerPrintV(uint16_t addr, BytecodeInstruction3Byte instruction, const char *fmt, va_list ap);
@@ -34,9 +38,8 @@ int main(int argc, char **argv) {
 
 	// Read profile file if given
 	if (profilePath!=NULL) {
-		profileFile=fopen(profilePath, "r");
-		if (profileFile==NULL)
-			printf("Warning: Could not open profile file '%s' for reading\n", profilePath);
+		if (!disassemblerLoadProfile(profilePath))
+			printf("Warning: Could not read profile file '%s'\n", profilePath);
 	}
 
 	// Parse instructions
@@ -221,8 +224,7 @@ int main(int argc, char **argv) {
 	done:
 	if (inputFile!=NULL)
 		fclose(inputFile);
-	if (profileFile!=NULL)
-		fclose(profileFile);
+	free(profileCounts);
 
 	return 0;
 }
@@ -253,18 +255,63 @@ void disassemblerPrintV(uint16_t addr, BytecodeInstruction3Byte instruction, con
 	}
 
 	// Read profiling byte if file open
-	if (profileFile!=NULL) {
-		if (fseek(profileFile, sizeof(ProfileCounter)*addr, SEEK_SET)==0) {
-			ProfileCounter profileCount=0;
-			if (fread(&profileCount, sizeof(ProfileCounter), 1, profileFile)==1) {
-				printf("%4ux ", profileCount);
-			}
-		}
-	}
+	if (profileCounts!=NULL)
+		printf("%8"PRIu64"x ", (addr<BytecodeMemoryProgmemSize ? profileCounts[addr] : 0));
 
 	// Print user string
 	vprintf(fmt, ap);
 
 	// Terminate with new line
 	printf("\n");
+}
+
+bool disassemblerLoadProfile(const char *path) {
+	FILE *file=fopen(path, "rb");
+	if (file==NULL)
+		return false;
+
+	// Read whole file
+	size_t size=0, capacity=4096;
+	uint8_t *data=malloc(capacity);
+	size_t got;
+	while(data!=NULL && (got=fread(data+size, 1, capacity-size, file))>0) {
+		size+=got;
+		if (size==capacity)
+			data=realloc(data, capacity*=2);
+	}
+	fclose(file);
+	profileCounts=calloc(BytecodeMemoryProgmemSize, sizeof(uint64_t));
+	if (data==NULL || profileCounts==NULL) {
+		free(data);
+		return false;
+	}
+
+	// Text (from aosf-emu) if it only contains hex digits, spaces and newlines
+	bool isText=(size>0);
+	for(size_t i=0; i<size && isText; ++i)
+		isText=(isxdigit(data[i]) || data[i]==' ' || data[i]=='\n');
+
+	if (isText) {
+		data=realloc(data, size+1);
+		data[size]='\0';
+		const char *ptr=(const char *)data;
+		unsigned addr;
+		uint64_t count;
+		int len;
+		while(sscanf(ptr, "%x %"SCNu64"%n", &addr, &count, &len)==2) {
+			if (addr<BytecodeMemoryProgmemSize)
+				profileCounts[addr]=count;
+			ptr+=len;
+		}
+	} else {
+		// Binary (from the kernel's --profile)
+		for(size_t addr=0; addr<BytecodeMemoryProgmemSize && (addr+1)*sizeof(ProfileCounter)<=size; ++addr) {
+			ProfileCounter count;
+			memcpy(&count, data+addr*sizeof(ProfileCounter), sizeof(count));
+			profileCounts[addr]=count;
+		}
+	}
+
+	free(data);
+	return true;
 }

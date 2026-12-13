@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -60,7 +63,136 @@ int emulatorClz16(uint16_t x);
 uint64_t getMonotonicTimeMs(void);
 uint64_t getRealTimeMs(void);
 
+// Open files (local fds 3-8 map onto host files - stdin and stdout are fds 1 and 2). Paths are host paths (relative ones are relative to the
+// emulator's working directory, or for openat to the directory's path).
+#define EmuFdMax 8
+typedef struct {
+	int hostFd; // -1 if unused
+	bool append;
+	uint8_t mode; // 1 read only, 2 write only, 3 read and write
+	char path[PATH_MAX];
+} EmuFile;
+EmuFile emuFiles[EmuFdMax+1];
+
+void emuFilesInit(void) {
+	for(unsigned i=0; i<=EmuFdMax; ++i)
+		emuFiles[i].hostFd=-1;
+}
+
+EmuFile *emuFileGet(BytecodeWord fd) {
+	return (fd>FdStdout && fd<=EmuFdMax && emuFiles[fd].hostFd>=0 ? &emuFiles[fd] : NULL);
+}
+
+// Reads a null-terminated string from process memory, returning false if it is too long
+bool emuReadString(const Process *process, BytecodeWord addr, char *out, size_t outSize) {
+	for(size_t i=0; i<outSize; ++i) {
+		out[i]=process->memory[(BytecodeWord)(addr+i)];
+		if (out[i]=='\0')
+			return true;
+	}
+	return false;
+}
+
+// 32 bit values in process memory are big endian (as load16/store16)
+uint32_t emuRead32(const Process *process, BytecodeWord addr) {
+	uint32_t value=0;
+	for(unsigned i=0; i<4; ++i)
+		value=(value<<8)|process->memory[(BytecodeWord)(addr+i)];
+	return value;
+}
+
+void emuWrite32(Process *process, BytecodeWord addr, uint32_t value) {
+	for(int i=3; i>=0; --i) {
+		process->memory[(BytecodeWord)(addr+i)]=(value&0xFF);
+		value>>=8;
+	}
+}
+
+// Limits a buffer in process memory to the end of the address space
+uint16_t emuClampLen(BytecodeWord addr, uint16_t len) {
+	return (((uint32_t)addr)+len>BytecodeMemoryTotalSize ? BytecodeMemoryTotalSize-addr : len);
+}
+
+uint16_t emuFdRead(Process *process, BytecodeWord fd, uint32_t offset, BytecodeWord bufAddr, uint16_t len) {
+	len=emuClampLen(bufAddr, len);
+	if (fd==FdStdin) {
+		ssize_t result=read(STDIN_FILENO, &process->memory[bufAddr], len);
+		return (result>0 ? result : 0);
+	}
+	EmuFile *file=emuFileGet(fd);
+	if (file==NULL || !(file->mode&1))
+		return 0;
+	ssize_t result=pread(file->hostFd, &process->memory[bufAddr], len, offset);
+	return (result>0 ? result : 0);
+}
+
+uint16_t emuFdWrite(Process *process, BytecodeWord fd, uint32_t offset, BytecodeWord bufAddr, uint16_t len) {
+	len=emuClampLen(bufAddr, len);
+	if (fd==FdStdout) {
+		fwrite(&process->memory[bufAddr], 1, len, stdout);
+		fflush(stdout);
+		return len;
+	}
+	EmuFile *file=emuFileGet(fd);
+	if (file==NULL || !(file->mode&2))
+		return 0;
+	ssize_t result;
+	if (file->append) {
+		if (lseek(file->hostFd, 0, SEEK_END)<0)
+			return 0;
+		result=write(file->hostFd, &process->memory[bufAddr], len);
+	} else
+		result=pwrite(file->hostFd, &process->memory[bufAddr], len, offset);
+	return (result>0 ? result : 0);
+}
+
+BytecodeWord emuOpen(const char *path, BytecodeWord mode) {
+	bool append=(mode&4);
+	mode&=~4;
+	if (mode<1 || mode>3 || (append && !(mode&2)))
+		return 0;
+
+	struct stat st;
+	if (stat(path, &st)!=0)
+		return 0; // as in the kernel, open does not create files (resizefile does)
+	bool isDir=S_ISDIR(st.st_mode);
+	if (isDir && mode!=1)
+		return 0;
+
+	for(BytecodeWord fd=FdStdout+1; fd<=EmuFdMax; ++fd) {
+		if (emuFiles[fd].hostFd>=0)
+			continue;
+		int flags=(isDir ? O_RDONLY|O_DIRECTORY : (mode==1 ? O_RDONLY : (mode==2 ? O_WRONLY : O_RDWR)));
+		int hostFd=open(path, flags);
+		if (hostFd<0)
+			return 0;
+		emuFiles[fd].hostFd=hostFd;
+		emuFiles[fd].mode=mode;
+		emuFiles[fd].append=append;
+		if (realpath(path, emuFiles[fd].path)==NULL)
+			snprintf(emuFiles[fd].path, sizeof(emuFiles[fd].path), "%s", path);
+		return fd;
+	}
+	return 0;
+}
+
+bool emuResize(const char *path, uint32_t size) {
+	int hostFd=open(path, O_WRONLY|O_CREAT, 0644);
+	if (hostFd<0)
+		return false;
+	bool result=(ftruncate(hostFd, size)==0);
+	close(hostFd);
+	return result;
+}
+
+uint32_t emuFileLen(const char *path) {
+	struct stat st;
+	return (stat(path, &st)==0 && S_ISREG(st.st_mode) ? st.st_size : 0);
+}
+
+
 int main(int argc, char **argv) {
+	emuFilesInit();
 	FILE *inputFile=NULL;
 
 	// Parse arguments
@@ -562,63 +694,42 @@ bool processRunNextInstruction(Process *process) {
 							process->regs[0]=0;
 						break;
 						case BytecodeSyscallIdRead:
-							if (process->regs[1]==FdStdin) {
-								ssize_t result=read(STDIN_FILENO, &process->memory[process->regs[3]], process->regs[4]);
-								if (result>=0)
-									process->regs[0]=result;
-								else
-									process->regs[0]=0;
-							} else
-								process->regs[0]=0;
-
-							if (infoSyscalls) {
-								printf("Info: syscall(id=%i [read], fd=%u, data=%u [", syscallId, process->regs[1], process->regs[3]);
-								for(int i=0; i<process->regs[0]; ++i)
-									printf("%c", process->memory[process->regs[3]+i]);
-								printf("], len=%u, read=%u)\n", process->regs[4], process->regs[0]);
-							}
+							process->regs[0]=emuFdRead(process, process->regs[1], process->regs[2], process->regs[3], process->regs[4]);
+							if (infoSyscalls)
+							printf("Info: syscall(id=%i [read], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
 						break;
-						case BytecodeSyscallIdWrite: {
-							uint8_t fd=process->regs[1];
-							// uint16_t offset=process->regs[2]; // offset is ignored as we currently only allow writing to stdout
-							uint16_t bufAddr=process->regs[3];
-							uint16_t bufLen=process->regs[4];
-
-							if (fd==FdStdout) {
-								for(int i=0; i<bufLen; ++i)
-									printf("%c", process->memory[bufAddr+i]);
-								fflush(stdout);
-								process->regs[0]=bufLen;
-							} else
-								process->regs[0]=0;
-
-							if (infoSyscalls) {
-								printf("Info: syscall(id=%i [write], fd=%u, data addr=%u [", syscallId, fd, bufAddr);
-								for(int i=0; i<bufLen; ++i)
-									printf("%c", process->memory[bufAddr+i]);
-								printf("], len=%u, written=%u)\n", bufLen, process->regs[0]);
-							}
+						case BytecodeSyscallIdWrite:
+							process->regs[0]=emuFdWrite(process, process->regs[1], process->regs[2], process->regs[3], process->regs[4]);
+							if (infoSyscalls)
+							printf("Info: syscall(id=%i [write], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
+						break;
+						case BytecodeSyscallIdOpen: {
+							char path[PATH_MAX];
+							process->regs[0]=(emuReadString(process, process->regs[1], path, sizeof(path)) ? emuOpen(path, process->regs[2]) : 0);
+							if (infoSyscalls)
+								printf("Info: syscall(id=%i [open], path='%s', mode=%u) -> fd %u\n", syscallId, path, process->regs[2], process->regs[0]);
 						} break;
-						case BytecodeSyscallIdOpen:
-							if (infoSyscalls)
-								printf("Info: syscall(id=%i [open] (unimplemented)\n", syscallId);
-
-							// This is not implemented - simply return invalid fd
+						case BytecodeSyscallIdOpenAt: {
+							char path[PATH_MAX], full[2*PATH_MAX];
 							process->regs[0]=0;
-						break;
-						case BytecodeSyscallIdOpenAt:
+							if (emuReadString(process, process->regs[2], path, sizeof(path))) {
+								EmuFile *dir=emuFileGet(process->regs[1]);
+								if (path[0]!='/' && dir!=NULL)
+									snprintf(full, sizeof(full), "%s/%s", dir->path, path);
+								else
+									snprintf(full, sizeof(full), "%s", path);
+								process->regs[0]=emuOpen(full, process->regs[3]);
+							}
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [openat] (unimplemented)\n", syscallId);
-
-							// This is not implemented - simply return invalid fd
-							process->regs[0]=0;
-						break;
+								printf("Info: syscall(id=%i [openat], dirfd=%u, path='%s', mode=%u) -> fd %u\n", syscallId, process->regs[1], path, process->regs[3], process->regs[0]);
+						} break;
 						case BytecodeSyscallIdReadLine: {
-							// Only stdin is supported - read a byte at a time up to and including a newline
+							// Read up to and including a newline (stdin a byte at a time, files from the 32 bit offset that r2 points to)
+							BytecodeWord fd=process->regs[1];
 							uint16_t bufAddr=process->regs[3];
-							uint16_t bufLen=process->regs[4];
+							uint16_t bufLen=emuClampLen(bufAddr, process->regs[4]);
 							uint16_t done=0;
-							if (process->regs[1]==FdStdin) {
+							if (fd==FdStdin) {
 								while(done+1<bufLen) {
 									uint8_t c;
 									if (read(STDIN_FILENO, &c, 1)!=1)
@@ -627,13 +738,18 @@ bool processRunNextInstruction(Process *process) {
 									if (c=='\n')
 										break;
 								}
+							} else if (bufLen>1) {
+								uint32_t offset=emuRead32(process, process->regs[2]);
+								uint16_t read=emuFdRead(process, fd, offset, bufAddr, bufLen-1);
+								while(done<read && process->memory[(uint16_t)(bufAddr+done++)]!='\n')
+									;
 							}
 							if (bufLen>0)
 								process->memory[(uint16_t)(bufAddr+done)]='\0';
 							process->regs[0]=done;
 
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [readline], fd=%u, read=%u)\n", syscallId, process->regs[1], done);
+								printf("Info: syscall(id=%i [readline], fd=%u, read=%u)\n", syscallId, fd, done);
 						} break;
 						case BytecodeSyscallIdMkdir:
 							if (infoSyscalls)
@@ -642,122 +758,113 @@ bool processRunNextInstruction(Process *process) {
 							// This is not implemented - simply return failure
 							process->regs[0]=0;
 						break;
-						case BytecodeSyscallIdClose:
+						case BytecodeSyscallIdClose: {
+							EmuFile *file=emuFileGet(process->regs[1]);
+							if (file!=NULL) {
+								close(file->hostFd);
+								file->hostFd=-1;
+							}
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [close] (unimplemented)\n", syscallId);
-						break;
+								printf("Info: syscall(id=%i [close], fd=%u)\n", syscallId, process->regs[1]);
+						} break;
 						case BytecodeSyscallIdDirGetChildN:
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [dirgetchildn] (unimplemented)\n", syscallId);
 							process->regs[0]=0;
 						break;
 						case BytecodeSyscallIdGetPath: {
-							if (infoSyscalls)
-								printf("Info: syscall(id=%i [getpath] (unimplemented)\n", syscallId);
+							EmuFile *file=emuFileGet(process->regs[1]);
 							process->regs[0]=0;
+							if (file!=NULL && strlen(file->path)<KernelFsPathMax && ((uint32_t)process->regs[2])+strlen(file->path)<BytecodeMemoryTotalSize) {
+								strcpy((char *)&process->memory[process->regs[2]], file->path);
+								process->regs[0]=1;
+							}
+							if (infoSyscalls)
+							printf("Info: syscall(id=%i [getpath], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
 						} break;
-						case BytecodeSyscallIdResizeFile:
+						case BytecodeSyscallIdResizeFile: {
+							char path[PATH_MAX];
+							process->regs[0]=(emuReadString(process, process->regs[1], path, sizeof(path)) && emuResize(path, process->regs[2]));
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [resizefile] (unimplemented)\n", syscallId);
-							process->regs[0]=0;
-						break;
-						case BytecodeSyscallIdGetFileLen:
+							printf("Info: syscall(id=%i [resizefile], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
+						} break;
+						case BytecodeSyscallIdGetFileLen: {
+							char path[PATH_MAX];
+							uint32_t len=(emuReadString(process, process->regs[1], path, sizeof(path)) ? emuFileLen(path) : 0);
+							process->regs[0]=(len<65535 ? len : 65535);
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [filegetlen] (unimplemented)\n", syscallId);
-							process->regs[0]=0;
-						break;
+							printf("Info: syscall(id=%i [getfilelen], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
+						} break;
 						case BytecodeSyscallIdTryReadByte:
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [tryreadbyte] (unimplemented)\n", syscallId);
 							process->regs[0]=256;
 						break;
-						case BytecodeSyscallIdIsDir:
+						case BytecodeSyscallIdIsDir: {
+							char path[PATH_MAX];
+							struct stat st;
+							process->regs[0]=(emuReadString(process, process->regs[1], path, sizeof(path)) && stat(path, &st)==0 && S_ISDIR(st.st_mode));
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [isdir] (unimplemented)\n", syscallId);
-							process->regs[0]=0;
-						break;
-						case BytecodeSyscallIdFileExists:
-							if (infoSyscalls)
-								printf("Info: syscall(id=%i [fileexists] (unimplemented)\n", syscallId);
-							process->regs[0]=0;
-						break;
-						case BytecodeSyscallIdDelete:
-							if (infoSyscalls)
-								printf("Info: syscall(id=%i [delete] (unimplemented)\n", syscallId);
-							process->regs[0]=0;
-						break;
-						case BytecodeSyscallIdRead32: {
-							// Note: this is identical to 16 bit case as we only support stdin anyway, which ignores offset.
-							if (process->regs[1]==FdStdin) {
-								ssize_t result=read(STDIN_FILENO, &process->memory[process->regs[3]], process->regs[4]);
-								if (result>=0)
-									process->regs[0]=result;
-								else
-									process->regs[0]=0;
-							} else
-								process->regs[0]=0;
-
-							if (infoSyscalls) {
-								printf("Info: syscall(id=%i [read], fd=%u, data=%u [", syscallId, process->regs[1], process->regs[3]);
-								for(int i=0; i<process->regs[0]; ++i)
-									printf("%c", process->memory[process->regs[3]+i]);
-								printf("], len=%u, read=%u)\n", process->regs[4], process->regs[0]);
-							}
+							printf("Info: syscall(id=%i [isdir], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
 						} break;
-						case BytecodeSyscallIdWrite32: {
-							uint8_t fd=process->regs[1];
-							// uint16_t offsetPtr=process->regs[2]; // offsetPtr is ignored as we currently only allow writing to stdout
-							uint16_t bufAddr=process->regs[3];
-							uint16_t bufLen=process->regs[4];
-
-							if (fd==FdStdout) {
-								for(int i=0; i<bufLen; ++i)
-									printf("%c", process->memory[bufAddr+i]);
-								fflush(stdout);
-								process->regs[0]=bufLen;
-							} else
-								process->regs[0]=0;
-
-							if (infoSyscalls) {
-								printf("Info: syscall(id=%i [write], fd=%u, data addr=%u [", syscallId, fd, bufAddr);
-								for(int i=0; i<bufLen; ++i)
-									printf("%c", process->memory[bufAddr+i]);
-								printf("], len=%u, written=%u)\n", bufLen, process->regs[0]);
-							}
-						} break;
-						case BytecodeSyscallIdResizeFile32:
+						case BytecodeSyscallIdFileExists: {
+							char path[PATH_MAX];
+							struct stat st;
+							process->regs[0]=(emuReadString(process, process->regs[1], path, sizeof(path)) && stat(path, &st)==0);
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [resizefile32] (unimplemented)\n", syscallId);
+							printf("Info: syscall(id=%i [fileexists], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
+						} break;
+						case BytecodeSyscallIdDelete: {
+							char path[PATH_MAX];
+							struct stat st;
 							process->regs[0]=0;
+							if (emuReadString(process, process->regs[1], path, sizeof(path)) && stat(path, &st)==0)
+								process->regs[0]=((S_ISDIR(st.st_mode) ? rmdir(path) : unlink(path))==0);
+							if (infoSyscalls)
+							printf("Info: syscall(id=%i [delete], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
+						} break;
+						case BytecodeSyscallIdRead32:
+							process->regs[0]=emuFdRead(process, process->regs[1], emuRead32(process, process->regs[2]), process->regs[3], process->regs[4]);
+							if (infoSyscalls)
+							printf("Info: syscall(id=%i [read32], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
 						break;
+						case BytecodeSyscallIdWrite32:
+							process->regs[0]=emuFdWrite(process, process->regs[1], emuRead32(process, process->regs[2]), process->regs[3], process->regs[4]);
+							if (infoSyscalls)
+							printf("Info: syscall(id=%i [write32], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
+						break;
+						case BytecodeSyscallIdResizeFile32: {
+							char path[PATH_MAX];
+							process->regs[0]=(emuReadString(process, process->regs[1], path, sizeof(path)) && emuResize(path, emuRead32(process, process->regs[2])));
+							if (infoSyscalls)
+							printf("Info: syscall(id=%i [resizefile32], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
+						} break;
 						case BytecodeSyscallIdGetFileLen32: {
-							uint16_t destPtr=process->regs[2];
-							if (destPtr<BytecodeMemoryRamAddr) {
-								printf("Error: getfilelen32 syscall with destPtr in read-only region (destPtr=%u), exiting\n", destPtr);
-								return false;
-							}
-							if (destPtr>=BytecodeMemoryTotalSize-3) {
-								printf("Error: getfilelen32 syscall with destPtr partially beyond end of writable region (destPtr=%u), exiting\n", destPtr);
-								return false;
-							}
-							process->memory[destPtr]=0;
-							process->memory[destPtr+1]=0;
-							process->memory[destPtr+2]=0;
-							process->memory[destPtr+3]=0;
-
+							char path[PATH_MAX];
+							emuWrite32(process, process->regs[2], (emuReadString(process, process->regs[1], path, sizeof(path)) ? emuFileLen(path) : 0));
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [filegetlen32] (unimplemented)\n", syscallId);
+							printf("Info: syscall(id=%i [getfilelen32], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
 						} break;
 						case BytecodeSyscallIdAppend: {
-							if (infoSyscalls)
-								printf("Info: syscall(id=%i [append] (unimplemented)\n", syscallId);
+							// Grow the file by dataLen bytes, writing data into the new space
+							char path[PATH_MAX];
 							process->regs[0]=0;
-						} break;
-						case BytecodeSyscallIdFlush: {
+							uint16_t len=emuClampLen(process->regs[2], process->regs[3]);
+							if (emuReadString(process, process->regs[1], path, sizeof(path))) {
+								int hostFd=open(path, O_WRONLY|O_APPEND);
+								if (hostFd>=0) {
+									process->regs[0]=(write(hostFd, &process->memory[process->regs[2]], len)==len);
+									close(hostFd);
+								}
+							}
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [flush] (unimplemented)\n", syscallId);
-							process->regs[0]=0;
+							printf("Info: syscall(id=%i [append], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
 						} break;
+						case BytecodeSyscallIdFlush:
+							process->regs[0]=1; // host files are written immediately
+							if (infoSyscalls)
+							printf("Info: syscall(id=%i [flush], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
+						break;
 						case BytecodeSyscallIdTryWriteByte:
 							if (infoSyscalls)
 								printf("Info: syscall(id=%i [trywritebyte] (unimplemented)\n", syscallId);
