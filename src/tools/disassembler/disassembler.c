@@ -215,6 +215,12 @@ int main(int argc, char **argv) {
 					case BytecodeInstructionMiscTypeStore16Abs:
 						disassemblerPrint(addr, instruction, "[%u]=r%u (16 bit)", info.d.misc.d.abs.addr, info.d.misc.d.abs.reg);
 					break;
+					case BytecodeInstructionMiscTypeBranchBitClear:
+						disassemblerPrint(addr, instruction, "if r%u bit %u (%s) clear, r7=%u (relative %+i)", info.d.misc.d.branch.reg, info.d.misc.d.branch.bit, byteCodeInstructionAluCmpBitStrings[info.d.misc.d.branch.bit], (uint16_t)(addr+3+info.d.misc.d.branch.offset), info.d.misc.d.branch.offset);
+					break;
+					case BytecodeInstructionMiscTypeSyscallId:
+						disassemblerPrint(addr, instruction, "r0=%u, syscall", info.d.misc.d.syscallId);
+					break;
 					case BytecodeInstructionMiscTypeCallRel:
 						disassemblerPrint(addr, instruction, "call %u (relative %+i)", (uint16_t)(addr+3+info.d.misc.d.callRelOffset), info.d.misc.d.callRelOffset);
 					break;

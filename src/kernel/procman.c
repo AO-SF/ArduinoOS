@@ -1640,7 +1640,13 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 				regs[BytecodeRegisterIP]=ip+offset;
 				return ProcManFastResultDone;
 			}
-			if (!((0xCFFCu>>type)&1)) // no immediate form (illegal - see bytecodeInstructionAluTypeHasImmediateForm)
+			if (type==1) {
+				// Branch if bit clear (see bytecodeInstructionParse)
+				if (!(regs[(byte1>>3)&7] & (1u<<(byte1&7))))
+					regs[BytecodeRegisterIP]+=(int8_t)byte2;
+				return ProcManFastResultDone;
+			}
+			if (!((0xCFFCu>>type)&1)) // no immediate form (illegal - see bytecodeInstructionAluTypeHasImmediateForm), or syscall with id
 				return ProcManFastResultNotHandled;
 			destReg=((byte1>>3)&7);
 			opAReg=(byte1&7);
@@ -2020,6 +2026,9 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 		case BytecodeInstructionMiscTypeNop:
 			return true;
 		break;
+		case BytecodeInstructionMiscTypeSyscallId:
+			procData->regs[0]=info->d.misc.d.syscallId;
+			// fall through
 		case BytecodeInstructionMiscTypeSyscall:
 			// exec is handled separately, as loading a program can need a deep stack (e.g. reading a FAT volume on an SD card on a partition), so procManProcessExecSyscall's large frame should not be underneath it
 			if (procData->regs[0]==BytecodeSyscallIdExec || procData->regs[0]==BytecodeSyscallIdExec2) {
@@ -2076,6 +2085,11 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 				kernelLog(LogTypeWarning, kstrP("failed during store16 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 				return false;
 			}
+			return true;
+		break;
+		case BytecodeInstructionMiscTypeBranchBitClear:
+			if (!(procData->regs[info->d.misc.d.branch.reg] & (1u<<info->d.misc.d.branch.bit)))
+				procData->regs[BytecodeRegisterIP]+=info->d.misc.d.branch.offset;
 			return true;
 		break;
 		case BytecodeInstructionMiscTypeCallRel: {

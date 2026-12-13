@@ -73,6 +73,18 @@ void bytecodeInstructionParse(BytecodeInstructionInfo *info, BytecodeInstruction
 				info->d.misc.type=BytecodeInstructionMiscTypeCallRel;
 				uint16_t raw=((((uint16_t)(instruction[1]&0x3F))<<8)|instruction[2]);
 				info->d.misc.d.callRelOffset=(raw & 0x2000 ? (int16_t)(raw|0xC000) : (int16_t)raw);
+			} else if (type==1) {
+				// Branch if bit clear (110010 00.01rrrbbb.oooooooo) - uses the slot of dec, which has no immediate form
+				info->type=BytecodeInstructionTypeMisc;
+				info->d.misc.type=BytecodeInstructionMiscTypeBranchBitClear;
+				info->d.misc.d.branch.reg=((instruction[1]>>3)&7);
+				info->d.misc.d.branch.bit=(instruction[1]&7);
+				info->d.misc.d.branch.offset=(int8_t)instruction[2];
+			} else if (type==12) {
+				// Syscall with id (110010 11.00iiiiii.iiiiiiii) - uses the slot of skip, which has no immediate form
+				info->type=BytecodeInstructionTypeMisc;
+				info->d.misc.type=BytecodeInstructionMiscTypeSyscallId;
+				info->d.misc.d.syscallId=((((uint16_t)(instruction[1]&0x3F))<<8)|instruction[2]);
 			} else if (bytecodeInstructionAluTypeHasImmediateForm(type)) {
 				info->type=BytecodeInstructionTypeAlu;
 				info->d.alu.type=type;
@@ -168,6 +180,23 @@ BytecodeInstruction1Byte bytecodeInstructionCreateMiscDebug(void) {
 
 BytecodeInstruction2Byte bytecodeInstructionCreateMiscSet8(BytecodeRegister destReg, uint8_t value) {
 	return (((uint16_t)(0xD0|destReg))<<8)|value;
+}
+
+void bytecodeInstructionCreateMiscBranchBitClear(BytecodeInstruction3Byte instruction, BytecodeRegister reg, uint8_t bit, int8_t offset) {
+	assert(reg<BytecodeRegisterNB);
+	assert(bit<8);
+
+	instruction[0]=0xC8;
+	instruction[1]=(0x40|(reg<<3)|bit);
+	instruction[2]=(uint8_t)offset;
+}
+
+void bytecodeInstructionCreateMiscSyscallId(BytecodeInstruction3Byte instruction, uint16_t id) {
+	assert(id<=BytecodeSyscallIdMax14);
+
+	instruction[0]=0xCB;
+	instruction[1]=(id>>8);
+	instruction[2]=(id&0xFF);
 }
 
 void bytecodeInstructionCreateMiscCallRel(BytecodeInstruction3Byte instruction, int16_t offset) {

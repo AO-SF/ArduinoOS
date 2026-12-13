@@ -234,6 +234,7 @@ typedef enum {
 	AssemblerInstructionTypeClz,
 	AssemblerInstructionTypeConst,
 	AssemblerInstructionTypeNop,
+	AssemblerInstructionTypeBranch, // a skip followed by a jmp, fused by assemblerProgramFuseInstructions
 } AssemblerInstructionType;
 
 typedef struct {
@@ -284,6 +285,16 @@ typedef struct {
 } AssemblerInstructionJmp;
 
 typedef struct {
+	const char *id; // NULL for a plain syscall, otherwise the id (from a 'mov r0 id' fused by assemblerProgramFuseInstructions)
+} AssemblerInstructionSyscall;
+
+typedef struct {
+	const char *reg; // jump to label if bit skipBit of reg is clear
+	uint8_t skipBit;
+	const char *label;
+} AssemblerInstructionBranch;
+
+typedef struct {
 	const char *src;
 } AssemblerInstructionPush8;
 
@@ -320,6 +331,7 @@ typedef struct {
 typedef struct {
 	uint16_t lineIndex;
 	char *modifiedLineCopy; // so we can have fields pointing into this
+	char *extraLineCopy; // as modifiedLineCopy, for a second line fused into this instruction (NULL if none)
 	AssemblerInstructionType type;
 	union {
 		AssemblerInstructionAllocation allocation;
@@ -328,6 +340,8 @@ typedef struct {
 		AssemblerInstructionLabel label;
 		AssemblerInstructionAlu alu;
 		AssemblerInstructionJmp jmp;
+		AssemblerInstructionSyscall syscall;
+		AssemblerInstructionBranch branch;
 		AssemblerInstructionPush8 push8;
 		AssemblerInstructionPop8 pop8;
 		AssemblerInstructionCall call;
@@ -389,6 +403,7 @@ bool assemblerProgramParseLines(AssemblerProgram *program); // converts lines to
 
 bool assemblerProgramShiftDefines(AssemblerProgram *program); // moves defines to the end to avoid getting in the way of code, returns true if any changes made
 
+void assemblerProgramFuseInstructions(AssemblerProgram *program); // fuses 'mov r0 id' + 'syscall' into a syscall with id, and 'skipXX rN' + 'jmp label' into a branch
 bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *program); // returns false on failure
 void assemblerProgramCalculateMachineCodeOffsets(AssemblerProgram *program);
 bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *changeFlag); // returns false on failure. if a size reduction is found, the relevant machineCodeLen field is updated and we return immedaitely (without computing the machine code for any remaining instructions)
@@ -554,6 +569,7 @@ int main(int argc, char **argv) {
 
 
 	// Generate initial guess at machine code offsets for each instruction
+	assemblerProgramFuseInstructions(program);
 	if (!assemblerProgramCalculateInitialMachineCodeLengths(program))
 		goto done;
 
@@ -612,7 +628,7 @@ int main(int argc, char **argv) {
 }
 
 AssemblerProgram *assemblerProgramNew(void) {
-	AssemblerProgram *program=malloc(sizeof(AssemblerProgram));
+	AssemblerProgram *program=calloc(1, sizeof(AssemblerProgram)); // (zeroed so e.g. extraLineCopy starts NULL)
 	if (program==NULL) {
 		printf("Could not allocate memory for program data\n");
 		return NULL;
@@ -646,6 +662,7 @@ void assemblerProgramFree(AssemblerProgram *program) {
 	for(unsigned i=0; i<program->instructionsNext; ++i) {
 		AssemblerInstruction *instruction=&program->instructions[i];
 		free(instruction->modifiedLineCopy);
+		free(instruction->extraLineCopy);
 	}
 
 	// Free struct memory
@@ -1238,6 +1255,7 @@ bool assemblerProgramParseLines(AssemblerProgram *program) {
 			instruction->lineIndex=i;
 			instruction->modifiedLineCopy=lineCopy;
 			instruction->type=AssemblerInstructionTypeSyscall;
+			instruction->d.syscall.id=NULL;
 		} else if (strcmp(first, "clricache")==0) {
 			AssemblerInstruction *instruction=&program->instructions[program->instructionsNext++];
 			instruction->lineIndex=i;
@@ -1642,8 +1660,12 @@ bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *progra
 				instruction->machineCodeInstructions=0;
 			break;
 			case AssemblerInstructionTypeSyscall:
-				instruction->machineCodeLen=1;
+				instruction->machineCodeLen=(instruction->d.syscall.id!=NULL ? 3 : 1);
 				instruction->machineCodeInstructions=1;
+			break;
+			case AssemblerInstructionTypeBranch:
+				instruction->machineCodeLen=5; // skip + set16 at most, shrinking to the 3 byte branch if in range
+				instruction->machineCodeInstructions=2;
 			break;
 			case AssemblerInstructionTypeClearInstructionCache:
 				instruction->machineCodeLen=1;
@@ -1851,8 +1873,45 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 			case AssemblerInstructionTypeLabel:
 			break;
 			case AssemblerInstructionTypeSyscall:
-				instruction->machineCode[0]=bytecodeInstructionCreateMiscSyscall();
+				if (instruction->d.syscall.id!=NULL) {
+					int id;
+					if (!assemblerResolveValue(program, instruction->d.syscall.id, &id) || id<0 || id>BytecodeSyscallIdMax14) {
+						printf("error - bad syscall id '%s' (%s:%u '%s')\n", instruction->d.syscall.id, line->file, line->lineNum, line->original);
+						return false;
+					}
+					bytecodeInstructionCreateMiscSyscallId(instruction->machineCode, id);
+				} else
+					instruction->machineCode[0]=bytecodeInstructionCreateMiscSyscall();
 			break;
+			case AssemblerInstructionTypeBranch: {
+				BytecodeRegister reg=assemblerRegisterFromStr(instruction->d.branch.reg);
+				if (reg==BytecodeRegisterNB) {
+					printf("error - expected register (r0-r7) after skip, instead got '%s' (%s:%u '%s')\n", instruction->d.branch.reg, line->file, line->lineNum, line->original);
+					return false;
+				}
+				int addr=assemblerGetLabelSymbolAddr(program, instruction->d.branch.label);
+				if (addr==-1) {
+					printf("error - bad jump label '%s' (%s:%u '%s')\n", instruction->d.branch.label, line->file, line->lineNum, line->original);
+					return false;
+				}
+
+				// 3 byte branch if in range (as for relative calls: a label after us moves closer once we shrink, and lengths only shrink)
+				int fusedAddr=(instruction->machineCodeLen>3 && addr>(int)instruction->machineCodeOffset ? addr-(int)(instruction->machineCodeLen-3) : addr);
+				int offset=fusedAddr-(int)(instruction->machineCodeOffset+3);
+				if (offset>=BytecodeBranchOffsetMin && offset<=BytecodeBranchOffsetMax) {
+					bytecodeInstructionCreateMiscBranchBitClear(instruction->machineCode, reg, instruction->d.branch.skipBit, offset);
+					instruction->machineCodeInstructions=1;
+					break;
+				}
+				assert(instruction->machineCodeLen>3);
+
+				// Otherwise the skip and jmp unfused (the jmp as a set8/16 of r7 - an inc/dec of r7 would be in range of the branch)
+				BytecodeInstruction2Byte skipOp=bytecodeInstructionCreateAlu(BytecodeInstructionAluTypeSkip, reg, (BytecodeRegister)instruction->d.branch.skipBit, 0);
+				instruction->machineCode[0]=(skipOp>>8);
+				instruction->machineCode[1]=(skipOp&0xFF);
+				bytecodeInstructionCreateSet(instruction->machineCode+2, BytecodeRegisterIP, addr);
+				instruction->machineCodeInstructions=2;
+			} break;
 			case AssemblerInstructionTypeClearInstructionCache:
 				instruction->machineCode[0]=bytecodeInstructionCreateMiscClearInstructionCache();
 			break;
@@ -2357,7 +2416,13 @@ void assemblerProgramDebugInstructions(const AssemblerProgram *program) {
 				printf("label %s (%s:%u '%s')\n", instruction->d.label.symbol, line->file, line->lineNum, line->original);
 			break;
 			case AssemblerInstructionTypeSyscall:
-				printf("syscall (%s:%u '%s')\n", line->file, line->lineNum, line->original);
+				if (instruction->d.syscall.id!=NULL)
+					printf("syscall %s (%s:%u '%s')\n", instruction->d.syscall.id, line->file, line->lineNum, line->original);
+				else
+					printf("syscall (%s:%u '%s')\n", line->file, line->lineNum, line->original);
+			break;
+			case AssemblerInstructionTypeBranch:
+				printf("jmp %s if %s has bit %u clear (%s:%u '%s')\n", instruction->d.branch.label, instruction->d.branch.reg, instruction->d.branch.skipBit, line->file, line->lineNum, line->original);
 			break;
 			case AssemblerInstructionTypeClearInstructionCache:
 				printf("clricache (%s:%u '%s')\n", line->file, line->lineNum, line->original);
@@ -2731,4 +2796,57 @@ bool assemblerProgramCheckSkipCmps(const AssemblerProgram *program) {
 	}
 
 	return true;
+}
+
+static bool assemblerInstructionIsSkip(const AssemblerInstruction *instruction) {
+	return (instruction->type==AssemblerInstructionTypeAlu && (instruction->d.alu.type==BytecodeInstructionAluTypeSkip || instruction->d.alu.type==BytecodeInstructionAluTypeSkipCmp));
+}
+
+void assemblerProgramFuseInstructions(AssemblerProgram *program) {
+	for(unsigned i=0; i+1<program->instructionsNext; ++i) {
+		AssemblerInstruction *instruction=&program->instructions[i];
+		AssemblerInstruction *next=&program->instructions[i+1]; // (a label in between would be an instruction of its own, so nothing can jump between the two)
+
+		// Not after a skip, which would skip only the first of the two
+		bool afterSkip=false;
+		for(int j=(int)i-1; j>=0; --j) {
+			if (program->instructions[j].type==AssemblerInstructionTypeLabel)
+				continue;
+			afterSkip=assemblerInstructionIsSkip(&program->instructions[j]);
+			break;
+		}
+		if (afterSkip)
+			continue;
+
+		if (instruction->type==AssemblerInstructionTypeMov && strcmp(instruction->d.mov.dest, "r0")==0 && next->type==AssemblerInstructionTypeSyscall && next->d.syscall.id==NULL) {
+			// 'mov r0 id' + 'syscall' with a constant id -> syscall with id
+			const char *src=instruction->d.mov.src;
+			int value=-1;
+			if (isdigit(src[0]))
+				assemblerResolveValue(program, src, &value);
+			else
+				value=assemblerGetConstSymbolValue(program, src);
+			if (value<0 || value>BytecodeSyscallIdMax14)
+				continue;
+			instruction->type=AssemblerInstructionTypeSyscall;
+			instruction->d.syscall.id=src; // (points into instruction's modifiedLineCopy)
+		} else if (instruction->type==AssemblerInstructionTypeAlu && instruction->d.alu.type==BytecodeInstructionAluTypeSkip && next->type==AssemblerInstructionTypeJmp) {
+			// 'skipXX rN' + 'jmp label' -> branch
+			const char *reg=instruction->d.alu.dest;
+			uint8_t skipBit=instruction->d.alu.skipBit;
+			instruction->type=AssemblerInstructionTypeBranch;
+			instruction->d.branch.reg=reg;
+			instruction->d.branch.skipBit=skipBit;
+			instruction->d.branch.label=next->d.jmp.addr; // (points into next's modifiedLineCopy, which we take)
+			instruction->extraLineCopy=next->modifiedLineCopy;
+			next->modifiedLineCopy=NULL;
+		} else
+			continue;
+
+		// Remove second instruction
+		free(next->modifiedLineCopy);
+		free(next->extraLineCopy);
+		memmove(next, next+1, (program->instructionsNext-(i+2))*sizeof(AssemblerInstruction));
+		--program->instructionsNext;
+	}
 }

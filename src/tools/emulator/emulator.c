@@ -600,6 +600,9 @@ bool processRunNextInstruction(Process *process) {
 					if (infoInstructions)
 						printf("Info: nop\n");
 				break;
+				case BytecodeInstructionMiscTypeSyscallId:
+					process->regs[0]=info.d.misc.d.syscallId;
+					// fall through
 				case BytecodeInstructionMiscTypeSyscall: {
 					uint16_t syscallId=process->regs[0];
 					if (infoInstructions)
@@ -1689,6 +1692,13 @@ bool processRunNextInstruction(Process *process) {
 					if (infoInstructions)
 						printf("Info: [%u]=r%i (16 bit) (=%u)\n", addr, info.d.misc.d.abs.reg, process->regs[info.d.misc.d.abs.reg]);
 				} break;
+				case BytecodeInstructionMiscTypeBranchBitClear: {
+					bool taken=!(process->regs[info.d.misc.d.branch.reg] & (1u<<info.d.misc.d.branch.bit));
+					if (taken)
+						process->regs[BytecodeRegisterIP]+=info.d.misc.d.branch.offset;
+					if (infoInstructions)
+						printf("Info: branch if r%u bit %u clear (%s), offset %i\n", info.d.misc.d.branch.reg, info.d.misc.d.branch.bit, (taken ? "taken" : "not taken"), info.d.misc.d.branch.offset);
+				} break;
 				case BytecodeInstructionMiscTypeCallRel: {
 					BytecodeWord ip=process->regs[BytecodeRegisterIP];
 					BytecodeWord sp=process->regs[BytecodeRegisterSP];
@@ -1793,6 +1803,8 @@ uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionI
 				case BytecodeInstructionMiscTypeStore8Abs: return 10100;
 				case BytecodeInstructionMiscTypeStore16Abs: return 15300;
 				case BytecodeInstructionMiscTypeCallRel: return 15400;
+				case BytecodeInstructionMiscTypeBranchBitClear: return 14500; // estimate (as a jump)
+				case BytecodeInstructionMiscTypeSyscallId: return 30000;
 				default: return 12000;
 			}
 		break;
