@@ -7,10 +7,10 @@ SYNOPSIS
       mv SOURCE DEST
 
 DESCRIPTION
-      Moves source to dest, by copying it (as cp does - so dest can be a directory, and works across volumes) then removing source. Moving a file onto itself does nothing.
+      Moves source to dest (which can be a directory to move it into), replacing any existing file at dest. Within one volume this renames the file without copying its data, and on a FAT volume it can move directories too. Otherwise it copies the file (as cp does) then removes source. Moving a file onto itself does nothing.
 
 EXIT STATUS
       0 on success, 1 on error (each error is reported). If the copy fails, source is left as it was.
 
 SEE ALSO
-      cp(1), rm(1)
+      cp(1), rm(1), rename(2)

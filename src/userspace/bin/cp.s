@@ -18,6 +18,7 @@ requireend lib/std/str/strrchr.s
 db usageStr 'usage: cp/mv SOURCE DEST (DEST can be a directory)\n', 0
 db mvStr 'mv', 0
 db errorStrRemove 'could not remove source\n', 0
+db errorStrMoveDir 'could not move directory\n', 0
 const PathMaxMinus1 63 ; (leaving room for the '/' added)
 db errorStrBadSource 'could not open source\n', 0
 db errorStrBadDest 'could not create/open dest\n', 0
@@ -156,6 +157,43 @@ skipneq r0 0
 jmp success
 label notSamePath
 
+; Moving? Try renaming first, which is quicker and keeps the data where it is (but only works within a volume), replacing any existing file
+load8 r0 moveMode
+skipneq r0 0
+jmp notRenamed
+mov r0 SyscallIdClose
+load8 r1 sourceFd
+syscall
+mov r0 SyscallIdIsDir
+mov r1 buf
+syscall
+skipeq r0 0
+jmp renameTry
+mov r0 SyscallIdDelete
+mov r1 buf
+syscall
+label renameTry
+mov r0 SyscallIdRename
+mov r1 srcBuf
+mov r2 buf
+syscall
+skipeq r0 0
+jmp success
+; Rename failed (e.g. a different volume) - copy instead (unless a directory, which cannot be copied)
+mov r0 SyscallIdIsDir
+mov r1 srcBuf
+syscall
+skipeq r0 0
+jmp couldNotMoveDir
+mov r0 srcBuf
+mov r1 FdModeRO
+call openpath
+cmp r1 r0 r0
+skipneqz r1
+jmp couldNotOpenSource
+store8 sourceFd r0
+label notRenamed
+
 ; Create/resize dest path
 mov r2 r0
 mov r0 SyscallIdResizeFile32
@@ -247,6 +285,11 @@ call exit
 ; Errors
 label showUsage
 mov r0 usageStr
+call puts0
+mov r0 1
+call exit
+label couldNotMoveDir
+mov r0 errorStrMoveDir
 call puts0
 mov r0 1
 call exit

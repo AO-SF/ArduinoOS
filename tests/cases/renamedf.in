@@ -1,0 +1,37 @@
+echo hello > /tmp/a
+mv /tmp/a /tmp/longername.txt
+cat /tmp/longername.txt
+mv /tmp/longername.txt /tmp/b
+cat /tmp/b
+echo x > /tmp/c
+mv /tmp/b /tmp/c
+cat /tmp/c
+ls /tmp
+mv /tmp/c /home/c
+cat /home/c
+rm /home/c
+mv /tmp/missing /tmp/x
+echo $?
+df
+df /tmp/proc0 /nothere
+mount fat /media/t /media/f
+mv "/media/f/manydir/a long file name number 1.txt" /media/f/manydir/LONG1.TXT
+ls /media/f/manydir | grep -i long
+mv /media/f/manydir/f01.txt /media/f/moved.txt
+cat /media/f/moved.txt
+mkdir /media/f/d1
+mkdir /media/f/d1/d2
+echo deep > /media/f/d1/d2/x.txt
+mv /media/f/d1/d2 /media/f/d3
+ls /media/f/d1
+cat /media/f/d3/x.txt
+cd /media/f/d3; cd ..; pwd
+cd /
+mv /media/f/d1 /media/f/d1/sub
+mv /media/f/d1 /tmp/d1
+mv /media/f/moved.txt /tmp/m
+cat /tmp/m
+rm /tmp/m
+ls /media/f
+df /media/f
+unmount /media/f

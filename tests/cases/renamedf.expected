@@ -1,0 +1,28 @@
+/bin$ /bin$ /bin$ hello
+/bin$ /bin$ hello
+/bin$ /bin$ /bin$ hello
+/bin$ proc0 proc1 proc2 c 
+/bin$ /bin$ hello
+/bin$ /bin$ could not open source
+/bin$ 1
+/bin$       Size       Used       Free Path
+       2560       1024       1536 /tmp
+       1024        640        384 /etc
+       3072       2560        512 /home
+/bin$       Size       Used       Free Path
+       2560       1024       1536 /tmp/proc0
+df: no volume found for /nothere
+/bin$ /bin$ /bin$ a long file name number 2.txt
+a long file name number 3.txt
+LONG1.TXT
+/bin$ /bin$ file 01
+/bin$ /bin$ /bin$ /bin$ /bin$ 
+/bin$ deep
+/bin$ /media/f
+/media/f$ /$ could not move directory
+/$ could not move directory
+/$ /$ file 01
+/$ /$ manydir d1 d3 
+/$       Size       Used       Free Path
+     113152      36864      76288 /media/f
+/$ /$ 

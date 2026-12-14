@@ -1,0 +1,26 @@
+GETVOLUMESPACE(2) - System Calls
+
+NAME
+      getvolumespace - get a volume's size and free space
+
+SYNOPSIS
+      r0 - id=281
+      r1 - path
+      r2 - buffer (8 bytes)
+
+DESCRIPTION
+      Writes the total size and the free space, in bytes, of the volume
+      containing path (which may be relative to the working directory) into
+      the buffer, as two 32 bit values (big endian, as load16/store16 use).
+
+      For MiniFs volumes the free space may be split between several gaps,
+      so a file of that size may still not fit. For FAT volumes the sizes
+      count the data clusters only, and finding the free space reads the
+      whole FAT, which takes about 7 seconds on a 2 GB SD card.
+
+RETURN VALUE
+      1 on success, 0 if path is not within a MiniFs or FAT volume (or a
+      flat file, whose free space is given as 0).
+
+SEE ALSO
+      getvolumen(2), df(1)

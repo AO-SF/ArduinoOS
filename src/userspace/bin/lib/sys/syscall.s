@@ -38,6 +38,9 @@ const SyscallIdGetPathGlobal 275
 const SyscallIdOpenAt 276
 const SyscallIdMkdir 277
 const SyscallIdReadLine 278
+const SyscallIdRename 279 ; (oldPath=r1, newPath=r2) - returns 1 on success
+const SyscallIdGetVolumeN 280 ; (n=r1, buf=r2) - writes the nth volume's mount point to buf, returning 0 if there is none, 1 if it is read-only, 2 if writable
+const SyscallIdGetVolumeSpace 281 ; (path=r1, buf=r2) - writes total and free space (32 bit each) of the volume containing path to buf, returning 1 on success
 
 const SyscallIdEnvGetPwd 514
 const SyscallIdEnvSetPwd 515

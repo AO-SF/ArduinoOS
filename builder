@@ -67,6 +67,7 @@ echo "	Creating /bin mockup..."
 ./bin/aosf-asm ./src/userspace/bin/touch.s ./tmp/mockups/binmockup/touch
 ./bin/aosf-asm ./src/userspace/bin/clear.s ./tmp/mockups/binmockup/clear
 ./bin/aosf-asm ./src/userspace/bin/which.s ./tmp/mockups/binmockup/which
+./bin/aosf-asm ./src/userspace/bin/df.s ./tmp/mockups/binmockup/df
 
 echo "	Creating /etc mockup..."
 cp ./src/userspace/bin/startup.sh ./tmp/mockups/etcmockup/startup

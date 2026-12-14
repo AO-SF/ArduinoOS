@@ -128,6 +128,7 @@ uint32_t fatGetFileDirEntryOffsetFromPathKStrUncached(const Fat *fs, KStr path) 
 uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t offset, uint8_t *data, uint16_t len, bool write); // Returns number of bytes read/written (writes do not extend the file)
 bool fatFileResizeFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset, uint32_t newSize);
 bool fatCreateEntry(const Fat *fs, KStr path, uint8_t attributes, uint32_t *entryOffset, uint16_t *parentCluster); // adds a directory entry (with no clusters allocated) for a new file/directory at path, fails if path exists or the name is not a valid 8.3 name
+bool fatDeleteEntry(const Fat *fs, uint32_t dirEntryOffset); // marks the entry (and any long name entries before it) as deleted, without freeing its clusters
 
 ////////////////////////////////////////////////////////////////////////////////
 // Public functions
@@ -574,8 +575,84 @@ bool fatFileDelete(const Fat *fs, KStr path) {
 	if (!fatTruncateChain(fs, dirEntryOffset, 0))
 		return false;
 
+	return fatDeleteEntry(fs, dirEntryOffset);
+}
+
+bool fatFileRename(const Fat *fs, KStr oldPath, KStr newPath) {
+	assert(!kstrIsNull(oldPath));
+	assert(!kstrIsNull(newPath));
+
+	if (fs->writeFunctor==NULL)
+		return false;
+
+	// Read old entry
+	uint32_t oldEntryOffset=fatGetFileDirEntryOffsetFromPathKStr(fs, oldPath);
+	if (oldEntryOffset==0)
+		return false;
+	uint8_t oldEntry[32];
+	if (fatRead(fs, oldEntryOffset, oldEntry, sizeof(oldEntry))!=sizeof(oldEntry) || (oldEntry[11] & (FatDirEntryAttributesVolumeLabel|FatDirEntryAttributesReadOnly)))
+		return false;
+
+	// Create new entry, then copy everything but the name and case flags from the old one (attributes, dates, first cluster and size)
+	uint32_t newEntryOffset;
+	uint16_t parentCluster;
+	if (!fatCreateEntry(fs, newPath, oldEntry[11], &newEntryOffset, &parentCluster))
+		return false;
+	if (fatWrite(fs, newEntryOffset+13, oldEntry+13, sizeof(oldEntry)-13)!=sizeof(oldEntry)-13) {
+		fatWrite8(fs, newEntryOffset, FatDirEntryNameFirstByteUnusedDeleted);
+		return false;
+	}
+
+	// Directories have a '..' entry (the second in their first cluster) pointing at their parent, which may have changed
+	if (oldEntry[11] & FatDirEntryAttributesSubDir) {
+		uint16_t firstCluster=(((uint16_t)oldEntry[27])<<8)|oldEntry[26];
+		if (firstCluster>=2 && firstCluster<=fs->maxCluster)
+			fatWrite16(fs, fatGetOffsetForCluster(fs, firstCluster)+32+26, parentCluster);
+	}
+
+	// Remove old entry
+	return fatDeleteEntry(fs, oldEntryOffset);
+}
+
+bool fatGetSpace(const Fat *fs, uint32_t *total, uint32_t *free) {
+	uint16_t clusterSize=fatGetClusterSize(fs);
+	*total=((uint32_t)(fs->maxCluster-1))*clusterSize;
+
+	// Count free clusters (FAT16 entries are read in small blocks, as each read goes through every layer down to the device)
+	uint16_t freeCount=0;
+	if (fatGetFatType(fs)==FatTypeFAT16) {
+		uint8_t buf[32];
+		uint32_t fatOffset=fatGetFatOffset(fs);
+		for(uint32_t cluster=2; cluster<=fs->maxCluster; ) {
+			uint16_t count=fs->maxCluster+1-cluster;
+			if (count>sizeof(buf)/2)
+				count=sizeof(buf)/2;
+			if (fatRead(fs, fatOffset+cluster*2, buf, count*2)!=count*2u)
+				return false;
+			for(uint8_t i=0; i<count; ++i)
+				freeCount+=(buf[2*i]==0 && buf[2*i+1]==0);
+			cluster+=count;
+		}
+	} else {
+		for(uint32_t cluster=2; cluster<=fs->maxCluster; ++cluster) {
+			uint32_t next;
+			FatClusterType type=fatReadClusterEntry(fs, cluster, &next);
+			if (type==FatClusterTypeError)
+				return false;
+			freeCount+=(type==FatClusterTypeFree);
+		}
+	}
+	*free=((uint32_t)freeCount)*clusterSize;
+
+	return true;
+}
+
+bool fatDeleteEntry(const Fat *fs, uint32_t dirEntryOffset) {
+	fatLookupCacheInvalidate(); // (directory entries are about to change)
+
 	// Mark any long name entries (which directly precede the entry) as deleted
 	uint32_t offset=dirEntryOffset;
+
 	while(!fatDirEntryIsFirstInRegion(fs, offset)) {
 		offset-=32;
 		uint8_t firstByte, lfnAttributes;

@@ -786,6 +786,15 @@ bool processRunNextInstruction(Process *process) {
 							// This is not implemented - simply return failure
 							process->regs[0]=0;
 						break;
+						case BytecodeSyscallIdRename:
+						case BytecodeSyscallIdGetVolumeN:
+						case BytecodeSyscallIdGetVolumeSpace:
+							if (infoSyscalls)
+								printf("Info: syscall(id=%i [rename/getvolumen/getvolumespace] (unimplemented)\n", syscallId);
+
+							// These are not implemented - simply return failure
+							process->regs[0]=0;
+						break;
 						case BytecodeSyscallIdClose: {
 							EmuFile *file=emuFileGet(process->regs[1]);
 							if (file!=NULL) {

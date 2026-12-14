@@ -2444,6 +2444,53 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			return true;
 		} break;
+		case BytecodeSyscallIdRename: {
+			// (paths go in scratch buffers, to keep this function's stack frame small)
+			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0) || !procManProcessMemoryReadPathAbs(process, procData, procData->regs[2], procManScratchBufPath1)) {
+				kernelLog(LogTypeWarning, kstrP("failed during rename syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			kernelFsPathNormalise(procManScratchBufPath0);
+			kernelFsPathNormalise(procManScratchBufPath1);
+
+			procData->regs[0]=(kernelFsPathIsValid(procManScratchBufPath0) && kernelFsPathIsValid(procManScratchBufPath1) && kernelFsFileRename(procManScratchBufPath0, procManScratchBufPath1));
+
+			return true;
+		} break;
+		case BytecodeSyscallIdGetVolumeN: {
+			bool writable;
+			if (!kernelFsGetVolumeN(procData->regs[1], procManScratchBufPath0, &writable)) {
+				procData->regs[0]=0;
+				return true;
+			}
+			if (!procManProcessMemoryWriteStr(process, procData, procData->regs[2], procManScratchBufPath0)) {
+				kernelLog(LogTypeWarning, kstrP("failed during getvolumen syscall, could not write path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			procData->regs[0]=(writable ? 2 : 1);
+
+			return true;
+		} break;
+		case BytecodeSyscallIdGetVolumeSpace: {
+			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0)) {
+				kernelLog(LogTypeWarning, kstrP("failed during getvolumespace syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			kernelFsPathNormalise(procManScratchBufPath0);
+
+			uint32_t total, free;
+			if (!kernelFsPathIsValid(procManScratchBufPath0) || !kernelFsGetVolumeSpace(procManScratchBufPath0, &total, &free)) {
+				procData->regs[0]=0;
+				return true;
+			}
+			if (!procManProcessMemoryWriteDoubleWord(process, procData, procData->regs[2], total) || !procManProcessMemoryWriteDoubleWord(process, procData, procData->regs[2]+4, free)) {
+				kernelLog(LogTypeWarning, kstrP("failed during getvolumespace syscall, could not write result, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				return false;
+			}
+			procData->regs[0]=1;
+
+			return true;
+		} break;
 		case BytecodeSyscallIdOpenAt: {
 			ProcManLocalFd dirLocalFd=procData->regs[1];
 			uint16_t pathAddr=procData->regs[2];

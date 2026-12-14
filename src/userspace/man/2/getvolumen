@@ -1,0 +1,20 @@
+GETVOLUMEN(2) - System Calls
+
+NAME
+      getvolumen - list mounted volumes
+
+SYNOPSIS
+      r0 - id=280
+      r1 - n
+      r2 - buffer (PathMax bytes)
+
+DESCRIPTION
+      Writes the mount point of the nth mounted MiniFs or FAT volume (counting
+      from 0) into the buffer. Calling with n=0, 1, 2... until it returns 0
+      lists every volume.
+
+RETURN VALUE
+      0 if there is no nth volume, 1 if it is read-only, 2 if it is writable.
+
+SEE ALSO
+      getvolumespace(2), df(1)

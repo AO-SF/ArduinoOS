@@ -907,6 +907,121 @@ bool kernelFsFileDelete(const char *path) {
 	return false;
 }
 
+bool kernelFsFileRename(const char *oldPath, const char *newPath) {
+	assert(oldPath!=NULL);
+	assert(newPath!=NULL);
+
+	// The new path must not exist, or be within the old one (e.g. moving a directory into itself)
+	unsigned oldPathLen=strlen(oldPath);
+	if (kernelFsFileExists(newPath) || (strncmp(oldPath, newPath, oldPathLen)==0 && (newPath[oldPathLen]=='/' || newPath[oldPathLen]=='\0')))
+		return false;
+
+	// Nothing at or below the old path can be open (fds refer to files by path), and device files (e.g. mount points) cannot be moved
+	for(KernelFsFd i=0; i<KernelFsFdMax; ++i) {
+		if (i==KernelFsFdInvalid || kstrIsNull(kernelFsData.fdt[i].path))
+			continue;
+		unsigned matchLen=kstrMatchLen(oldPath, kernelFsData.fdt[i].path);
+		if (matchLen==oldPathLen) {
+			char c=kstrGetChar(kernelFsData.fdt[i].path, oldPathLen);
+			if (c=='\0' || c=='/')
+				return false;
+		}
+	}
+	if (kernelFsPathIsDevice(oldPath))
+		return false;
+
+	kernelFsLayoutChanged();
+
+	// Within a FAT volume? Both paths must be in the same one
+	char *oldSubPath, *newSubPath;
+	KernelFsDevice *oldDevice=kernelFsGetFatDeviceFromPath(oldPath, &oldSubPath);
+	if (oldDevice!=NULL) {
+		if (kernelFsGetFatDeviceFromPath(newPath, &newSubPath)!=oldDevice || !oldDevice->common.writable)
+			return false;
+		Fat fat;
+		if (!kernelFsFatMountFast(&fat, oldDevice, true))
+			return false;
+		bool res=fatFileRename(&fat, kstrS(oldSubPath), kstrS(newSubPath));
+		fatUnmount(&fat);
+		return res;
+	}
+
+	// Otherwise both must be in the same MiniFs volume (which has no sub-directories, so both paths' parents must be its mount point)
+	const char *oldBasename=strrchr(oldPath, '/');
+	const char *newBasename=strrchr(newPath, '/');
+	if (oldBasename==NULL || newBasename==NULL || oldBasename-oldPath!=newBasename-newPath || strncmp(oldPath, newPath, oldBasename-oldPath)!=0)
+		return false;
+	++oldBasename;
+	++newBasename;
+
+	char *subPath;
+	KernelFsDevice *device=kernelFsGetDeviceFromPathRecursive(oldPath, &subPath);
+	if (device==NULL || device->common.type!=KernelFsDeviceTypeBlock || device->block.format!=KernelFsBlockDeviceFormatCustomMiniFs || !device->common.writable || strcmp(subPath, oldBasename)!=0)
+		return false;
+
+	MiniFs miniFs;
+	if (!kernelFsDeviceMiniFsMount(&miniFs, device, true, false))
+		return false;
+	bool res=miniFsFileRename(&miniFs, oldBasename, newBasename);
+	miniFsUnmount(&miniFs);
+	return res;
+}
+
+bool kernelFsGetVolumeN(unsigned n, char mountPoint[KernelFsPathMax], bool *writable) {
+	for(KernelFsDeviceIndex i=0; i<kernelFsDevicesUsedEnd; ++i) {
+		const KernelFsDevice *device=&kernelFsData.devices[i];
+		if (device->common.type!=KernelFsDeviceTypeBlock || (device->block.format!=KernelFsBlockDeviceFormatCustomMiniFs && device->block.format!=KernelFsBlockDeviceFormatFat))
+			continue;
+		if (n>0) {
+			--n;
+			continue;
+		}
+		if (kstrStrlen(device->common.mountPoint)>=KernelFsPathMax)
+			return false;
+		kstrStrcpy(mountPoint, device->common.mountPoint);
+		*writable=device->common.writable;
+		return true;
+	}
+	return false;
+}
+
+bool kernelFsGetVolumeSpace(const char *path, uint32_t *total, uint32_t *free) {
+	assert(path!=NULL);
+
+	KernelFsDevice *device=kernelFsGetDeviceFromPathRecursive(path, NULL);
+	if (device==NULL || device->common.type!=KernelFsDeviceTypeBlock)
+		return false;
+
+	switch(device->block.format) {
+		case KernelFsBlockDeviceFormatCustomMiniFs: {
+			MiniFs miniFs;
+			if (!kernelFsDeviceMiniFsMount(&miniFs, device, false, false))
+				return false;
+			*total=miniFsGetTotalSize(&miniFs);
+			*free=miniFsGetFreeSpace(&miniFs);
+			miniFsUnmount(&miniFs);
+			return true;
+		} break;
+		case KernelFsBlockDeviceFormatFat: {
+			Fat fat;
+			if (!kernelFsFatMountFast(&fat, device, device->common.writable))
+				return false;
+			bool res=fatGetSpace(&fat, total, free);
+			fatUnmount(&fat);
+			return res;
+		} break;
+		case KernelFsBlockDeviceFormatFlatFile:
+			*total=device->block.size;
+			*free=0;
+			return true;
+		break;
+		case KernelFsBlockDeviceFormatNB:
+		break;
+	}
+
+	return false;
+}
+
 bool kernelFsFileFlush(const char *path) {
 	assert(path!=NULL);
 

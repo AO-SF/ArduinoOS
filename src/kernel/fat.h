@@ -48,6 +48,8 @@ void fatUnmount(Fat *fs);
 
 void fatDebug(const Fat *fs);
 
+bool fatGetSpace(const Fat *fs, uint32_t *total, uint32_t *free); // total and free space in the data region, in bytes (counting free clusters reads the whole FAT)
+
 ////////////////////////////////////////////////////////////////////////////////
 // File functions
 ////////////////////////////////////////////////////////////////////////////////
@@ -71,5 +73,6 @@ bool fatFileResize(const Fat *fs, KStr path, uint32_t newSize); // new space is 
 bool fatFileCreate(const Fat *fs, KStr path, uint32_t size); // fails if path exists, or the name is not a valid 8.3 name
 bool fatDirCreate(const Fat *fs, KStr path); // as fatFileCreate but creates an empty directory
 bool fatFileDelete(const Fat *fs, KStr path); // directories must be empty
+bool fatFileRename(const Fat *fs, KStr oldPath, KStr newPath); // moves a file or directory (keeping its data), within the volume - fails if newPath exists, or its name is not a valid 8.3 name. The caller must check newPath is not within oldPath
 
 #endif

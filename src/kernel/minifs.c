@@ -149,6 +149,16 @@ uint16_t miniFsGetTotalSize(const MiniFs *fs) {
 	return (((uint16_t)miniFsGetTotalSizeFactorMinusOne(fs))+1)*MINIFSFACTOR;
 }
 
+uint16_t miniFsGetFreeSpace(const MiniFs *fs) {
+	uint16_t usedFactor=MINIFSFILEMINOFFSETFACTOR; // header
+	for(uint8_t i=0; i<MINIFSMAXFILES; ++i) {
+		if (miniFsIsFileSlotEmpty(fs, i))
+			break; // end of file list
+		usedFactor+=miniFsFileGetSizeFactorFromIndex(fs, i);
+	}
+	return miniFsGetTotalSize(fs)-usedFactor*MINIFSFACTOR;
+}
+
 bool miniFsGetChildN(const MiniFs *fs, unsigned childNum, char childPath[MiniFsPathMax]) {
 	assert(childNum<MINIFSMAXFILES);
 
@@ -295,6 +305,53 @@ bool miniFsFileDelete(MiniFs *fs, const char *filename) {
 
 	// Resort the offset list
 	miniFsResortFileOffsets(fs);
+
+	assert(miniFsIsConsistent(fs));
+	return true;
+}
+
+bool miniFsFileRename(MiniFs *fs, const char *oldFilename, const char *newFilename) {
+	// Check new name is valid and not in use
+	uint16_t newFilenameLen=strlen(newFilename);
+	if (miniFsGetReadOnly(fs) || newFilenameLen==0 || newFilenameLen>=MiniFsPathMax || miniFsFileExists(fs, newFilename))
+		return false;
+
+	// The filename is stored just before the file's content, so a longer name needs more space: grow the file first (which may move it)
+	uint16_t baseOffset;
+	uint8_t index=miniFsFilenameToIndex(fs, oldFilename, &baseOffset);
+	if (index==MINIFSMAXFILES)
+		return false;
+	uint16_t oldFilenameLen=miniFsFileGetFilenameLenFromBaseOffset(fs, baseOffset);
+	uint16_t contentLen=miniFsFileGetContentLenFromBaseOffset(fs, baseOffset);
+	if (newFilenameLen>oldFilenameLen) {
+		if (!miniFsFileResize(fs, oldFilename, contentLen+(newFilenameLen-oldFilenameLen)))
+			return false;
+		index=miniFsFilenameToIndex(fs, oldFilename, &baseOffset); // (the file may have moved, and the header been resorted)
+		if (index==MINIFSMAXFILES)
+			return false;
+	}
+
+	// Move the content to just after where the new name will end (copying from the end first if moving it later, so it is not overwritten)
+	uint16_t filenameOffset=miniFsFileGetFilenameOffsetFromBaseOffset(fs, baseOffset);
+	uint16_t oldContentOffset=filenameOffset+oldFilenameLen+1;
+	uint16_t newContentOffset=filenameOffset+newFilenameLen+1;
+	if (newContentOffset>oldContentOffset) {
+		for(uint16_t i=contentLen; i>0; --i)
+			miniFsWriteByte(fs, newContentOffset+i-1, miniFsReadByte(fs, oldContentOffset+i-1));
+	} else if (newContentOffset<oldContentOffset) {
+		for(uint16_t i=0; i<contentLen; ++i)
+			miniFsWriteByte(fs, newContentOffset+i, miniFsReadByte(fs, oldContentOffset+i));
+	}
+
+	// Write new name
+	miniFsWrite(fs, filenameOffset, (const uint8_t *)newFilename, newFilenameLen+1);
+
+	// Shorter name? Reduce stored length and size (longer names were handled by the resize above)
+	if (newFilenameLen<oldFilenameLen) {
+		uint16_t newTotalLen=miniFsGetFileTotalLengthFromBaseOffset(fs, baseOffset)-(oldFilenameLen-newFilenameLen);
+		miniFsSetFileTotalLengthForIndex(fs, index, newTotalLen);
+		miniFsSetFileSizeFactorForIndex(fs, index, miniFsGetSizeFactorForTotalLength(newTotalLen));
+	}
 
 	assert(miniFsIsConsistent(fs));
 	return true;

@@ -1,0 +1,26 @@
+RENAME(2) - System Calls
+
+NAME
+      rename - move a file within its volume
+
+SYNOPSIS
+      r0 - id=279
+      r1 - old path
+      r2 - new path
+
+DESCRIPTION
+      Renames the file at old path to new path, without copying its data
+      (either path may be relative to the working directory). Both paths
+      must be in the same volume: the same MiniFs volume (e.g. /tmp or
+      /home), or the same FAT volume, where directories can be moved too,
+      between any directories. On FAT the new name must be a valid 8.3 name.
+
+      Fails if new path exists, if new path is within old path, or if old
+      path or anything below it is open (by any process), or is a device
+      file such as a mount point.
+
+RETURN VALUE
+      1 on success, 0 on failure.
+
+SEE ALSO
+      mv(1)

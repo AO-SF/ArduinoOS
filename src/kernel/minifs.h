@@ -40,6 +40,7 @@ void miniFsUnmount(MiniFs *fs);
 
 bool miniFsGetReadOnly(const MiniFs *fs);
 uint16_t miniFsGetTotalSize(const MiniFs *fs); // Total size available for whole file system (including metadata)
+uint16_t miniFsGetFreeSpace(const MiniFs *fs); // Space not used by the header or any file (in total - it may be split between several gaps)
 
 bool miniFsGetChildN(const MiniFs *fs, unsigned childNum, char childPath[MiniFsPathMax]); // n<MINIFSMAXFILES, gaps
 uint8_t miniFsGetChildCount(const MiniFs *fs);
@@ -58,6 +59,7 @@ uint16_t miniFsFileGetSize(const MiniFs *fs, const char *filename);
 
 bool miniFsFileCreate(MiniFs *fs, const char *filename, uint16_t size);
 bool miniFsFileDelete(MiniFs *fs, const char *filename);
+bool miniFsFileRename(MiniFs *fs, const char *oldFilename, const char *newFilename); // fails if newFilename exists already
 
 bool miniFsFileResize(MiniFs *fs, const char *filename, uint16_t newSize);
 

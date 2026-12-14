@@ -107,6 +107,9 @@ bool kernelFsDeviceFileIsInUse(const char *mountPoint); // true if the device it
 // File functions -including directories (all paths are expected to be valid and normalised)
 ////////////////////////////////////////////////////////////////////////////////
 
+bool kernelFsGetVolumeN(unsigned n, char mountPoint[KernelFsPathMax], bool *writable); // gives the mount point of the nth MiniFs or FAT volume, returning false if there are fewer volumes
+bool kernelFsGetVolumeSpace(const char *path, uint32_t *total, uint32_t *free); // gives the size and free space (in bytes) of the volume containing path
+
 bool kernelFsFileExists(const char *path);
 bool kernelFsFileExistsKStr(KStr path);
 bool kernelFsFileIsOpen(const char *path);
@@ -124,6 +127,7 @@ bool kernelFsFileCreate(const char *path);
 bool kernelFsFileCreateWithSize(const char *path, KernelFsFileOffset size);
 bool kernelFsDirectoryCreate(const char *path); // only supported within FAT volumes (MiniFs has no sub-directories)
 bool kernelFsFileDelete(const char *path); // fails if file is open, or path is a non-empty directory (can remove devices files also, unmounting as required)
+bool kernelFsFileRename(const char *oldPath, const char *newPath); // moves a file (or a directory, on FAT) within its volume - fails if newPath exists, either path is in a different volume, or anything at or below oldPath is open
 
 bool kernelFsFileFlush(const char *path);
 

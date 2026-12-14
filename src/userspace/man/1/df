@@ -1,0 +1,25 @@
+DF(1) - User Commands
+
+NAME
+      df - show free space on volumes
+
+SYNOPSIS
+      df [-a] [PATH...]
+
+DESCRIPTION
+      Shows the size, used space and free space, in bytes, of each writable
+      volume (such as /tmp, /etc, /home and any mounted SD card), or of every
+      volume including the read-only built-in ones with -a. Given paths, shows
+      the volume containing each instead.
+
+      /tmp holds every process's memory as well as temporary files and pipes,
+      so its free space limits how many programs can run at once.
+
+      Counting the free space on a large FAT volume reads its whole FAT, which
+      can take several seconds (about 7 for a 2 GB SD card).
+
+EXIT STATUS
+      0 on success, 1 if any path is not within a volume.
+
+SEE ALSO
+      getvolumespace(2)
