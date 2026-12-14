@@ -269,7 +269,7 @@ void kernelShutdownBegin(void) {
 
 	// Send suicide signals to all process except init
 	kernelSetState(KernelStateShuttingDownWaitAll);
-	kernelLog(LogTypeInfo, kstrP("shutdown request, sending suicide signal to all processes except init\n"));
+	kernelLog(LogTypeInfo, kstrP("shutdown: sending suicide signal to all but init\n"));
 
 	for(ProcManPid pid=1; pid<ProcManPidMax; ++pid) {
 		if (!procManProcessExists(pid))
@@ -366,16 +366,16 @@ void kernelShutdownNext(void) {
 			break;
 		}
 	if (late) {
-		kernelLog(LogTypeInfo, kstrP("shutdown request, killing processes (except init) which did not commit suicide soon enough\n"));
+		kernelLog(LogTypeInfo, kstrP("shutdown: killing processes (but init) which did not exit in time\n"));
 		for(ProcManPid pid=1; pid<ProcManPidMax; ++pid)
 			if (procManProcessExists(pid))
 				procManProcessKill(pid, ProcManExitStatusKilled, NULL);
 	} else
-		kernelLog(LogTypeInfo, kstrP("shutdown request, all processes (except init) committed suicide soon enough\n"));
+		kernelLog(LogTypeInfo, kstrP("shutdown: all processes (but init) exited in time\n"));
 
 	// Send suicide signal to init
 	kernelSetState(KernelStateShuttingDownWaitInit);
-	kernelLog(LogTypeInfo, kstrP("shutdown request, sending suicide signal to init\n"));
+	kernelLog(LogTypeInfo, kstrP("shutdown: sending suicide signal to init\n"));
 	procManProcessSendSignal(0, BytecodeSignalIdSuicide);
 }
 

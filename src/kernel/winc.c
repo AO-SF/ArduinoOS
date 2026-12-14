@@ -369,7 +369,7 @@ uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, ui
 	uint8_t ip[4];
 	bool isIp=wincParseIp(host, ip);
 	if (!isIp && wincDnsBusy(winc)) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not open socket - another DNS lookup is in progress\n"));
+		kernelLog(LogTypeInfo, kstrP("winc: could not open socket - DNS lookup already running\n"));
 		return WincSocketInvalid;
 	}
 
@@ -704,7 +704,7 @@ bool wincStartFirmware(Winc *winc) {
 	winc->firmwareVersion=(value&0xFFFF);
 	uint16_t minDriverVersion=(value>>16);
 	if (minDriverVersion>WincDriverVersion)
-		kernelLog(LogTypeWarning, kstrP("winc: firmware %u.%u.%u needs driver %u.%u.%u or later (we are %u.%u.%u), it may not work\n"), winc->firmwareVersion>>8, (winc->firmwareVersion>>4)&15, winc->firmwareVersion&15, minDriverVersion>>8, (minDriverVersion>>4)&15, minDriverVersion&15, WincDriverVersion>>8, (WincDriverVersion>>4)&15, WincDriverVersion&15);
+		kernelLog(LogTypeWarning, kstrP("winc: firmware %u.%u.%u needs driver %u.%u.%u+ (not %u.%u.%u), may not work\n"), winc->firmwareVersion>>8, (winc->firmwareVersion>>4)&15, winc->firmwareVersion&15, minDriverVersion>>8, (minDriverVersion>>4)&15, minDriverVersion&15, WincDriverVersion>>8, (WincDriverVersion>>4)&15, WincDriverVersion&15);
 
 	return true;
 }
@@ -875,7 +875,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 					socket->port=(((uint16_t)data[2])<<8)|data[3];
 					memcpy(socket->ip, data+4, 4);
 					socket->state=WincSocketStateConnected;
-					kernelLog(LogTypeInfo, kstrP("winc: socket %u accepted connection from %u.%u.%u.%u as socket %u\n"), listenerIndex, data[4], data[5], data[6], data[7], (uint8_t)(socket-sockets->sockets));
+					kernelLog(LogTypeInfo, kstrP("winc: socket %u accepted %u.%u.%u.%u as socket %u\n"), listenerIndex, data[4], data[5], data[6], data[7], (uint8_t)(socket-sockets->sockets));
 					if (clashMovable) {
 						clash->moduleId=WincSocketInvalid;
 						clash->moduleId=wincSocketPickModuleId(winc, false);
@@ -1086,7 +1086,7 @@ bool wincSocketsAlloc(Winc *winc) {
 		return true;
 	winc->sockets=malloc(sizeof(WincSockets));
 	if (winc->sockets==NULL) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not allocate socket table - out of memory\n"));
+		kernelLog(LogTypeWarning, kstrP("winc: no RAM for socket table\n"));
 		return false;
 	}
 	memset(winc->sockets, 0, sizeof(WincSockets));

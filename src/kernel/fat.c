@@ -212,19 +212,19 @@ bool fatMountSafe(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 	// Verify two magic bytes at end of first block
 	uint8_t byte;
 	if (fatRead(fs, 510, &byte, 1)!=1) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: could not read first magic byte at addr 510\n"));
+		kernelLog(LogTypeWarning, kstrP("fatMount: could not read magic byte 510\n"));
 		goto error;
 	}
 	if (byte!=0x55) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: bad first magic byte value 0x%02X at addr 510 (expecting 0x%02X)\n"), byte, 0x55);
+		kernelLog(LogTypeWarning, kstrP("fatMount: magic byte 510 is 0x%02X, not 0x%02X\n"), byte, 0x55);
 		goto error;
 	}
 	if (fatRead(fs, 511, &byte, 1)!=1) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: could not read second magic byte at addr 511\n"));
+		kernelLog(LogTypeWarning, kstrP("fatMount: could not read magic byte 511\n"));
 		goto error;
 	}
 	if (byte!=0xAA) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: bad second magic byte value 0x%02X at addr 511 (expecting 0x%02X)\n"), byte, 0xAA);
+		kernelLog(LogTypeWarning, kstrP("fatMount: magic byte 511 is 0x%02X, not 0x%02X\n"), byte, 0xAA);
 		goto error;
 	}
 
@@ -272,7 +272,7 @@ void fatDebug(const Fat *fs) {
 	error|=!fatReadBpbSecPerClus(fs, &bpbSecPerClus);
 
 	if (error)
-		kernelLog(LogTypeInfo, kstrP("	(warning: error during reading, following data may be inaccurate)\n"));
+		kernelLog(LogTypeInfo, kstrP("	(read error, data below may be wrong)\n"));
 
 	// Calculate further info
 	if (bpbBytsPerSec==0 || bpbSecPerClus==0) {
@@ -700,7 +700,7 @@ bool fatCreateEntry(const Fat *fs, KStr path, uint8_t attributes, uint32_t *entr
 	uint8_t entry[32];
 	memset(entry, 0, sizeof(entry));
 	if (!fatMakeShortName(name, entry, &entry[12])) {
-		kernelLog(LogTypeWarning, kstrP("fat create: name '%s' is not a valid 8.3 name (long names are not supported for new files)\n"), name);
+		kernelLog(LogTypeWarning, kstrP("fat create: '%s' is not an 8.3 name (new long names unsupported)\n"), name);
 		return false;
 	}
 

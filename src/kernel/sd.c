@@ -57,7 +57,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 
 	// Attempt to grab SPI bus lock
 	if (!sdLock(card)) {
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: could not grab SPI bus lock (slaveSelectPin=%u)\n"), slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sd init failed: could not grab SPI bus lock (CS %u)\n"), slaveSelectPin);
 		return SdInitResultSpiLockFail;
 	}
 
@@ -80,7 +80,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 	sdWriteCommand(0x40, 0x00, 0x00, 0x00, 0x00, 0x95, 0xFF);
 	responseByte=sdWaitForResponse(16);
 	if (responseByte!=0x01) {
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD0 (software reset) bad response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sd init failed: CMD0 (reset) bad response %u (CS %u)\n"), responseByte, slaveSelectPin);
 		result=SdInitResultCouldNotReset;
 		goto error;
 	}
@@ -97,7 +97,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 		// until we get either 0x00 indicating SD version 1, or something other than 0x01.
 		// In the latter case try sending CMD1, looking for 0x00, retrying on 0x01, and giving up otherwise.
 
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD8 (check voltage range) unhandled response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sd init failed: CMD8 (voltage) unhandled response %u (CS %u)\n"), responseByte, slaveSelectPin);
 		result=SdInitResultUnsupportedCard;
 		goto error;
 	}
@@ -113,7 +113,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 	// Check if argument was passed back properly.
 	if (responseR7[0]!=0x00 || responseR7[1]!=0x00 || responseR7[2]!=0x01 || responseR7[3]!=0xAA) {
 		// Bad card
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD8 (check voltage range) bad echo response 0x%02X%02X%02X%02X (slaveSelectPin=%u)\n"), responseR7[0], responseR7[1], responseR7[2], responseR7[3], slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sd init failed: CMD8 (voltage) bad echo response 0x%02X%02X%02X%02X (CS %u)\n"), responseR7[0], responseR7[1], responseR7[2], responseR7[3], slaveSelectPin);
 		result=SdInitResultBadCard;
 		goto error;
 	}
@@ -127,12 +127,12 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 		sdWriteDummyBytes();
 		if (responseByte==0x05) {
 			// Old card - unsupported, use CMD1 similar to case above.
-			kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD55 (ACMD prefix) unhandled response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+			kernelLog(LogTypeWarning, kstrP("sd init failed: CMD55 unhandled response %u (CS %u)\n"), responseByte, slaveSelectPin);
 			result=SdInitResultUnsupportedCard;
 			goto error;
 		} else if (responseByte!=0x01) {
 			// Bad response
-			kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD55 (ACMD prefix) bad response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+			kernelLog(LogTypeWarning, kstrP("sd init failed: CMD55 bad response %u (CS %u)\n"), responseByte, slaveSelectPin);
 			result=SdInitResultBadCard;
 			goto error;
 		}
@@ -148,7 +148,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 			break; // success
 		else {
 			// Bad card
-			kernelLog(LogTypeWarning, kstrP("sdInit failed: ACMD41 (SDC init) bad response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+			kernelLog(LogTypeWarning, kstrP("sd init failed: ACMD41 bad response %u (CS %u)\n"), responseByte, slaveSelectPin);
 			result=SdInitResultBadCard;
 			goto error;
 		}
@@ -156,7 +156,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 
 	if (i==1024) {
 		// Timeout - bad card
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD55+ACMD41 (SDC init) timeout, last response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sd init failed: CMD55+ACMD41 timeout, last response %u (CS %u)\n"), responseByte, slaveSelectPin);
 		result=SdInitResultBadCard;
 		goto error;
 	}
@@ -170,7 +170,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 	if (responseByte!=0x00) {
 		// All cards should support this
 		sdWriteDummyBytes();
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD58 (read OCR) bad response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sd init failed: CMD58 (OCR) bad response %u (CS %u)\n"), responseByte, slaveSelectPin);
 		result=SdInitResultBadCard;
 		goto error;
 	}
@@ -197,7 +197,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 		sdWriteDummyBytes();
 		if (responseByte!=0x00) {
 			// All cards should support this
-			kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD16 (set block size) bad response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+			kernelLog(LogTypeWarning, kstrP("sd init failed: CMD16 (block size) bad response %u (CS %u)\n"), responseByte, slaveSelectPin);
 			result=SdInitResultBadCard;
 			goto error;
 		}
@@ -209,14 +209,14 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 	sdWriteDummyBytes();
 	if (responseByte!=0x00) {
 		// All cards should support this
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD9 (read CSD) bad response %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sd init failed: CMD9 (CSD) bad response %u (CS %u)\n"), responseByte, slaveSelectPin);
 		result=SdInitResultBadCard;
 		goto error;
 	}
 
 	responseByte=sdWaitForResponse(1024); // read data token
 	if (responseByte!=0xFE) {
-		kernelLog(LogTypeWarning, kstrP("sdInit failed: CMD9 (read CSD) bad data token %u (slaveSelectPin=%u)\n"), responseByte, slaveSelectPin);
+		kernelLog(LogTypeWarning, kstrP("sd init failed: CMD9 (CSD) bad data token %u (CS %u)\n"), responseByte, slaveSelectPin);
 		result=SdInitResultBadCard;
 		goto error;
 	}
@@ -232,7 +232,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 			responseByte=sdSpiTransfer(0xFF); // read data byte  5 [ 80: 87]
 			uint8_t readBlLen=(responseByte&0x0F);
 			if (readBlLen<SdBlockSizeBits-2) {
-				kernelLog(LogTypeWarning, kstrP("sdInit failed: CSD 1.0 unsupported READ_BL_LEN value %u (slaveSelectPin=%u)\n"), readBlLen, slaveSelectPin);
+				kernelLog(LogTypeWarning, kstrP("sd init failed: CSD 1.0 unsupported READ_BL_LEN value %u (CS %u)\n"), readBlLen, slaveSelectPin);
 				result=SdInitResultBadCard;
 				goto error;
 			}
@@ -262,7 +262,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 			responseByte=sdSpiTransfer(0xFF); // read data byte  5 [ 80: 87]
 			uint8_t readBlLen=(responseByte&0x0F);
 			if (readBlLen!=SdBlockSizeBits) {
-				kernelLog(LogTypeWarning, kstrP("sdInit failed: CSD 2.0 READ_BL_LEN value %u (slaveSelectPin=%u)\n"), readBlLen, slaveSelectPin);
+				kernelLog(LogTypeWarning, kstrP("sd init failed: CSD 2.0 READ_BL_LEN value %u (CS %u)\n"), readBlLen, slaveSelectPin);
 				result=SdInitResultBadCard;
 				goto error;
 			}
@@ -290,7 +290,7 @@ SdInitResult sdInit(SdCard *card, uint8_t slaveSelectPin, uint8_t mosiPin, uint8
 			card->blockCount=(csdVersion2CSize+1)*1024;
 		} break;
 		default: {
-			kernelLog(LogTypeWarning, kstrP("sdInit failed: bad CSD version %u (slaveSelectPin=%u)\n"), csdVersion, slaveSelectPin);
+			kernelLog(LogTypeWarning, kstrP("sd init failed: bad CSD version %u (CS %u)\n"), csdVersion, slaveSelectPin);
 			result=SdInitResultBadCard;
 			goto error;
 		} break;
