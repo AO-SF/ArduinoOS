@@ -201,6 +201,7 @@ bool procManPrefetchDataReadByte(ProcManPrefetchData *pd, ProcManProcess *proces
 ProcManProcess *procManGetProcessByPid(ProcManPid pid);
 ProcManPid procManGetPidFromProcess(const ProcManProcess *process);
 const char *procManGetExecPathFromProcess(const ProcManProcess *process);
+void procManLogKilling(const ProcManProcess *process, KStr what) __attribute__((noinline)); // logs 'WHAT, process N (PATH), killing' as a warning (one call instead of ~90 copies of the format's tail and arguments saved ~3 KB of flash)
 
 ProcManPid procManFindUnusedPid(void);
 
@@ -897,6 +898,15 @@ const char *procManGetExecPathFromProcess(const ProcManProcess *process) {
 		return NULL;
 	kstrStrcpy(procManScratchBufPath2, kernelFsGetFilePath(process->progmemFd));
 	return procManScratchBufPath2;
+}
+
+void procManLogKilling(const ProcManProcess *process, KStr what) {
+	if (LogLevelWarning<kernelLogGetLevel()) {
+		kstrFree(&what);
+		return;
+	}
+	kernelLog(LogTypeWarning, what);
+	kernelLogAppend(LogTypeWarning, kstrP(", process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
 }
 
 ProcManPid procManFindUnusedPid(void) {
@@ -1844,7 +1854,7 @@ bool procManProcessExecInstructionMemory(ProcManProcess *process, ProcManProcess
 	switch(info->d.memory.type) {
 		case BytecodeInstructionMemoryTypeStore8:
 			if (!procManProcessMemoryWriteByte(process, procData, procData->regs[info->d.memory.destReg], procData->regs[info->d.memory.srcReg])) {
-				kernelLog(LogTypeWarning, kstrP("failed during store8 instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during store8 instruction execution"));
 				return false;
 			}
 			return true;
@@ -1852,7 +1862,7 @@ bool procManProcessExecInstructionMemory(ProcManProcess *process, ProcManProcess
 		case BytecodeInstructionMemoryTypeLoad8: {
 			uint8_t value;
 			if (!procManProcessMemoryReadByte(process, procData, procData->regs[info->d.memory.srcReg], &value)) {
-				kernelLog(LogTypeWarning, kstrP("failed during load8 instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during load8 instruction execution"));
 				return false;
 			}
 			procData->regs[info->d.memory.destReg]=value;
@@ -1900,7 +1910,7 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 		break;
 		case BytecodeInstructionAluTypeDiv:
 			if (opB==0) {
-				kernelLog(LogTypeWarning, kstrP("division by zero, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("division by zero"));
 				return false;
 			}
 			procData->regs[info->d.alu.destReg]=opA/opB;
@@ -1971,7 +1981,7 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 				case BytecodeInstructionAluExtraTypeStore16: {
 					BytecodeWord destAddr=procData->regs[info->d.alu.destReg];
 					if (!procManProcessMemoryWriteWord(process, procData, destAddr, opA)) {
-						kernelLog(LogTypeWarning, kstrP("failed during store16 instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+						procManLogKilling(process, kstrP("failed during store16 instruction execution"));
 						return false;
 					}
 					return true;
@@ -1979,7 +1989,7 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 				case BytecodeInstructionAluExtraTypeLoad16: {
 					BytecodeWord srcAddr=procData->regs[info->d.alu.opAReg];
 					if (!procManProcessMemoryReadWord(process, procData, srcAddr, &procData->regs[info->d.alu.destReg])) {
-						kernelLog(LogTypeWarning, kstrP("failed during load16 instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+						procManLogKilling(process, kstrP("failed during load16 instruction execution"));
 						return false;
 					}
 					return true;
@@ -1987,7 +1997,7 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 				case BytecodeInstructionAluExtraTypePush16: {
 					BytecodeWord destAddr=procData->regs[info->d.alu.destReg];
 					if (!procManProcessMemoryWriteWord(process, procData, destAddr, opA)) {
-						kernelLog(LogTypeWarning, kstrP("failed during push16 instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+						procManLogKilling(process, kstrP("failed during push16 instruction execution"));
 						return false;
 					}
 					procData->regs[info->d.alu.destReg]+=2;
@@ -1997,7 +2007,7 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 					procData->regs[info->d.alu.opAReg]-=2;
 					BytecodeWord srcAddr=procData->regs[info->d.alu.opAReg];
 					if (!procManProcessMemoryReadWord(process, procData, srcAddr, &procData->regs[info->d.alu.destReg])) {
-						kernelLog(LogTypeWarning, kstrP("failed during load16 instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+						procManLogKilling(process, kstrP("failed during load16 instruction execution"));
 						return false;
 					}
 					return true;
@@ -2005,7 +2015,7 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 				case BytecodeInstructionAluExtraTypeCall: {
 					// Push return address
 					if (!procManProcessMemoryWriteWord(process, procData, opA, procData->regs[BytecodeRegisterIP])) {
-						kernelLog(LogTypeWarning, kstrP("failed during call instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+						procManLogKilling(process, kstrP("failed during call instruction execution"));
 						return false;
 					}
 					procData->regs[info->d.alu.opAReg]+=2;
@@ -2018,12 +2028,12 @@ bool procManProcessExecInstructionAlu(ProcManProcess *process, ProcManProcessPro
 				case BytecodeInstructionAluExtraTypeXchg8: {
 					uint8_t memValue;
 					if (!procManProcessMemoryReadByte(process, procData, procData->regs[info->d.alu.destReg], &memValue)) {
-						kernelLog(LogTypeWarning, kstrP("failed during xchg8 instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+						procManLogKilling(process, kstrP("failed during xchg8 instruction execution"));
 						return false;
 					}
 					uint8_t regValue=(procData->regs[info->d.alu.opAReg] & 0xFF);
 					if (!procManProcessMemoryWriteByte(process, procData, procData->regs[info->d.alu.destReg], regValue)) {
-						kernelLog(LogTypeWarning, kstrP("failed during xchg8 instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+						procManLogKilling(process, kstrP("failed during xchg8 instruction execution"));
 						return false;
 					}
 					procData->regs[info->d.alu.opAReg]=memValue;
@@ -2063,7 +2073,7 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 			return procManProcessExecSyscallInstruction(process, procData, prefetchData, exitStatus); // (normally handled by procManProcessExecInstruction before getting here)
 		break;
 		case BytecodeInstructionMiscTypeIllegal:
-			kernelLog(LogTypeWarning, kstrP("illegal instruction, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+			procManLogKilling(process, kstrP("illegal instruction"));
 			return false;
 		break;
 		case BytecodeInstructionMiscTypeClearInstructionCache:
@@ -2085,7 +2095,7 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 		case BytecodeInstructionMiscTypeLoad8Abs: {
 			uint8_t value;
 			if (!procManProcessMemoryReadByte(process, procData, info->d.misc.d.abs.addr, &value)) {
-				kernelLog(LogTypeWarning, kstrP("failed during load8 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during load8 (absolute) instruction execution"));
 				return false;
 			}
 			procData->regs[info->d.misc.d.abs.reg]=value;
@@ -2093,21 +2103,21 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 		} break;
 		case BytecodeInstructionMiscTypeLoad16Abs:
 			if (!procManProcessMemoryReadWord(process, procData, info->d.misc.d.abs.addr, &procData->regs[info->d.misc.d.abs.reg])) {
-				kernelLog(LogTypeWarning, kstrP("failed during load16 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during load16 (absolute) instruction execution"));
 				return false;
 			}
 			return true;
 		break;
 		case BytecodeInstructionMiscTypeStore8Abs:
 			if (!procManProcessMemoryWriteByte(process, procData, info->d.misc.d.abs.addr, procData->regs[info->d.misc.d.abs.reg])) {
-				kernelLog(LogTypeWarning, kstrP("failed during store8 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during store8 (absolute) instruction execution"));
 				return false;
 			}
 			return true;
 		break;
 		case BytecodeInstructionMiscTypeStore16Abs:
 			if (!procManProcessMemoryWriteWord(process, procData, info->d.misc.d.abs.addr, procData->regs[info->d.misc.d.abs.reg])) {
-				kernelLog(LogTypeWarning, kstrP("failed during store16 (absolute) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during store16 (absolute) instruction execution"));
 				return false;
 			}
 			return true;
@@ -2121,7 +2131,7 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 			// Push return address then jump
 			BytecodeWord ip=procData->regs[BytecodeRegisterIP];
 			if (!procManProcessMemoryWriteWord(process, procData, procData->regs[BytecodeRegisterSP], ip)) {
-				kernelLog(LogTypeWarning, kstrP("failed during call (relative) instruction execution, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during call (relative) instruction execution"));
 				return false;
 			}
 			procData->regs[BytecodeRegisterSP]+=2;
@@ -2138,12 +2148,12 @@ STATICASSERT(kernelRemountCopyBufferSize<=256); // this is for the kernelRemount
 bool procManProcessExecSyscallExec(ProcManProcess *process, ProcManProcessProcData *procData) {
 	if (procData->regs[0]==BytecodeSyscallIdExec) {
 		if (!procManProcessExec(process, procData)) {
-			kernelLog(LogTypeWarning, kstrP("failed during exec syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+			procManLogKilling(process, kstrP("failed during exec syscall"));
 			return false;
 		}
 	} else {
 		if (!procManProcessExec2(process, procData)) {
-			kernelLog(LogTypeWarning, kstrP("failed during exec2 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+			procManLogKilling(process, kstrP("failed during exec2 syscall"));
 			return false;
 		}
 	}
@@ -2213,7 +2223,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (qProcess!=NULL) {
 				const char *execPath=procManGetExecPathFromProcess(qProcess);
 				if (!procManProcessMemoryWriteStr(process, procData, bufAddr, execPath)) {
-					kernelLog(LogTypeWarning, kstrP("failed during getpidpath syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during getpidpath syscall"));
 					return false;
 				}
 				procData->regs[0]=1;
@@ -2252,7 +2262,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				char str[8];
 				kstrStrcpy(str, kstr);
 				if (!procManProcessMemoryWriteStr(process, procData, bufAddr, str)) {
-					kernelLog(LogTypeWarning, kstrP("failed during getpidstate syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during getpidstate syscall"));
 					return false;
 				}
 				procData->regs[0]=1;
@@ -2271,7 +2281,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				else
 					value=0;
 				if (!procManProcessMemoryWriteWord(process, procData, bufAddr, value)) {
-					kernelLog(LogTypeWarning, kstrP("failed during getallcpucounts syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during getallcpucounts syscall"));
 					return false;
 				}
 				bufAddr+=2;
@@ -2372,7 +2382,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Otherwise read as normal (stopping before we would block)
 			if (!procManProcessRead(process, procData)) {
-				kernelLog(LogTypeWarning, kstrP("failed during read syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during read syscall"));
 				return false;
 			}
 
@@ -2401,7 +2411,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Otherwise write as normal (waiting if we would block part way through)
 			process->stateData.waitingWrite.written=0;
 			if (!procManProcessWrite(process, procData)) {
-				kernelLog(LogTypeWarning, kstrP("failed during write syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during write syscall"));
 				return false;
 			}
 
@@ -2420,7 +2430,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read path from user space
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during open syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during open syscall, could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2435,7 +2445,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during mkdir syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during mkdir syscall, could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2447,7 +2457,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdRename: {
 			// (paths go in scratch buffers, to keep this function's stack frame small)
 			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0) || !procManProcessMemoryReadPathAbs(process, procData, procData->regs[2], procManScratchBufPath1)) {
-				kernelLog(LogTypeWarning, kstrP("failed during rename syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during rename syscall, could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(procManScratchBufPath0);
@@ -2464,7 +2474,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				return true;
 			}
 			if (!procManProcessMemoryWriteStr(process, procData, procData->regs[2], procManScratchBufPath0)) {
-				kernelLog(LogTypeWarning, kstrP("failed during getvolumen syscall, could not write path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during getvolumen syscall, could not write path"));
 				return false;
 			}
 			procData->regs[0]=(writable ? 2 : 1);
@@ -2473,7 +2483,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 		case BytecodeSyscallIdGetVolumeSpace: {
 			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0)) {
-				kernelLog(LogTypeWarning, kstrP("failed during getvolumespace syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during getvolumespace syscall, could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(procManScratchBufPath0);
@@ -2484,7 +2494,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				return true;
 			}
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, procData->regs[2], total) || !procManProcessMemoryWriteDoubleWord(process, procData, procData->regs[2]+4, free)) {
-				kernelLog(LogTypeWarning, kstrP("failed during getvolumespace syscall, could not write result, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during getvolumespace syscall, could not write result"));
 				return false;
 			}
 			procData->regs[0]=1;
@@ -2506,12 +2516,12 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			char path[KernelFsPathMax];
 			uint8_t firstChar;
 			if (!procManProcessMemoryReadByte(process, procData, pathAddr, &firstChar)) {
-				kernelLog(LogTypeWarning, kstrP("failed during openat syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during openat syscall, could not read path"));
 				return false;
 			}
 			if (firstChar=='/') {
 				if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
-					kernelLog(LogTypeWarning, kstrP("failed during openat syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during openat syscall, could not read path"));
 					return false;
 				}
 			} else {
@@ -2529,7 +2539,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 				// Append relative path
 				if (!procManProcessMemoryReadPathAppend(process, procData, pathAddr, path)) {
-					kernelLog(LogTypeWarning, kstrP("failed during openat syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during openat syscall, could not read path"));
 					return false;
 				}
 			}
@@ -2603,7 +2613,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-					kernelLog(LogTypeWarning, kstrP("failed during resizefile syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during resizefile syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2623,7 +2633,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during getfilelen syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during getfilelen syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2674,7 +2684,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during isdir syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during isdir syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2687,7 +2697,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during fileexists syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during fileexists syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2700,7 +2710,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during delete syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during delete syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2721,7 +2731,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read (this may enter a waiting state if the fd is a character device with no data yet)
 			process->stateData.waitingReadLine.done=0;
 			if (!procManProcessReadLine(process, procData)) {
-				kernelLog(LogTypeWarning, kstrP("failed during readline syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during readline syscall"));
 				return false;
 			}
 
@@ -2748,7 +2758,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Otherwise read as normal (stopping before we would block)
 			if (!procManProcessRead32(process, procData)) {
-				kernelLog(LogTypeWarning, kstrP("failed during read32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during read32 syscall"));
 				return false;
 			}
 
@@ -2777,7 +2787,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Otherwise write as normal (waiting if we would block part way through)
 			process->stateData.waitingWrite.written=0;
 			if (!procManProcessWrite32(process, procData)) {
-				kernelLog(LogTypeWarning, kstrP("failed during write32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during write32 syscall"));
 				return false;
 			}
 
@@ -2790,14 +2800,14 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-					kernelLog(LogTypeWarning, kstrP("failed during resizefile32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during resizefile32 syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
 
 			KernelFsFileOffset newSize;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, newSizePtr, &newSize)) {
-					kernelLog(LogTypeWarning, kstrP("failed during resizefile32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during resizefile32 syscall"));
 				return false;
 			}
 
@@ -2817,14 +2827,14 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during getfilelen32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during getfilelen32 syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
 
 			BytecodeDoubleWord size=(kernelFsPathIsValid(path) ? kernelFsFileGetLen(path) : 0);
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, size)) {
-				kernelLog(LogTypeWarning, kstrP("failed during getfilelen32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during getfilelen32 syscall"));
 				return false;
 			}
 
@@ -2838,7 +2848,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Grab path
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during append syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during append syscall, could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2909,7 +2919,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Grab path
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				kernelLog(LogTypeWarning, kstrP("failed during flush syscall, could not read path, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during flush syscall, could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2996,7 +3006,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			BytecodeDoubleWord result=(ktimeGetMonotonicMs()/1000);
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, result)) {
-				kernelLog(LogTypeWarning, kstrP("failed during timemonotonic32s syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during timemonotonic32s syscall"));
 				return false;
 			}
 			return true;
@@ -3006,7 +3016,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			BytecodeDoubleWord result=ktimeGetMonotonicMs();
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, result)) {
-				kernelLog(LogTypeWarning, kstrP("failed during timemonotonic32ms syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during timemonotonic32ms syscall"));
 				return false;
 			}
 			return true;
@@ -3016,7 +3026,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			BytecodeDoubleWord result=ktimeGetRealMs()/1000;
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, result)) {
-				kernelLog(LogTypeWarning, kstrP("failed during timereal32s syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during timereal32s syscall"));
 				return false;
 			}
 			return true;
@@ -3028,7 +3038,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			BytecodeDoubleWord srcTime;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, srcTimePtr, &srcTime)) {
-				kernelLog(LogTypeWarning, kstrP("failed during timetodate32s syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during timetodate32s syscall"));
 				return false;
 			}
 
@@ -3044,7 +3054,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			    !procManProcessMemoryWriteByte(process, procData, destDatePtr+4, date.hour) ||
 			    !procManProcessMemoryWriteByte(process, procData, destDatePtr+5, date.minute) ||
 			    !procManProcessMemoryWriteByte(process, procData, destDatePtr+6, date.second)) {
-				kernelLog(LogTypeWarning, kstrP("failed during timetodate32s syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during timetodate32s syscall"));
 				return false;
 			}
 
@@ -3078,11 +3088,11 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char devicePath[KernelFsPathMax], dirPath[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, devicePathAddr, devicePath)) {
-				kernelLog(LogTypeWarning, kstrP("failed during mount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during mount syscall"));
 				return false;
 			}
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
-				kernelLog(LogTypeWarning, kstrP("failed during mount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during mount syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(devicePath);
@@ -3099,7 +3109,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char dirPath[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
-				kernelLog(LogTypeWarning, kstrP("failed during mount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during mount syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(dirPath);
@@ -3258,11 +3268,11 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t dirPathAddr=procData->regs[3];
 
 			if (!procManProcessMemoryReadPathAbs(process, procData, newDevicePathAddr, newDevicePath)) {
-				kernelLog(LogTypeWarning, kstrP("failed during remount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during remount syscall"));
 				return false;
 			}
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
-				kernelLog(LogTypeWarning, kstrP("failed during remount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during remount syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(newDevicePath);
@@ -3286,7 +3296,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			while(1) {
 				uint8_t value;
 				if (!procManProcessMemoryReadByte(process, procData, strAddr, &value)) {
-					kernelLog(LogTypeWarning, kstrP("failed during strchr syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during strchr syscall"));
 					return false;
 				}
 
@@ -3309,7 +3319,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			while(1) {
 				uint8_t value;
 				if (!procManProcessMemoryReadByte(process, procData, procData->regs[0], &value)) {
-					kernelLog(LogTypeWarning, kstrP("failed during strchrnul syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during strchrnul syscall"));
 					return false;
 				}
 
@@ -3330,7 +3340,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Call common logic to do the move
 			if (!procManProcessMemmove(process, procData, destAddr, srcAddr, size)) {
-				kernelLog(LogTypeWarning, kstrP("failed during memmove syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during memmove syscall"));
 				return false;
 			}
 
@@ -3353,11 +3363,11 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 				// Read from two pointers
 				if (!procManProcessMemoryReadBlock(process, procData, p1Addr+i, ((uint8_t *)procManScratchBuf256)+0*chunkSize, chunkSize, true)) {
-					kernelLog(LogTypeWarning, kstrP("failed during memcmp syscall reading, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during memcmp syscall reading"));
 					return false;
 				}
 				if (!procManProcessMemoryReadBlock(process, procData, p2Addr+i, ((uint8_t *)procManScratchBuf256)+1*chunkSize, chunkSize, true)) {
-					kernelLog(LogTypeWarning, kstrP("failed during memcmp syscall reading, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during memcmp syscall reading"));
 					return false;
 				}
 
@@ -3380,7 +3390,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			while(1) {
 				uint8_t value;
 				if (!procManProcessMemoryReadByte(process, procData, strAddr, &value)) {
-					kernelLog(LogTypeWarning, kstrP("failed during strrchr syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during strrchr syscall"));
 					return false;
 				}
 
@@ -3407,11 +3417,11 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 				// Read from two pointers
 				if (!procManProcessMemoryReadStr(process, procData, p1Addr+i, ((char *)procManScratchBuf256)+0*chunkSize, chunkSize)) {
-					kernelLog(LogTypeWarning, kstrP("failed during strcmp syscall reading, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during strcmp syscall reading"));
 					return false;
 				}
 				if (!procManProcessMemoryReadStr(process, procData, p2Addr+i, ((char *)procManScratchBuf256)+1*chunkSize, chunkSize)) {
-					kernelLog(LogTypeWarning, kstrP("failed during strcmp syscall reading, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during strcmp syscall reading"));
 					return false;
 				}
 
@@ -3435,7 +3445,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			for(uint16_t i=0; i<size; ++i) {
 				uint8_t value;
 				if (!procManProcessMemoryReadByte(process, procData, dataAddr+i, &value)) {
-					kernelLog(LogTypeWarning, kstrP("failed during memchr syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+					procManLogKilling(process, kstrP("failed during memchr syscall"));
 					return false;
 				}
 
@@ -3514,7 +3524,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 
 			strreplaceerror:
-			kernelLog(LogTypeWarning, kstrP("failed during strreplace syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+			procManLogKilling(process, kstrP("failed during strreplace syscall"));
 			return false;
 		} break;
 		case ByteCodeSyscallIdPathNormalise: {
@@ -3537,7 +3547,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 
 			pathnormaliseerror:
-			kernelLog(LogTypeWarning, kstrP("failed during pathnormalise syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+			procManLogKilling(process, kstrP("failed during pathnormalise syscall"));
 			return false;
 
 			#undef scratchPath
@@ -3593,7 +3603,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char mountPoint[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
-				kernelLog(LogTypeWarning, kstrP("failed during hwdevicesdcardreadermount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during hwdevicesdcardreadermount syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(mountPoint);
@@ -3631,7 +3641,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char mountPoint[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
-				kernelLog(LogTypeWarning, kstrP("failed during hwdevicekeypadmount syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during hwdevicekeypadmount syscall"));
 				return false;
 			}
 			kernelFsPathNormalise(mountPoint);
@@ -3771,7 +3781,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32add16 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32add16 syscall"));
 				return false;
 			}
 
@@ -3780,7 +3790,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32add16 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32add16 syscall"));
 				return false;
 			}
 
@@ -3795,7 +3805,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeDoubleWord aValue, bValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
 			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32add32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32add32 syscall"));
 				return false;
 			}
 
@@ -3804,7 +3814,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32add32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32add32 syscall"));
 				return false;
 			}
 
@@ -3818,7 +3828,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32sub16 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32sub16 syscall"));
 				return false;
 			}
 
@@ -3827,7 +3837,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32sub16 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32sub16 syscall"));
 				return false;
 			}
 
@@ -3842,7 +3852,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeDoubleWord aValue, bValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
 			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32sub32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32sub32 syscall"));
 				return false;
 			}
 
@@ -3851,7 +3861,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32sub32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32sub32 syscall"));
 				return false;
 			}
 
@@ -3865,7 +3875,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32mul16 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32mul16 syscall"));
 				return false;
 			}
 
@@ -3874,7 +3884,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32mul16 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32mul16 syscall"));
 				return false;
 			}
 
@@ -3889,7 +3899,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeDoubleWord aValue, bValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
 			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32mul32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32mul32 syscall"));
 				return false;
 			}
 
@@ -3898,7 +3908,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32mul32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32mul32 syscall"));
 				return false;
 			}
 
@@ -3912,13 +3922,13 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32div16 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32div16 syscall"));
 				return false;
 			}
 
 			// Compute result
 			if (bValue==0) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32div16 syscall, divide by 0, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32div16 syscall, divide by 0"));
 				return false;
 			}
 
@@ -3927,7 +3937,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, quotient)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32div16 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32div16 syscall"));
 				return false;
 			}
 
@@ -3945,13 +3955,13 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeDoubleWord aValue, bValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
 			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32div32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32div32 syscall"));
 				return false;
 			}
 
 			// Compute result
 			if (bValue==0) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32div32 syscall, divide by 0, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32div32 syscall, divide by 0"));
 				return false;
 			}
 
@@ -3961,7 +3971,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Write results back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, quotient) ||
 			    !procManProcessMemoryWriteDoubleWord(process, procData, rPtr, remainder)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32div32 syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32div32 syscall"));
 				return false;
 			}
 
@@ -3975,7 +3985,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32shl syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32shl syscall"));
 				return false;
 			}
 
@@ -3984,7 +3994,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32shl syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32shl syscall"));
 				return false;
 			}
 
@@ -3998,7 +4008,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32shr syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32shr syscall"));
 				return false;
 			}
 
@@ -4007,7 +4017,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				kernelLog(LogTypeWarning, kstrP("failed during int32shr syscall, process %u (%s), killing\n"), procManGetPidFromProcess(process), procManGetExecPathFromProcess(process));
+				procManLogKilling(process, kstrP("failed during int32shr syscall"));
 				return false;
 			}
 

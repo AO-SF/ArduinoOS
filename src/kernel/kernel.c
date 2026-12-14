@@ -379,6 +379,21 @@ void kernelShutdownNext(void) {
 	procManProcessSendSignal(0, BytecodeSignalIdSuicide);
 }
 
+// Paths of the digital pin device files /dev/pin0-/dev/pin95 (pin numbers are below PinNB), one after another (each null terminated), added by kernelBoot for each valid pin
+#define KernelDevPinCount 96
+STATICASSERT(KernelDevPinCount==PinNB);
+static const char kernelDevPinPaths[] PROGMEM = "/dev/pin0\0/dev/pin1\0/dev/pin2\0/dev/pin3\0/dev/pin4\0/dev/pin5\0/dev/pin6\0/dev/pin7\0/dev/pin8\0/dev/pin9\0/dev/pin10\0/dev/pin11\0/dev/pin12\0/dev/pin13\0/dev/pin14\0/dev/pin15\0/dev/pin16\0/dev/pin17\0/dev/pin18\0/dev/pin19\0/dev/pin20\0/dev/pin21\0/dev/pin22\0/dev/pin23\0/dev/pin24\0/dev/pin25\0/dev/pin26\0/dev/pin27\0/dev/pin28\0/dev/pin29\0/dev/pin30\0/dev/pin31\0/dev/pin32\0/dev/pin33\0/dev/pin34\0/dev/pin35\0/dev/pin36\0/dev/pin37\0/dev/pin38\0/dev/pin39\0/dev/pin40\0/dev/pin41\0/dev/pin42\0/dev/pin43\0/dev/pin44\0/dev/pin45\0/dev/pin46\0/dev/pin47\0/dev/pin48\0/dev/pin49\0/dev/pin50\0/dev/pin51\0/dev/pin52\0/dev/pin53\0/dev/pin54\0/dev/pin55\0/dev/pin56\0/dev/pin57\0/dev/pin58\0/dev/pin59\0/dev/pin60\0/dev/pin61\0/dev/pin62\0/dev/pin63\0/dev/pin64\0/dev/pin65\0/dev/pin66\0/dev/pin67\0/dev/pin68\0/dev/pin69\0/dev/pin70\0/dev/pin71\0/dev/pin72\0/dev/pin73\0/dev/pin74\0/dev/pin75\0/dev/pin76\0/dev/pin77\0/dev/pin78\0/dev/pin79\0/dev/pin80\0/dev/pin81\0/dev/pin82\0/dev/pin83\0/dev/pin84\0/dev/pin85\0/dev/pin86\0/dev/pin87\0/dev/pin88\0/dev/pin89\0/dev/pin90\0/dev/pin91\0/dev/pin92\0/dev/pin93\0/dev/pin94\0/dev/pin95\0";
+STATICASSERT(sizeof(kernelDevPinPaths)==10*10+(KernelDevPinCount-10)*11+1);
+#ifdef ARDUINO
+typedef uint_farptr_t KernelDevPinPathAddr;
+#define KernelDevPinPathsAddr pgm_get_far_address(kernelDevPinPaths)
+#define kernelDevPinPathKStr(addr) kstrAllocProgmemRaw(addr)
+#else
+typedef const char *KernelDevPinPathAddr;
+#define KernelDevPinPathsAddr kernelDevPinPaths
+#define kernelDevPinPathKStr(addr) kstrAllocStatic((char *)(addr))
+#endif
+
 void kernelBoot(LogLevel logLevel) {
 	// Set logging level (default is warnings and errors)
 	kernelLogSetLevel(logLevel);
@@ -484,113 +499,18 @@ void kernelBoot(LogLevel logLevel) {
 		kernelLog(LogTypeWarning, kstrP("fs init failure: /dev\n"));
 
 	// ... optional pin device files
-#define ADDDEVDIGITALPIN(path,pinNum) (pinIsValid(pinNum) ? (pinsAdded+=kernelFsAddCharacterDeviceFile(kstrP(path), &kernelDevDigitalPinFsFunctor, (void *)(uintptr_t)(pinNum), false, true),++pinsTarget) : 0)
-
+// (a loop over a table of their paths, as one kstrP and call per pin cost ~7 KB of flash)
 	uint8_t pinsAdded=0, pinsTarget=0;
-	ADDDEVDIGITALPIN("/dev/pin0", 0);
-	ADDDEVDIGITALPIN("/dev/pin1", 1);
-	ADDDEVDIGITALPIN("/dev/pin2", 2);
-	ADDDEVDIGITALPIN("/dev/pin3", 3);
-	ADDDEVDIGITALPIN("/dev/pin4", 4);
-	ADDDEVDIGITALPIN("/dev/pin5", 5);
-	ADDDEVDIGITALPIN("/dev/pin6", 6);
-	ADDDEVDIGITALPIN("/dev/pin7", 7);
-	ADDDEVDIGITALPIN("/dev/pin8", 8);
-	ADDDEVDIGITALPIN("/dev/pin9", 9);
-	ADDDEVDIGITALPIN("/dev/pin10", 10);
-	ADDDEVDIGITALPIN("/dev/pin11", 11);
-	ADDDEVDIGITALPIN("/dev/pin12", 12);
-	ADDDEVDIGITALPIN("/dev/pin13", 13);
-	ADDDEVDIGITALPIN("/dev/pin14", 14);
-	ADDDEVDIGITALPIN("/dev/pin15", 15);
-	ADDDEVDIGITALPIN("/dev/pin16", 16);
-	ADDDEVDIGITALPIN("/dev/pin17", 17);
-	ADDDEVDIGITALPIN("/dev/pin18", 18);
-	ADDDEVDIGITALPIN("/dev/pin19", 19);
-	ADDDEVDIGITALPIN("/dev/pin20", 20);
-	ADDDEVDIGITALPIN("/dev/pin21", 21);
-	ADDDEVDIGITALPIN("/dev/pin22", 22);
-	ADDDEVDIGITALPIN("/dev/pin23", 23);
-	ADDDEVDIGITALPIN("/dev/pin24", 24);
-	ADDDEVDIGITALPIN("/dev/pin25", 25);
-	ADDDEVDIGITALPIN("/dev/pin26", 26);
-	ADDDEVDIGITALPIN("/dev/pin27", 27);
-	ADDDEVDIGITALPIN("/dev/pin28", 28);
-	ADDDEVDIGITALPIN("/dev/pin29", 29);
-	ADDDEVDIGITALPIN("/dev/pin30", 30);
-	ADDDEVDIGITALPIN("/dev/pin31", 31);
-	ADDDEVDIGITALPIN("/dev/pin32", 32);
-	ADDDEVDIGITALPIN("/dev/pin33", 33);
-	ADDDEVDIGITALPIN("/dev/pin34", 34);
-	ADDDEVDIGITALPIN("/dev/pin35", 35);
-	ADDDEVDIGITALPIN("/dev/pin36", 36);
-	ADDDEVDIGITALPIN("/dev/pin37", 37);
-	ADDDEVDIGITALPIN("/dev/pin38", 38);
-	ADDDEVDIGITALPIN("/dev/pin39", 39);
-	ADDDEVDIGITALPIN("/dev/pin40", 40);
-	ADDDEVDIGITALPIN("/dev/pin41", 41);
-	ADDDEVDIGITALPIN("/dev/pin42", 42);
-	ADDDEVDIGITALPIN("/dev/pin43", 43);
-	ADDDEVDIGITALPIN("/dev/pin44", 44);
-	ADDDEVDIGITALPIN("/dev/pin45", 45);
-	ADDDEVDIGITALPIN("/dev/pin46", 46);
-	ADDDEVDIGITALPIN("/dev/pin47", 47);
-	ADDDEVDIGITALPIN("/dev/pin48", 48);
-	ADDDEVDIGITALPIN("/dev/pin49", 49);
-	ADDDEVDIGITALPIN("/dev/pin50", 50);
-	ADDDEVDIGITALPIN("/dev/pin51", 51);
-	ADDDEVDIGITALPIN("/dev/pin52", 52);
-	ADDDEVDIGITALPIN("/dev/pin53", 53);
-	ADDDEVDIGITALPIN("/dev/pin54", 54);
-	ADDDEVDIGITALPIN("/dev/pin55", 55);
-	ADDDEVDIGITALPIN("/dev/pin56", 56);
-	ADDDEVDIGITALPIN("/dev/pin57", 57);
-	ADDDEVDIGITALPIN("/dev/pin58", 58);
-	ADDDEVDIGITALPIN("/dev/pin59", 59);
-	ADDDEVDIGITALPIN("/dev/pin60", 60);
-	ADDDEVDIGITALPIN("/dev/pin61", 61);
-	ADDDEVDIGITALPIN("/dev/pin62", 62);
-	ADDDEVDIGITALPIN("/dev/pin63", 63);
-	ADDDEVDIGITALPIN("/dev/pin64", 64);
-	ADDDEVDIGITALPIN("/dev/pin65", 65);
-	ADDDEVDIGITALPIN("/dev/pin66", 66);
-	ADDDEVDIGITALPIN("/dev/pin67", 67);
-	ADDDEVDIGITALPIN("/dev/pin68", 68);
-	ADDDEVDIGITALPIN("/dev/pin69", 69);
-	ADDDEVDIGITALPIN("/dev/pin70", 70);
-	ADDDEVDIGITALPIN("/dev/pin71", 71);
-	ADDDEVDIGITALPIN("/dev/pin72", 72);
-	ADDDEVDIGITALPIN("/dev/pin73", 73);
-	ADDDEVDIGITALPIN("/dev/pin74", 74);
-	ADDDEVDIGITALPIN("/dev/pin75", 75);
-	ADDDEVDIGITALPIN("/dev/pin76", 76);
-	ADDDEVDIGITALPIN("/dev/pin77", 77);
-	ADDDEVDIGITALPIN("/dev/pin78", 78);
-	ADDDEVDIGITALPIN("/dev/pin79", 79);
-	ADDDEVDIGITALPIN("/dev/pin80", 80);
-	ADDDEVDIGITALPIN("/dev/pin81", 81);
-	ADDDEVDIGITALPIN("/dev/pin82", 82);
-	ADDDEVDIGITALPIN("/dev/pin83", 83);
-	ADDDEVDIGITALPIN("/dev/pin84", 84);
-	ADDDEVDIGITALPIN("/dev/pin85", 85);
-	ADDDEVDIGITALPIN("/dev/pin86", 86);
-	ADDDEVDIGITALPIN("/dev/pin87", 87);
-	ADDDEVDIGITALPIN("/dev/pin88", 88);
-	ADDDEVDIGITALPIN("/dev/pin89", 89);
-	ADDDEVDIGITALPIN("/dev/pin90", 90);
-	ADDDEVDIGITALPIN("/dev/pin91", 91);
-	ADDDEVDIGITALPIN("/dev/pin92", 92);
-	ADDDEVDIGITALPIN("/dev/pin93", 93);
-	ADDDEVDIGITALPIN("/dev/pin94", 94);
-	ADDDEVDIGITALPIN("/dev/pin95", 95);
-	ADDDEVDIGITALPIN("/dev/pin96", 96);
-	ADDDEVDIGITALPIN("/dev/pin97", 97);
-	ADDDEVDIGITALPIN("/dev/pin98", 98);
-	ADDDEVDIGITALPIN("/dev/pin99", 99);
+	KernelDevPinPathAddr pinPathAddr=KernelDevPinPathsAddr;
+	for(uint8_t pinNum=0; pinNum<KernelDevPinCount; ++pinNum) {
+		if (pinIsValid(pinNum)) {
+			pinsAdded+=kernelFsAddCharacterDeviceFile(kernelDevPinPathKStr(pinPathAddr), &kernelDevDigitalPinFsFunctor, (void *)(uintptr_t)pinNum, false, true);
+			++pinsTarget;
+		}
+		pinPathAddr+=(pinNum<10 ? 10 : 11); // length of '/dev/pinN' plus its terminator
+	}
 
 	kernelLog((pinsAdded==pinsTarget ? LogTypeInfo : LogTypeWarning), kstrP("added %u/%u digital pin devices\n"), pinsAdded, pinsTarget);
-
-#undef ADDDEVDIGITALPIN
 
 	kernelLog(LogTypeInfo, kstrP("initialised filesystem\n"));
 
