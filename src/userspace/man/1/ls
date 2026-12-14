@@ -7,7 +7,7 @@ SYNOPSIS
       ls [-l] [PATH]
 
 DESCRIPTION
-      List files in the given directory, or the present working directory if none given. Given a file rather than a directory, just shows that file.
+      List files in the given directory, or the present working directory if none given. Given a file rather than a directory, just shows that file. Names are separated by spaces on a terminal, but given one per line when the output is a file or pipe (e.g. ls | wc -l counts the entries).
 
       -l    one entry per line, each preceded by its type ('d' for a directory, '-' for anything else) and size in bytes (files only).
 

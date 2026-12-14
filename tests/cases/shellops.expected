@@ -10,7 +10,8 @@ two
 /bin$  x  y
 /bin$ abcdef
 /bin$ quoted > not redirect
-/bin$ truncate cp kill mkdir unmount yes cat tty pwd sleep signal size shutdown echo sh init test mv rm ls mount remount false true 
+/bin$ shutdown
+sh
 pipe-ok
 /bin$ piped
 0

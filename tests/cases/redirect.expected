@@ -3,7 +3,8 @@
 world
 /bin$ /bin$ again
 /bin$ /bin$ 2 4 20
-/bin$ /bin$ truncate cp kill mkdir unmount yes cat tty pwd sleep signal size shutdown echo sh init test mv rm ls mount remount false true 
+/bin$ /bin$ shutdown
+sh
 /bin$ /bin$ one two three
 /bin$ /bin$ one two three
 /bin$ /bin$ could not open: /tmp/missing

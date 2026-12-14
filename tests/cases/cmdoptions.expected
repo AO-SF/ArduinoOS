@@ -21,13 +21,13 @@
 11:
 13:
 14:EXIT STATUS
-/bin$ 1
+/bin$ 27
 /bin$ usage: grep [-i] [-v] [-c] [-n] PATTERN [FILE ...]
 2
 /bin$ 57 /usr/man/1/ed
 /bin$ 446 2722 /usr/man/1/ed
 65 384 /usr/man/1/cat
-/bin$ 24
+/bin$ 27
 /bin$ usage: wc [-l] [-w] [-c] [FILE ...]
 1
 /bin$ 

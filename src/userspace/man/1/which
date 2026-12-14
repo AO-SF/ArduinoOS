@@ -1,0 +1,16 @@
+WHICH(1) - User Commands
+
+NAME
+      which - show the path of a command
+
+SYNOPSIS
+      which COMMAND...
+
+DESCRIPTION
+      Prints the file each COMMAND would run, looking it up as the shell does: in each directory in PATH if it has no '/', otherwise relative to the current directory.
+
+EXIT STATUS
+      0 if every command was found, 1 otherwise.
+
+SEE ALSO
+      sh(1)

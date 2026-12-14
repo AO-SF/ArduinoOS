@@ -1,0 +1,10 @@
+CLEAR(1) - User Commands
+
+NAME
+      clear - clear the terminal screen
+
+SYNOPSIS
+      clear
+
+DESCRIPTION
+      Clears the terminal and moves the cursor to the top left, by printing the VT100 escape sequences ESC[2J and ESC[H.

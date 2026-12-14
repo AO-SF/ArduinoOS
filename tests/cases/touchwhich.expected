@@ -1,0 +1,14 @@
+/bin$ touch: could not create t2
+/bin$ 1
+/bin$ proc0 proc1 t1 proc2 
+/bin$ hi
+/bin$ touch: could not create /nodir/x
+/bin$ usage: touch file...
+/bin$ /bin$ /bin/ls
+/usr/bin/man
+/usr/bin/sdmount
+which: no nothere
+/home/fib
+/bin$ 1
+/bin$ /home/fib
+/bin$ 

@@ -1,0 +1,10 @@
+touch /tmp/t1 /tmp/t1 t2
+echo $?
+ls /tmp
+echo hi > /tmp/t1; touch /tmp/t1; cat /tmp/t1
+touch /nodir/x
+touch
+rm /tmp/t1
+which ls man sdmount nothere ../home/fib
+echo $?
+cd /home; which fib; cd /bin

@@ -1,0 +1,13 @@
+TOUCH(1) - User Commands
+
+NAME
+      touch - create empty files
+
+SYNOPSIS
+      touch FILE...
+
+DESCRIPTION
+      Creates each FILE which does not already exist, as an empty file. Existing files are left unchanged (there are no modification times to update).
+
+EXIT STATUS
+      0 if every file exists afterwards, 1 if any could not be created (e.g. on a read-only volume).

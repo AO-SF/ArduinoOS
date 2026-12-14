@@ -1,6 +1,7 @@
 require lib/sys/sys.s
 
 requireend lib/std/int32/int32str.s
+requireend lib/std/mem/memcmp.s
 requireend lib/std/io/fput.s
 requireend lib/std/proc/exit.s
 requireend lib/std/proc/getabspath.s
@@ -10,6 +11,8 @@ requireend lib/std/str/strcpy.s
 requireend lib/std/str/strlen.s
 
 db longStr '-l', 0
+db devStr '/dev/'
+db pipeStr '/dev/pipe'
 db errorStr 'ls: no such file or directory: ', 0
 
 ab queryDir PathMax
@@ -28,6 +31,29 @@ mov r0 0
 store8 longMode r0
 mov r0 ' '
 store8 separator r0
+; One name per line unless the output is a terminal (a device file other than a pipe - e.g. /dev/ttyS0 or a telnet connection), as for files and pipes (e.g. ls | wc -l) that is easier to process
+mov r0 SyscallIdGetPath
+mov r1 FdStdout
+mov r2 queryDir
+syscall
+skipneq r0 0
+jmp outputChecked
+mov r0 queryDir
+mov r1 pipeStr
+mov r2 9
+call memcmp
+skipneq r0 0
+jmp outputNotTerminal
+mov r0 queryDir
+mov r1 devStr
+mov r2 5
+call memcmp
+skipneq r0 0
+jmp outputChecked
+label outputNotTerminal
+mov r0 '\n'
+store8 separator r0
+label outputChecked
 mov r0 SyscallIdArgvN
 mov r1 1
 syscall
@@ -144,8 +170,8 @@ jmp loopStart
 
 ; Success - terminate list with newline (unless one entry per line)
 label endOfList
-load8 r0 longMode
-skipneq r0 0
+load8 r0 separator
+skipeq r0 '\n'
 call newline
 
 label success
