@@ -1,0 +1,12 @@
+sh /media/t yes
+sh /media/t no
+ls /home
+if true
+echo interactive-if
+fi
+if false
+echo BAD
+else
+echo interactive-else
+fi
+while true

@@ -16,6 +16,7 @@ requireend lib/std/proc/waitpid.s
 requireend lib/std/str/strlen.s
 requireend lib/std/str/strchr.s
 requireend lib/std/str/strrchr.s
+requireend lib/std/int32/int32get.s
 requireend lib/std/str/strcmp.s
 requireend lib/std/str/inttostr.s
 requireend lib/std/str/strtoint.s
@@ -33,6 +34,14 @@ db exitStr 'exit', 0
 db emptyStr 0
 db homeDir '/home', 0
 db rootStr '/', 0
+db whileErrorStr 'while can only be used in scripts\n', 0
+db shellKeywords 'if', 0, 'else', 0, 'fi', 0, 'while', 0, 'done', 0, 0 ; (see shellKeyword)
+const KeywordIf 1
+const KeywordElse 2
+const KeywordFi 3
+const KeywordWhile 4
+const KeywordDone 5
+const WhileDepthMax 3
 db shellQuoteSpecials ' ;|<>&#$*', 0 ; characters given special codes 1-9 while quoted (see shellQuote)
 db spaceStr 32, 0
 db shellQuoteBoundaries ' ;|<>&', 0 ; characters which end a word
@@ -63,17 +72,21 @@ aw segNext 1 ; start of the next command on the line (or 0 if none)
 ab segOp 1 ; how the current command was joined to the previous one: 0 for ';' or '&' (always run), 1 for '&&' (run if it succeeded), 2 for '||' (run if it failed)
 ab nextOp 1 ; as segOp, for the next command
 aw lastStatus 1 ; exit status of the last command run, for $? (and the shell's own exit status)
-ab statusBuf 6
-aw quoteOpenPos 1 ; where the current quote was opened (see shellQuote)
-aw replaceRemove 1 ; (see shellReplace)
+aw tempWord 1 ; used by shellQuote (where the current quote was opened), shellReplace (removeLen) and shellGlobMatch (where in the pattern the last '*' was)
 aw globWord 1 ; the word being expanded (see shellGlob)
 ab globLen 1
 ab globNameOff 1 ; offset of the part of the word after its last '/' (0 if none)
 ab globFd 1
 ab globN 1
 ab globCount 1
-aw globStarP 1 ; (see shellGlobMatch)
 aw globStarN 1
+
+ab skipDepth 1 ; if non-zero, lines are being skipped (an 'if' or 'while' condition failed), until the matching 'fi'/'done' takes this back to 0
+ab skipElse 1 ; 1 if an 'else' at skipDepth 1 should stop the skipping (the 'if' condition failed)
+ab condType 1 ; KeywordIf or KeywordWhile if the line being run is a condition (0 otherwise)
+aw lineStart 1 ; offset of the line being run (while loops only work in a script's first 64 KB)
+ab whileDepth 1
+aw whileStack WhileDepthMax ; offsets of the 'while' lines of the loops being run
 
 aw redirectInPath 1 ; pointer to file name after '<' in inputBuf (or 0 if none)
 aw redirectOutPath 1 ; pointer to file name after '>' or '>>' in inputBuf (or 0 if none)
@@ -97,6 +110,9 @@ store8 interruptHandlerLock r1
 
 mov r1 0
 store16 lastStatus r1
+store8 skipDepth r1
+store8 condType r1
+store8 whileDepth r1
 
 ; Clear child PIDs
 mov r1 PidMax
@@ -180,6 +196,7 @@ mov r0 readOffset
 mov r1 0
 call int32set16
 label shellRunFdInputLoopStart
+call shellFlowEndOfLine
 
 ; Only print prompt in interactive mode
 load8 r0 interactiveMode
@@ -196,7 +213,10 @@ mov r0 prompt
 call puts0
 label shellRunFdInputPromptEnd
 
-; Read input
+; Read input (remembering where the line starts, for while loops)
+mov r0 readOffset
+call int32getLower16
+store16 lineStart r0
 load8 r0 inputFd
 mov r1 readOffset
 mov r2 inputBuf
@@ -256,6 +276,11 @@ store8 argc r1
 ; Parse input - trim trailing newline (if any)
 mov r0 inputBuf
 call strtrimnewline
+
+; Flow control (if/else/fi and while/done)
+call shellFlowControl
+skipeq r0 0
+jmp shellRunFdInputLoopStart
 
 ; Substitute $1-$9 with the script's arguments (empty if not given)
 mov r0 inputBuf
@@ -461,6 +486,9 @@ label shellIsScriptEnd
 load16 r0 segNext
 skipeq r0 0
 jmp shellIsScriptEndFalse
+load8 r0 condType
+skipeq r0 0
+jmp shellIsScriptEndFalse
 load8 r0 interactiveMode
 
 skipeq r0 0
@@ -557,7 +585,7 @@ mov r2 2
 
 ; pos=shellReplace(pos=r0, str=r1, removeLen=r2) - replaces removeLen characters at pos in inputBuf with str, returning a pointer to just after it (or 0 if the line would be too long)
 label shellReplace
-store16 replaceRemove r2
+store16 tempWord r2
 push16 r0
 push16 r1
 mov r0 r1
@@ -566,7 +594,7 @@ push16 r0 ; str length
 mov r0 r6
 dec6 r0
 load16 r0 r0 ; pos
-load16 r1 replaceRemove
+load16 r1 tempWord
 add r0 r0 r1
 call strlen
 inc r0 ; rest of line's length (after the characters removed), including terminator
@@ -589,7 +617,7 @@ mov r2 r0
 mov r0 r4
 add r0 r0 r3
 mov r1 r4
-load16 r3 replaceRemove
+load16 r3 tempWord
 add r1 r1 r3
 call memmove
 pop16 r2 ; strLen
@@ -642,14 +670,14 @@ label shellQuoteChar
 skipeq r2 0
 jmp shellQuoteInside
 mov r2 r1
-store16 quoteOpenPos r0
+store16 tempWord r0
 jmp shellQuoteRemove
 label shellQuoteInside
 skipeq r2 r1
 jmp shellQuoteNext
 mov r2 0
 ; Empty quotes forming a whole word (e.g. '""' or "$1" with no argument given) become code 11, which shellParseArgs turns into an empty argument
-load16 r3 quoteOpenPos
+load16 r3 tempWord
 skipeq r3 r0
 jmp shellQuoteRemove
 mov r3 r0
@@ -753,12 +781,12 @@ jmp shellSubstStatusNext
 skipeq r2 '?'
 jmp shellSubstStatusNext
 push16 r0
-mov r0 statusBuf
+mov r0 absBuf
 load16 r1 lastStatus
 mov r2 0
 call inttostr
 pop16 r0
-mov r1 statusBuf
+mov r1 absBuf
 call shellSubst
 skipneq r0 0
 ret
@@ -768,6 +796,183 @@ inc r0
 jmp shellSubstStatus
 label shellSubstStatusDone
 mov r0 1
+ret
+
+; r0=shellFlowControl() - handles if/else/fi and while/done at the start of the line in inputBuf, returning 1 if the line is not to be run (as it is being skipped, or was a keyword which has been dealt with), 0 otherwise - with any 'if' or 'while' removed from the start of the line, its condition being checked once the line has run (see shellFlowEndOfLine)
+label shellFlowControl
+mov r0 inputBuf
+call shellSkipSpaces
+call shellKeyword
+load8 r2 skipDepth
+skipeq r2 0
+jmp shellFlowSkipping
+skipneq r1 0
+jmp shellFlowRun
+skipneq r1 KeywordIf
+jmp shellFlowCondition
+skipneq r1 KeywordWhile
+jmp shellFlowWhile
+skipneq r1 KeywordElse
+jmp shellFlowElse
+skipneq r1 KeywordDone
+jmp shellFlowDone
+jmp shellFlowSkipLine ; fi - nothing to do
+label shellFlowRun
+mov r0 0
+ret
+
+; 'else' reached while running an 'if' branch - skip to the matching 'fi'
+label shellFlowElse
+mov r0 1
+store8 skipDepth r0
+mov r0 0
+store8 skipElse r0
+jmp shellFlowSkipLine
+
+; 'while' - only in scripts (as the loop is repeated by reading the script again from the 'while' line)
+label shellFlowWhile
+load8 r2 interactiveMode
+skipneq r2 0
+jmp shellFlowCondition
+mov r0 whileErrorStr
+call puts0
+jmp shellFlowSkipLine
+
+; 'if' or 'while' - remove it from the line, noting that the condition is to be checked once the line has run
+label shellFlowCondition
+store8 condType r1
+push16 r0
+call strlen
+inc r0
+mov r2 r0
+pop16 r1
+mov r0 inputBuf
+call memmove
+mov r0 0
+ret
+
+; 'done' - go back to the start of the loop, to check its condition again
+label shellFlowDone
+load8 r0 whileDepth
+skipneq r0 0
+jmp shellFlowSkipLine
+dec r0
+store8 whileDepth r0
+add r0 r0 r0
+mov r1 whileStack
+add r1 r1 r0
+load16 r1 r1
+mov r0 readOffset
+call int32set16
+jmp shellFlowSkipLine
+
+; Skipping lines - follow any nested blocks, stopping at the matching 'fi'/'done' (or 'else' after an 'if' whose condition failed)
+label shellFlowSkipping
+skipeq r1 KeywordIf
+skipneq r1 KeywordWhile
+jmp shellFlowSkipNest
+skipeq r1 KeywordFi
+skipneq r1 KeywordDone
+jmp shellFlowSkipUnnest
+skipeq r1 KeywordElse
+jmp shellFlowSkipLine
+skipeq r2 1
+jmp shellFlowSkipLine
+load8 r3 skipElse
+skipneq r3 0
+jmp shellFlowSkipLine
+mov r2 0
+store8 skipDepth r2
+jmp shellFlowSkipLine
+label shellFlowSkipNest
+inc r2
+store8 skipDepth r2
+jmp shellFlowSkipLine
+label shellFlowSkipUnnest
+dec r2
+store8 skipDepth r2
+label shellFlowSkipLine
+mov r0 1
+ret
+
+; shellFlowEndOfLine - once a line starting with 'if' or 'while' has run, either skips the block (if it failed) or, for a 'while', remembers where the loop starts
+label shellFlowEndOfLine
+load8 r1 condType
+skipneq r1 0
+ret
+mov r0 0
+store8 condType r0
+load16 r0 lastStatus
+skipeq r0 0
+jmp shellFlowEndOfLineFalse
+skipeq r1 KeywordWhile
+ret
+load8 r0 whileDepth
+skiplt r0 WhileDepthMax
+ret ; (too deeply nested - the loop runs once)
+inc r0
+store8 whileDepth r0
+dec r0
+add r0 r0 r0
+mov r1 whileStack
+add r0 r1 r0
+load16 r1 lineStart
+store16 r0 r1
+ret
+label shellFlowEndOfLineFalse
+mov r0 1
+store8 skipDepth r0
+mov r0 0
+skipneq r1 KeywordIf
+mov r0 1
+store8 skipElse r0
+ret
+
+; r1=shellKeyword(str=r0) - if str starts with one of shellKeywords as a whole word, returns its number (1 for the first) in r1 and a pointer to what follows it (after any spaces) in r0, otherwise returns 0 in r1
+label shellKeyword
+mov r2 shellKeywords
+mov r1 1
+label shellKeywordLoop
+load8 r3 r2
+skipneq r3 0
+jmp shellKeywordNone
+mov r3 r0
+label shellKeywordCmp
+load8 r4 r2
+inc r2
+skipneq r4 0
+jmp shellKeywordEndOfKeyword
+push8 r1
+load8 r1 r3
+inc r3
+skipeq r1 r4
+jmp shellKeywordMismatch
+pop8 r1
+jmp shellKeywordCmp
+label shellKeywordMismatch
+pop8 r1
+label shellKeywordSkipRest
+load8 r4 r2
+inc r2
+skipeq r4 0
+jmp shellKeywordSkipRest
+inc r1
+jmp shellKeywordLoop
+label shellKeywordEndOfKeyword
+load8 r4 r3
+skipeq r4 0
+skipneq r4 32 ; (space)
+jmp shellKeywordFound
+inc r1
+jmp shellKeywordLoop
+label shellKeywordFound
+push8 r1
+mov r0 r3
+call shellSkipSpaces
+pop8 r1
+ret
+label shellKeywordNone
+mov r1 0
 ret
 
 ; r0=shellGlob(str=r0) - replaces each word containing '*' in the command starting at str (up to a ';', '&' or '||') by the paths which match it - names in the current directory, or full paths if the word has a directory part (e.g. /tmp/*.txt). A '*' matches any characters, and only the part after the last '/' can have one. Words with no matches are left as they are. Returns 0 if the line would be too long (non-zero otherwise).
@@ -938,7 +1143,7 @@ ret
 ; r0=shellGlobMatch(name=r0, pattern=r1, patternEnd=r2) - returns 1 if name matches the pattern (in which '*' matches any characters), 0 otherwise
 label shellGlobMatch
 mov r3 0
-store16 globStarP r3
+store16 tempWord r3
 label shellGlobMatchLoop
 skiplt r1 r2
 jmp shellGlobMatchPatternEnd
@@ -946,7 +1151,7 @@ load8 r3 r1
 skipeq r3 '*'
 jmp shellGlobMatchChar
 inc r1
-store16 globStarP r1
+store16 tempWord r1
 store16 globStarN r0
 jmp shellGlobMatchLoop
 label shellGlobMatchChar
@@ -962,7 +1167,7 @@ skipneq r4 0
 jmp shellGlobMatchYes
 label shellGlobMatchMismatch
 ; Let the last '*' match one more character, if there is one
-load16 r3 globStarP
+load16 r3 tempWord
 skipneq r3 0
 jmp shellGlobMatchNo
 load16 r0 globStarN

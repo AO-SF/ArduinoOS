@@ -1,0 +1,41 @@
+#!/bin/sh
+# if/else/fi
+if test "$1" = yes
+  echo arg is yes
+else
+  echo arg is not yes
+fi
+if true
+  echo t1
+  if false
+    echo BAD1
+  else
+    echo nested-else
+  fi
+else
+  echo BAD2
+fi
+if false
+  echo BAD3
+  while true
+    echo BAD4
+  done
+fi
+# while loop: a counter file moves from /home/c1 to c2 to c3
+while test ! -e /home/c3
+  if test -e /home/c2
+    echo c2 to c3; rm /home/c2; echo > /home/c3
+  else
+    if test -e /home/c1
+      echo c1 to c2; rm /home/c1; echo > /home/c2
+    else
+      echo making c1; echo > /home/c1
+    fi
+  fi
+done
+echo loop done
+rm /home/c3
+while false
+  echo BAD5
+done
+echo end $?

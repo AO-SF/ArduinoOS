@@ -21,6 +21,16 @@ DESCRIPTION
 
       A word containing '*' is replaced by the files whose names match it, '*' matching any characters (e.g. 'rm /tmp/*.txt', 'cat log*'): names in the current directory, or full paths if the word has a directory part (only the part after its last '/' can have a '*'). A word which matches nothing is left as it is, and a quoted '*' is not expanded.
 
+      A line 'if COMMAND' runs COMMAND, and the lines up to the matching 'fi' only if it succeeded (exit status 0) - or, with an 'else' line between them, the lines after the 'else' only if it failed. In a script 'while COMMAND' ... 'done' runs the lines between them repeatedly for as long as COMMAND succeeds. Each keyword must be at the start of its own line, and blocks can be nested (loops up to 3 deep). For example:
+
+        if test -d /media/sd
+          echo card mounted
+        else
+          sdmount
+        fi
+
+      Note /tmp holds every process's memory, so a script can only run small commands while it and an interactive shell are both running.
+
       When typing, backspace deletes a character, and the up arrow key brings back the previous line to run again or edit (from the terminal's input buffer, so only the one line before). Other arrow keys are ignored.
 
       A '#' at the start of a word starts a comment, which is ignored, as are trailing spaces. Lines longer than 127 characters are rejected.

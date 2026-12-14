@@ -1,0 +1,21 @@
+/bin$ arg is yes
+t1
+nested-else
+making c1
+c1 to c2
+c2 to c3
+loop done
+end 1
+/bin$ arg is not yes
+t1
+nested-else
+making c1
+c1 to c2
+c2 to c3
+loop done
+end 1
+/bin$ fib bomb pipetest blink blinkonce.sh blink.sh 
+/bin$ /bin$ interactive-if
+/bin$ /bin$ /bin$ /bin$ /bin$ interactive-else
+/bin$ /bin$ while can only be used in scripts
+/bin$ 
