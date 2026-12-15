@@ -75,7 +75,7 @@ struct ProcManProcessProcData {
 
 	// The following fields are pointers into the the process memory space.
 	uint16_t pwd; // set to '/' when init is called
-	uint16_t path; // set to '/usr/games:/usr/bin:/usr/net:/bin:' when init is called
+	uint16_t path; // set to '/usr/games:/usr/bin:/usr/net:/bin:/usr/local:' when init is called
 };
 #define ProcManProcFileEnvOffset ((KernelFsFileOffset)sizeof(ProcManProcessProcData)) // offset of env var data within the /tmp/procN file
 
@@ -392,7 +392,7 @@ ProcManPid procManProcessNew(const char *programPath) {
 	strcpy(envVarData+envVarDataLen, dirname);
 	envVarDataLen+=strlen(dirname)+1;
 
-	kstrStrcpy(tempPath, kstrP("/usr/games:/usr/bin:/usr/net:/bin:"));
+	kstrStrcpy(tempPath, kstrP("/usr/games:/usr/bin:/usr/net:/bin:/usr/local:"));
 	procData.path=ProcManEnvVarsVirtualOffset+envVarDataLen;
 	strcpy(envVarData+envVarDataLen, tempPath);
 	envVarDataLen+=strlen(tempPath)+1;

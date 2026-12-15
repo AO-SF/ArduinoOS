@@ -3,5 +3,5 @@
 /bin$ could not exec: nosuch
 /bin$ /bin$ truncate cp kill mkdir unmount yes cat df tty touch pwd sleep signal size shutdown echo sh init clear test mv rm ls mount remount which false true 
 /bin$ /bin$ /bin$ after ctrl c
-/bin$ proc0 proc1 proc2 
+/bin$ proc0 proc2 proc1 
 /bin$ 

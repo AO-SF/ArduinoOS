@@ -16,6 +16,10 @@ arduino:
 	@echo "Compiling kernel..."
 	@cd src/kernel && make --quiet clean # HACK as minifsbuilder and others make pc versions of some of the objects
 	@cd src/kernel && make --quiet arduino
+	@# The Mega's stk500v2 bootloader only erases pages below 0x3C000 (240 KB) before writing them, so anything above that
+	@# does not flash correctly once that area has been written (avrdude reports a verification mismatch from 0x3C000)
+	@size=$$(avr-size -A ./bin/kernel | awk '$$1==".text" || $$1==".data" {s+=$$2} END {print s}'); \
+	if [ $$size -gt 245760 ]; then avr-size -C --mcu=atmega2560 ./bin/kernel; echo "Error: image is $$size bytes, over the 245760 the bootloader can reflash (0x3C000)"; exit 1; fi
 	@echo "Creating hex file from kernel executable..."
 	@avr-objcopy -O ihex ./bin/kernel ./bin/kernel.hex
 	@avr-size -C --mcu=atmega2560 ./bin/kernel

@@ -18,6 +18,7 @@ rm -rf ./tmp/mockups/usrnetmockup/*
 rm -rf ./tmp/mockups/homemockup/*
 rm -rf ./tmp/mockups/etcmockup/*
 rm -rf ./tmp/mockups/usrgamesmockup/*
+rm -rf ./tmp/mockups/usrlocalmockup/*
 rm -rf ./tmp/mockups/usrman1mockup/*
 rm -rf ./tmp/mockups/usrman1bmockup/*
 rm -rf ./tmp/mockups/usrman2mockup/*
@@ -31,6 +32,7 @@ mkdir -p ./tmp/mockups/usrnetmockup
 mkdir -p ./tmp/mockups/homemockup
 mkdir -p ./tmp/mockups/etcmockup
 mkdir -p ./tmp/mockups/usrgamesmockup
+mkdir -p ./tmp/mockups/usrlocalmockup
 mkdir -p ./tmp/mockups/usrman1mockup
 mkdir -p ./tmp/mockups/usrman1bmockup
 mkdir -p ./tmp/mockups/usrman2mockup
@@ -213,6 +215,8 @@ done
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrbinmockup" "_usr_bin" "./tmp/progmemdata"
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrnetmockup" "_usr_net" "./tmp/progmemdata"
 ./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrgamesmockup" "_usr_games" "./tmp/progmemdata"
+# /usr/local holds programs from packages which do not fit elsewhere (e.g. /usr/games is nearly full); it is last on PATH, and always built (even empty) so it is the same with or without local packages
+./bin/aosf-minifsbuilder -fcheader "./tmp/mockups/usrlocalmockup" "_usr_local" "./tmp/progmemdata"
 
 echo "	Creating common header file to describe all static PROGMEM data files..."
 ./builderprogmem
