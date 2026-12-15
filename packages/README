@@ -1,6 +1,6 @@
 Optional extra programs. builder runs ./install in each sub-directory here (in name order), passing the path to the
 repo root (e.g. "../../"); it should assemble or copy its files into the mockup folders, e.g.
-tmp/mockups/usrgamesmockup/NAME (installed as /usr/games/NAME) and tmp/mockups/usrman1mockup/NAME (its man page).
+tmp/mockups/usrgamesmockup/NAME (installed as /usr/games/NAME) - or tmp/mockups/usrlocalmockup/NAME (/usr/local, last on PATH) for programs which do not fit elsewhere - and tmp/mockups/usrman1mockup/NAME (its man page).
 
 A package can be kept local to one checkout, e.g. to build a program from another repo, by listing its directory in
 .git/info/exclude.
