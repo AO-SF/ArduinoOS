@@ -6,6 +6,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
@@ -832,11 +833,21 @@ bool processRunNextInstruction(Process *process) {
 							if (infoSyscalls)
 							printf("Info: syscall(id=%i [getfilelen], r1=%u, r2=%u, r3=%u, r4=%u) -> %u\n", syscallId, process->regs[1], process->regs[2], process->regs[3], process->regs[4], process->regs[0]);
 						} break;
-						case BytecodeSyscallIdTryReadByte:
+						case BytecodeSyscallIdTryReadByte: {
+							// Like the kernel: a byte if one is available without waiting, otherwise 256 (stdin is polled, so programs polling for keys can be tested with input piped in)
+							uint8_t byte;
+							bool got;
+							if (process->regs[1]==FdStdin) {
+								struct pollfd pollFd={.fd=STDIN_FILENO, .events=POLLIN};
+								got=(poll(&pollFd, 1, 0)>0 && (pollFd.revents&POLLIN) && read(STDIN_FILENO, &byte, 1)==1);
+							} else {
+								EmuFile *file=emuFileGet(process->regs[1]);
+								got=(file!=NULL && (file->mode&1) && pread(file->hostFd, &byte, 1, 0)==1);
+							}
+							process->regs[0]=(got ? byte : 256);
 							if (infoSyscalls)
-								printf("Info: syscall(id=%i [tryreadbyte] (unimplemented)\n", syscallId);
-							process->regs[0]=256;
-						break;
+								printf("Info: syscall(id=%i [tryreadbyte], r1=%u) -> %u\n", syscallId, process->regs[1], process->regs[0]);
+						} break;
 						case BytecodeSyscallIdIsDir: {
 							char path[PATH_MAX];
 							struct stat st;
