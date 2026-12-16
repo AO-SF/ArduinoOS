@@ -3796,233 +3796,54 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			procData->regs[0]=1;
 			return true;
 		} break;
-		case ByteCodeSyscallIdInt32Add16: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bValue=procData->regs[2];
-
-			// Read 32 bit value from process memory
-			BytecodeDoubleWord aValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				return false;
-			}
-
-			// Compute result
-			aValue+=bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				return false;
-			}
-
-			return true;
-		} break;
-		case ByteCodeSyscallIdInt32Add32: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bPtr=procData->regs[2];
-
-			// Read 32 bit values from process memory
-			BytecodeDoubleWord aValue, bValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
-			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				return false;
-			}
-
-			// Compute result
-			aValue+=bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				return false;
-			}
-
-			return true;
-		} break;
-		case ByteCodeSyscallIdInt32Sub16: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bValue=procData->regs[2];
-
-			// Read 32 bit value from process memory
-			BytecodeDoubleWord aValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				return false;
-			}
-
-			// Compute result
-			aValue-=bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				return false;
-			}
-
-			return true;
-		} break;
-		case ByteCodeSyscallIdInt32Sub32: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bPtr=procData->regs[2];
-
-			// Read 32 bit values from process memory
-			BytecodeDoubleWord aValue, bValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
-			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				return false;
-			}
-
-			// Compute result
-			aValue-=bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				return false;
-			}
-
-			return true;
-		} break;
-		case ByteCodeSyscallIdInt32Mul16: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bValue=procData->regs[2];
-
-			// Read 32 bit value from process memory
-			BytecodeDoubleWord aValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				return false;
-			}
-
-			// Compute result
-			aValue*=bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				return false;
-			}
-
-			return true;
-		} break;
-		case ByteCodeSyscallIdInt32Mul32: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bPtr=procData->regs[2];
-
-			// Read 32 bit values from process memory
-			BytecodeDoubleWord aValue, bValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
-			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				return false;
-			}
-
-			// Compute result
-			aValue*=bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				return false;
-			}
-
-			return true;
-		} break;
-		case ByteCodeSyscallIdInt32Div16: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bValue=procData->regs[2];
-
-			// Read 32 bit value from process memory
-			BytecodeDoubleWord aValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				return false;
-			}
-
-			// Compute result
-			if (bValue==0) {
-				procManLogKilling(process, logP("int32div16 syscall: divide by 0"));
-				return false;
-			}
-
-			BytecodeDoubleWord quotient=aValue/bValue;
-			BytecodeWord remainder=aValue-quotient*bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, quotient)) {
-				return false;
-			}
-
-			procData->regs[0]=remainder;
-
-			return true;
-		} break;
-		case ByteCodeSyscallIdInt32Div32: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bPtr=procData->regs[2];
-			BytecodeWord rPtr=procData->regs[3];
-
-			// Read 32 bit values from process memory
-			BytecodeDoubleWord aValue, bValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
-			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				return false;
-			}
-
-			// Compute result
-			if (bValue==0) {
-				procManLogKilling(process, logP("int32div32 syscall: divide by 0"));
-				return false;
-			}
-
-			BytecodeDoubleWord quotient=aValue/bValue;
-			BytecodeDoubleWord remainder=aValue-quotient*bValue;
-
-			// Write results back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, quotient) ||
-			    !procManProcessMemoryWriteDoubleWord(process, procData, rPtr, remainder)) {
-				return false;
-			}
-
-			return true;
-		} break;
-		case ByteCodeSyscallIdInt32Shl: {
-			// Grab arguments
-			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bValue=procData->regs[2];
-
-			// Read 32 bit value from process memory
-			BytecodeDoubleWord aValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				return false;
-			}
-
-			// Compute result
-			aValue<<=bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				return false;
-			}
-
-			return true;
-		} break;
+		case ByteCodeSyscallIdInt32Add16:
+		case ByteCodeSyscallIdInt32Add32:
+		case ByteCodeSyscallIdInt32Sub16:
+		case ByteCodeSyscallIdInt32Sub32:
+		case ByteCodeSyscallIdInt32Mul16:
+		case ByteCodeSyscallIdInt32Mul32:
+		case ByteCodeSyscallIdInt32Div16:
+		case ByteCodeSyscallIdInt32Div32:
+		case ByteCodeSyscallIdInt32Shl:
 		case ByteCodeSyscallIdInt32Shr: {
-			// Grab arguments
+			// Handled together, as they differ only in the operation: the 32 bit value at r1 is replaced by the result of it and r2 -
+			// or for the 32 versions of add/sub/mul/div, the 32 bit value at r2 (div16 returns the remainder in r0, div32 writes it at r3)
+			uint8_t op=syscallId-ByteCodeSyscallIdInt32Add16;
 			BytecodeWord aPtr=procData->regs[1];
-			BytecodeWord bValue=procData->regs[2];
-
-			// Read 32 bit value from process memory
-			BytecodeDoubleWord aValue;
-			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
+			BytecodeDoubleWord aValue, bValue=procData->regs[2], remainder=0;
+			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue))
 				return false;
+			if (op<8 && (op&1) && !procManProcessMemoryReadDoubleWord(process, procData, procData->regs[2], &bValue))
+				return false;
+
+			switch(op>>1) {
+				case 0: aValue+=bValue; break;
+				case 1: aValue-=bValue; break;
+				case 2: aValue*=bValue; break;
+				case 3:
+					if (bValue==0) {
+						procManLogKilling(process, logP("int32div syscall: divide by 0"));
+						return false;
+					}
+					remainder=aValue%bValue;
+					aValue/=bValue;
+				break;
+				case 4:
+					if (bValue>=32)
+						aValue=0;
+					else if (op==8)
+						aValue<<=bValue;
+					else
+						aValue>>=bValue;
+				break;
 			}
 
-			// Compute result
-			aValue>>=bValue;
-
-			// Write result back into process memory
-			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
+			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue))
 				return false;
-			}
+			if (op==6)
+				procData->regs[0]=remainder;
+			else if (op==7 && !procManProcessMemoryWriteDoubleWord(process, procData, procData->regs[3], remainder))
+				return false;
 
 			return true;
 		} break;
@@ -4031,6 +3852,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 	return false;
 }
 
+STATICASSERT(ByteCodeSyscallIdInt32Shr==ByteCodeSyscallIdInt32Add16+9); // procManProcessExecSyscall handles these together
 STATICASSERT(sizeof(ProcManProcessProcData)<KernelFsPathMax); // This is due to using one of the path scratch buffers to hold child's procData temporarily
 void procManProcessFork(ProcManProcess *parent, ProcManProcessProcData *procData) {
 	assert(parent!=NULL);
