@@ -227,7 +227,7 @@ bool wincInit(Winc *winc, uint8_t slaveSelectPin, uint8_t resetPin, uint8_t enab
 	if (!wincReadReg(winc, WincRegSpiProtocolConfig, &config)) {
 		winc->crcOff=1;
 		if (!wincReadReg(winc, WincRegSpiProtocolConfig, &config)) {
-			kernelLog(LogTypeWarning, kstrP("winc: could not read SPI protocol config (check wiring and power)\n"));
+			kernelLog(LogTypeWarning, logP("winc: could not read SPI protocol config (check wiring and power)\n"));
 			return false;
 		}
 	}
@@ -237,7 +237,7 @@ bool wincInit(Winc *winc, uint8_t slaveSelectPin, uint8_t resetPin, uint8_t enab
 		config&=~(uint32_t)0x7C;
 		config|=(uint32_t)0x50;
 		if (!wincWriteReg(winc, WincRegSpiProtocolConfig, config)) {
-			kernelLog(LogTypeWarning, kstrP("winc: could not write SPI protocol config\n"));
+			kernelLog(LogTypeWarning, logP("winc: could not write SPI protocol config\n"));
 			return false;
 		}
 		winc->crcOff=1;
@@ -246,14 +246,14 @@ bool wincInit(Winc *winc, uint8_t slaveSelectPin, uint8_t resetPin, uint8_t enab
 	// Read chip id and RF revision
 	uint32_t chipId, rfRevision;
 	if (!wincReadReg(winc, WincRegChipId, &chipId) || !wincReadReg(winc, WincRegRfRevisionId, &rfRevision)) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not read chip id\n"));
+		kernelLog(LogTypeWarning, logP("winc: could not read chip id\n"));
 		return false;
 	}
 	if (chipId==WincChipIdNone || chipId==0xFFFFFFFFu) {
-		kernelLog(LogTypeWarning, kstrP("winc: bad chip id %08"PRIx32"\n"), chipId);
+		kernelLog(LogTypeWarning, logP("winc: bad chip id %08"PRIx32"\n"), chipId);
 		return false;
 	}
-	kernelLog(LogTypeInfo, kstrP("winc: found chip id %06"PRIx32" (rf revision %"PRIu32")\n"), chipId, rfRevision);
+	kernelLog(LogTypeInfo, logP("winc: found chip id %06"PRIx32" (rf revision %"PRIu32")\n"), chipId, rfRevision);
 	winc->chipId=chipId; // set now as needed below (wincQuit clears it again on failure)
 
 	// Start the module's firmware
@@ -262,9 +262,9 @@ bool wincInit(Winc *winc, uint8_t slaveSelectPin, uint8_t resetPin, uint8_t enab
 
 	// Read MAC address (failure is not fatal)
 	if (!wincReadMacAddress(winc))
-		kernelLog(LogTypeWarning, kstrP("winc: could not read MAC address\n"));
+		kernelLog(LogTypeWarning, logP("winc: could not read MAC address\n"));
 
-	kernelLog(LogTypeInfo, kstrP("winc: firmware %u.%u.%u running, MAC %02X:%02X:%02X:%02X:%02X:%02X\n"), winc->firmwareVersion>>8, (winc->firmwareVersion>>4)&15, winc->firmwareVersion&15, winc->macAddress[0], winc->macAddress[1], winc->macAddress[2], winc->macAddress[3], winc->macAddress[4], winc->macAddress[5]);
+	kernelLog(LogTypeInfo, logP("winc: firmware %u.%u.%u running, MAC %02X:%02X:%02X:%02X:%02X:%02X\n"), winc->firmwareVersion>>8, (winc->firmwareVersion>>4)&15, winc->firmwareVersion&15, winc->macAddress[0], winc->macAddress[1], winc->macAddress[2], winc->macAddress[3], winc->macAddress[4], winc->macAddress[5]);
 
 	return true;
 }
@@ -337,7 +337,7 @@ void wincTick(Winc *winc) {
 		if (len>=WincHifHeaderSize && !wincHandleMessage(winc, header[0], header[1], addr+WincHifHeaderSize, len-WincHifHeaderSize))
 			return; // message kept until its data has been read
 	} else
-		kernelLog(LogTypeWarning, kstrP("winc: could not read message (size %u)\n"), size);
+		kernelLog(LogTypeWarning, logP("winc: could not read message (size %u)\n"), size);
 
 	wincMessageDone(winc);
 
@@ -351,7 +351,7 @@ uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, ui
 
 	// Not online?
 	if (winc->chipId==WincChipIdNone || winc->wifiState!=WincWifiStateOnline) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not open socket - not connected to a network\n"));
+		kernelLog(LogTypeInfo, logP("winc: could not open socket - not connected to a network\n"));
 		return WincSocketInvalid;
 	}
 
@@ -369,7 +369,7 @@ uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, ui
 	uint8_t ip[4];
 	bool isIp=wincParseIp(host, ip);
 	if (!isIp && wincDnsBusy(winc)) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not open socket - DNS lookup already running\n"));
+		kernelLog(LogTypeInfo, logP("winc: could not open socket - DNS lookup already running\n"));
 		return WincSocketInvalid;
 	}
 
@@ -393,7 +393,7 @@ uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, ui
 		}
 	}
 
-	kernelLog(LogTypeInfo, kstrP("winc: opened socket %u to %s port %u\n"), index, host, port);
+	kernelLog(LogTypeInfo, logP("winc: opened socket %u to %s port %u\n"), index, host, port);
 
 	wincSocketsUpdate(winc);
 
@@ -405,7 +405,7 @@ uint8_t wincTcpListen(Winc *winc, uint16_t port, uint8_t deviceNumberBase) {
 
 	// Not online?
 	if (winc->chipId==WincChipIdNone || winc->wifiState!=WincWifiStateOnline) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not listen - not connected to a network\n"));
+		kernelLog(LogTypeInfo, logP("winc: could not listen - not connected to a network\n"));
 		return WincSocketInvalid;
 	}
 	if (port==0 || !wincSocketsAlloc(winc))
@@ -418,7 +418,7 @@ uint8_t wincTcpListen(Winc *winc, uint16_t port, uint8_t deviceNumberBase) {
 	socket->port=port;
 	socket->state=WincSocketStateConnectNeeded; // bind (then listen) request sent by wincSocketsUpdate
 
-	kernelLog(LogTypeInfo, kstrP("winc: socket %u listening on port %u\n"), (uint8_t)(socket-winc->sockets->sockets), port);
+	kernelLog(LogTypeInfo, logP("winc: socket %u listening on port %u\n"), (uint8_t)(socket-winc->sockets->sockets), port);
 
 	wincSocketsUpdate(winc);
 
@@ -455,7 +455,7 @@ bool wincSocketClose(Winc *winc, uint8_t index) {
 	socket->sessionId=0;
 	socket->state=WincSocketStateFree;
 
-	kernelLog(LogTypeInfo, kstrP("winc: closed socket %u\n"), index);
+	kernelLog(LogTypeInfo, logP("winc: closed socket %u\n"), index);
 
 	return true;
 }
@@ -530,7 +530,7 @@ bool wincConnect(Winc *winc, const char *ssid, const char *password) {
 	assert(ssid!=NULL);
 
 	if (winc->chipId==WincChipIdNone) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not connect - module not running\n"));
+		kernelLog(LogTypeInfo, logP("winc: could not connect - module not running\n"));
 		return false;
 	}
 
@@ -538,11 +538,11 @@ bool wincConnect(Winc *winc, const char *ssid, const char *password) {
 	size_t ssidLen=strlen(ssid);
 	size_t passwordLen=(password!=NULL ? strlen(password) : 0);
 	if (ssidLen<1 || ssidLen>WincSsidMax) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not connect - SSID must be 1-%u characters\n"), WincSsidMax);
+		kernelLog(LogTypeInfo, logP("winc: could not connect - SSID must be 1-%u characters\n"), WincSsidMax);
 		return false;
 	}
 	if (passwordLen>0 && (passwordLen<8 || passwordLen>WincPasswordMax)) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not connect - password must be 8-%u characters\n"), WincPasswordMax);
+		kernelLog(LogTypeInfo, logP("winc: could not connect - password must be 8-%u characters\n"), WincPasswordMax);
 		return false;
 	}
 	if (passwordLen==WincPasswordMax) {
@@ -550,7 +550,7 @@ bool wincConnect(Winc *winc, const char *ssid, const char *password) {
 		for(size_t i=0; i<passwordLen; ++i) {
 			char c=password[i];
 			if (!((c>='0' && c<='9') || (c>='a' && c<='f') || (c>='A' && c<='F'))) {
-				kernelLog(LogTypeInfo, kstrP("winc: could not connect - 64 character passwords must be hex\n"));
+				kernelLog(LogTypeInfo, logP("winc: could not connect - 64 character passwords must be hex\n"));
 				return false;
 			}
 		}
@@ -583,7 +583,7 @@ bool wincConnect(Winc *winc, const char *ssid, const char *password) {
 	result=result && wincWriteBlock(winc, payload+WincConnectOffsetNoSaveCredentials-1, buf, 2);
 
 	if (!result || !wincSendEnd(winc, addr)) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not send connect request\n"));
+		kernelLog(LogTypeWarning, logP("winc: could not send connect request\n"));
 		return false;
 	}
 
@@ -591,7 +591,7 @@ bool wincConnect(Winc *winc, const char *ssid, const char *password) {
 	winc->wifiError=0;
 	memset(winc->ipAddress, 0, sizeof(winc->ipAddress));
 
-	kernelLog(LogTypeInfo, kstrP("winc: connecting to '%s'\n"), ssid);
+	kernelLog(LogTypeInfo, logP("winc: connecting to '%s'\n"), ssid);
 
 	return true;
 }
@@ -644,7 +644,7 @@ bool wincStartFirmware(Winc *winc) {
 		ktimeDelayMs(1);
 	}
 	if (i==100) {
-		kernelLog(LogTypeWarning, kstrP("winc: timed out waiting for efuses\n"));
+		kernelLog(LogTypeWarning, logP("winc: timed out waiting for efuses\n"));
 		return false;
 	}
 
@@ -658,7 +658,7 @@ bool wincStartFirmware(Winc *winc) {
 			ktimeDelayMs(1);
 		}
 		if (i==2000) {
-			kernelLog(LogTypeWarning, kstrP("winc: timed out waiting for boot ROM\n"));
+			kernelLog(LogTypeWarning, logP("winc: timed out waiting for boot ROM\n"));
 			return false;
 		}
 	}
@@ -673,7 +673,7 @@ bool wincStartFirmware(Winc *winc) {
 		if (wincWriteReg(winc, WincRegGp1, config) && wincReadReg(winc, WincRegGp1, &value) && value==config)
 			break;
 	if (i==10) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not write firmware config\n"));
+		kernelLog(LogTypeWarning, logP("winc: could not write firmware config\n"));
 		return false;
 	}
 
@@ -686,7 +686,7 @@ bool wincStartFirmware(Winc *winc) {
 			break;
 	}
 	if (i==2000) {
-		kernelLog(LogTypeWarning, kstrP("winc: timed out waiting for firmware to start\n"));
+		kernelLog(LogTypeWarning, logP("winc: timed out waiting for firmware to start\n"));
 		return false;
 	}
 	if (!wincWriteReg(winc, WincRegState, 0))
@@ -704,7 +704,7 @@ bool wincStartFirmware(Winc *winc) {
 	winc->firmwareVersion=(value&0xFFFF);
 	uint16_t minDriverVersion=(value>>16);
 	if (minDriverVersion>WincDriverVersion)
-		kernelLog(LogTypeWarning, kstrP("winc: firmware %u.%u.%u needs driver %u.%u.%u+ (not %u.%u.%u), may not work\n"), winc->firmwareVersion>>8, (winc->firmwareVersion>>4)&15, winc->firmwareVersion&15, minDriverVersion>>8, (minDriverVersion>>4)&15, minDriverVersion&15, WincDriverVersion>>8, (WincDriverVersion>>4)&15, WincDriverVersion&15);
+		kernelLog(LogTypeWarning, logP("winc: firmware %u.%u.%u needs driver %u.%u.%u+ (not %u.%u.%u), may not work\n"), winc->firmwareVersion>>8, (winc->firmwareVersion>>4)&15, winc->firmwareVersion&15, minDriverVersion>>8, (minDriverVersion>>4)&15, minDriverVersion&15, WincDriverVersion>>8, (WincDriverVersion>>4)&15, WincDriverVersion&15);
 
 	return true;
 }
@@ -733,7 +733,7 @@ void wincRequestRssi(Winc *winc) {
 	winc->rssiRequestTime=ktimeGetMonotonicMs();
 	uint32_t addr;
 	if (!wincSendBegin(winc, WincHifGroupWifi, WincHifOpWifiReqCurrentRssi, 0, &addr) || !wincSendEnd(winc, addr))
-		kernelLog(LogTypeWarning, kstrP("winc: could not request signal strength\n"));
+		kernelLog(LogTypeWarning, logP("winc: could not request signal strength\n"));
 }
 
 bool wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr, uint16_t len) {
@@ -747,13 +747,13 @@ bool wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr,
 		KDate date={.year=(((uint16_t)data[1])<<8)|data[0], .month=data[2], .day=data[3], .hour=data[4], .minute=data[5], .second=data[6], .ms=0};
 		if (date.year>=2020 && date.year<2200 && date.month>=1 && date.month<=12 && date.day>=1 && date.day<=31 && date.hour<24 && date.minute<60 && date.second<60) {
 			ktimeSetRealMs(ktimeDateToTimeMs(&date));
-			kernelLog(LogTypeInfo, kstrP("winc: set real time from network to %04"PRIu32"-%02u-%02u %02u:%02u:%02u UTC\n"), date.year, date.month, date.day, date.hour, date.minute, date.second);
+			kernelLog(LogTypeInfo, logP("winc: set real time from network to %04"PRIu32"-%02u-%02u %02u:%02u:%02u UTC\n"), date.year, date.month, date.day, date.hour, date.minute, date.second);
 		}
 	} else if (group==WincHifGroupWifi && opcode==WincHifOpWifiConStateChanged && len>=4 && wincReadBlock(winc, addr, data, 4)) {
 		if (data[0]==1) {
 			winc->wifiState=WincWifiStateConnected;
 			winc->wifiError=0;
-			kernelLog(LogTypeInfo, kstrP("winc: connected\n"));
+			kernelLog(LogTypeInfo, logP("winc: connected\n"));
 		} else {
 			winc->wifiState=WincWifiStateDisconnected;
 			winc->wifiError=data[1];
@@ -761,7 +761,7 @@ bool wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr,
 			memset(winc->ipAddress, 0, sizeof(winc->ipAddress));
 			if (winc->sockets!=NULL)
 				wincSocketsCloseAll(winc, false); // so that readers see end of file
-			kernelLog(LogTypeInfo, kstrP("winc: disconnected (error %u)\n"), data[1]);
+			kernelLog(LogTypeInfo, logP("winc: disconnected (error %u)\n"), data[1]);
 		}
 	} else if (group==WincHifGroupWifi && opcode==WincHifOpWifiRespCurrentRssi && len>=1 && wincReadBlock(winc, addr, data, 2)) { // (block reads must be at least 2 bytes)
 		if (winc->wifiState==WincWifiStateConnected || winc->wifiState==WincWifiStateOnline)
@@ -770,9 +770,9 @@ bool wincHandleMessage(Winc *winc, uint8_t group, uint8_t opcode, uint32_t addr,
 		memcpy(winc->ipAddress, data, 4); // already in network order
 		winc->wifiState=WincWifiStateOnline;
 		wincRequestRssi(winc);
-		kernelLog(LogTypeInfo, kstrP("winc: got IP address %u.%u.%u.%u\n"), data[0], data[1], data[2], data[3]);
+		kernelLog(LogTypeInfo, logP("winc: got IP address %u.%u.%u.%u\n"), data[0], data[1], data[2], data[3]);
 	} else
-		kernelLog(LogTypeInfo, kstrP("winc: ignoring message group=%u opcode=%u len=%u\n"), group, opcode, len);
+		kernelLog(LogTypeInfo, logP("winc: ignoring message group=%u opcode=%u len=%u\n"), group, opcode, len);
 
 	return true;
 }
@@ -792,7 +792,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 				break;
 			bool found=(data[0]!=0 || data[1]!=0 || data[2]!=0 || data[3]!=0);
 			if (sockets->pingState==WincPingStateResolving) {
-				kernelLog(LogTypeInfo, kstrP("winc: ping DNS lookup gave %u.%u.%u.%u\n"), data[0], data[1], data[2], data[3]);
+				kernelLog(LogTypeInfo, logP("winc: ping DNS lookup gave %u.%u.%u.%u\n"), data[0], data[1], data[2], data[3]);
 				memcpy(sockets->pingIp, data, 4);
 				if (!found || !wincPingSend(winc)) {
 					sockets->pingState=WincPingStateDone;
@@ -805,11 +805,11 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 				if (socket->sessionId==0 || socket->state!=WincSocketStateResolving)
 					continue;
 				if (!found) {
-					kernelLog(LogTypeInfo, kstrP("winc: socket %u DNS lookup failed\n"), i);
+					kernelLog(LogTypeInfo, logP("winc: socket %u DNS lookup failed\n"), i);
 					socket->state=WincSocketStateClosed;
 					socket->error=-1;
 				} else {
-					kernelLog(LogTypeInfo, kstrP("winc: socket %u DNS lookup gave %u.%u.%u.%u\n"), i, data[0], data[1], data[2], data[3]);
+					kernelLog(LogTypeInfo, logP("winc: socket %u DNS lookup gave %u.%u.%u.%u\n"), i, data[0], data[1], data[2], data[3]);
 					memcpy(socket->ip, data, 4);
 					socket->state=WincSocketStateConnectNeeded;
 				}
@@ -834,11 +834,11 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 				}
 			} else if (data[1]==0) {
 				socket->state=WincSocketStateConnected;
-				kernelLog(LogTypeInfo, kstrP("winc: socket %u connected\n"), index);
+				kernelLog(LogTypeInfo, logP("winc: socket %u connected\n"), index);
 			} else {
 				socket->state=WincSocketStateClosed;
 				socket->error=(int8_t)data[1];
-				kernelLog(LogTypeInfo, kstrP("winc: socket %u could not connect (error %i)\n"), index, socket->error);
+				kernelLog(LogTypeInfo, logP("winc: socket %u could not connect (error %i)\n"), index, socket->error);
 			}
 		} break;
 		case WincHifOpSocketListen: {
@@ -853,7 +853,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 				socket->state=WincSocketStateClosed;
 				socket->error=(int8_t)data[1];
 			}
-			kernelLog(LogTypeInfo, kstrP("winc: socket %u listen status %i\n"), (uint8_t)(socket-sockets->sockets), (int8_t)data[1]);
+			kernelLog(LogTypeInfo, logP("winc: socket %u listen status %i\n"), (uint8_t)(socket-sockets->sockets), (int8_t)data[1]);
 		} break;
 		case WincHifOpSocketAccept: {
 			// Reply: address of the other end, listening socket, new socket, data offset
@@ -875,7 +875,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 					socket->port=(((uint16_t)data[2])<<8)|data[3];
 					memcpy(socket->ip, data+4, 4);
 					socket->state=WincSocketStateConnected;
-					kernelLog(LogTypeInfo, kstrP("winc: socket %u accepted %u.%u.%u.%u as socket %u\n"), listenerIndex, data[4], data[5], data[6], data[7], (uint8_t)(socket-sockets->sockets));
+					kernelLog(LogTypeInfo, logP("winc: socket %u accepted %u.%u.%u.%u as socket %u\n"), listenerIndex, data[4], data[5], data[6], data[7], (uint8_t)(socket-sockets->sockets));
 					if (clashMovable) {
 						clash->moduleId=WincSocketInvalid;
 						clash->moduleId=wincSocketPickModuleId(winc, false);
@@ -884,7 +884,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			}
 			if (socket==NULL) {
 				// Cannot take it (e.g. no free sockets) - close it
-				kernelLog(LogTypeInfo, kstrP("winc: rejecting accepted connection\n"));
+				kernelLog(LogTypeInfo, logP("winc: rejecting accepted connection\n"));
 				uint8_t payload[4]={moduleId, 0, 0, 0};
 				wincSocketSendSimple(winc, WincHifOpSocketClose, payload, sizeof(payload));
 			}
@@ -913,7 +913,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 				// Closed by the other end (or an error - but the module reports even a normal close by the other end as 'connection aborted')
 				socket->state=WincSocketStateClosed;
 				socket->error=(status<0 && status!=WincSocketConnAbortedError ? status : 0);
-				kernelLog(LogTypeInfo, kstrP("winc: socket %u closed (status %i)\n"), index, status);
+				kernelLog(LogTypeInfo, logP("winc: socket %u closed (status %i)\n"), index, status);
 			}
 		} break;
 		case WincHifOpSocketSend:
@@ -926,7 +926,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			if (socket!=NULL && socket->sessionId==((((uint16_t)data[5])<<8)|data[4]) && socket->sendsPending>0)
 				--socket->sendsPending;
 			if (sent<0)
-				kernelLog(LogTypeInfo, kstrP("winc: socket (module id %u) send failed (error %i)\n"), data[0], sent);
+				kernelLog(LogTypeInfo, logP("winc: socket (module id %u) send failed (error %i)\n"), data[0], sent);
 		} break;
 		case WincHifOpPing: {
 			// Reply: IP address, private value, 32 bit round trip time, success and fail counts, error
@@ -938,10 +938,10 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			sockets->pingRttMs=(rtt>0xFFFFu ? 0xFFFFu : rtt);
 			sockets->pingError=data[12];
 			sockets->pingState=WincPingStateDone;
-			kernelLog(LogTypeInfo, kstrP("winc: ping reply (error %u, time %"PRIu32"ms)\n"), data[12], rtt);
+			kernelLog(LogTypeInfo, logP("winc: ping reply (error %u, time %"PRIu32"ms)\n"), data[12], rtt);
 		} break;
 		default:
-			kernelLog(LogTypeInfo, kstrP("winc: ignoring socket message opcode=%u len=%u\n"), opcode, len);
+			kernelLog(LogTypeInfo, logP("winc: ignoring socket message opcode=%u len=%u\n"), opcode, len);
 		break;
 	}
 
@@ -1043,7 +1043,7 @@ WincSocket *wincSocketNew(Winc *winc, uint8_t kind, uint8_t moduleId, uint8_t de
 		if (sockets->sockets[index].sessionId==0)
 			break;
 	if (index==WincSocketsMax) {
-		kernelLog(LogTypeInfo, kstrP("winc: could not open socket - all %u in use\n"), WincSocketsMax);
+		kernelLog(LogTypeInfo, logP("winc: could not open socket - all %u in use\n"), WincSocketsMax);
 		return NULL;
 	}
 	WincSocket *socket=&sockets->sockets[index];
@@ -1052,7 +1052,7 @@ WincSocket *wincSocketNew(Winc *winc, uint8_t kind, uint8_t moduleId, uint8_t de
 	char path[12];
 	wincSocketMakePath(path, deviceNumberBase+index, kind==WincSocketKindUdp);
 	if (!kernelFsAddCharacterDeviceFile(kstrC(path), &wincSocketFsFunctor, socket, true, true)) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not open socket - could not add device file %s\n"), path);
+		kernelLog(LogTypeWarning, logP("winc: could not open socket - could not add device file %s\n"), path);
 		return NULL;
 	}
 
@@ -1086,7 +1086,7 @@ bool wincSocketsAlloc(Winc *winc) {
 		return true;
 	winc->sockets=malloc(sizeof(WincSockets));
 	if (winc->sockets==NULL) {
-		kernelLog(LogTypeWarning, kstrP("winc: no RAM for socket table\n"));
+		kernelLog(LogTypeWarning, logP("winc: no RAM for socket table\n"));
 		return false;
 	}
 	memset(winc->sockets, 0, sizeof(WincSockets));
@@ -1120,7 +1120,7 @@ bool wincPingSend(Winc *winc) {
 bool wincSocketSendSimple(Winc *winc, uint8_t opcode, const uint8_t *payload, uint16_t len) {
 	uint32_t addr;
 	if (!wincSendBegin(winc, WincHifGroupIp, opcode, len, &addr) || !wincWriteBlock(winc, addr+WincHifHeaderSize, payload, len) || !wincSendEnd(winc, addr)) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not send socket request %u\n"), opcode);
+		kernelLog(LogTypeWarning, logP("winc: could not send socket request %u\n"), opcode);
 		return false;
 	}
 	return true;
@@ -1252,7 +1252,7 @@ bool wincSendBegin(Winc *winc, uint8_t group, uint8_t opcode, uint16_t len, uint
 
 	// Ask the module for a buffer
 	if (!wincWriteReg(winc, WincRegState, ((uint32_t)group)|(((uint32_t)opcode)<<8)|(((uint32_t)len)<<16)) || !wincWriteReg(winc, WincRegHostRxCtrl2, 2)) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not request buffer to send message\n"));
+		kernelLog(LogTypeWarning, logP("winc: could not request buffer to send message\n"));
 		return false;
 	}
 
@@ -1261,7 +1261,7 @@ bool wincSendBegin(Winc *winc, uint8_t group, uint8_t opcode, uint16_t len, uint
 	for(uint16_t i=0; i<1000; ++i) {
 		uint32_t value;
 		if (!wincReadReg(winc, WincRegHostRxCtrl2, &value) || (!(value&2) && !wincReadReg(winc, WincRegHostRxCtrl4, addr))) {
-			kernelLog(LogTypeWarning, kstrP("winc: could not read buffer state to send message\n"));
+			kernelLog(LogTypeWarning, logP("winc: could not read buffer state to send message\n"));
 			return false;
 		}
 		if (!(value&2))
@@ -1270,14 +1270,14 @@ bool wincSendBegin(Winc *winc, uint8_t group, uint8_t opcode, uint16_t len, uint
 			ktimeDelayMs(1);
 	}
 	if (*addr==0) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not get buffer to send message\n"));
+		kernelLog(LogTypeWarning, logP("winc: could not get buffer to send message\n"));
 		return false;
 	}
 
 	// Write header
 	uint8_t header[4]={group, opcode&~WincHifOpDataFlag, len&0xFF, len>>8};
 	if (!wincWriteBlock(winc, *addr, header, sizeof(header))) {
-		kernelLog(LogTypeWarning, kstrP("winc: could not write message header to %"PRIx32"\n"), *addr);
+		kernelLog(LogTypeWarning, logP("winc: could not write message header to %"PRIx32"\n"), *addr);
 		return false;
 	}
 	return true;
@@ -1524,7 +1524,7 @@ bool wincWriteBlockRaw(Winc *winc, uint32_t addr, const uint8_t *data, uint16_t 
 		uint8_t response1=wincSpiRead();
 		result=(response0==0xC3 && response1==0x00);
 		if (!result)
-			kernelLog(LogTypeInfo, kstrP("winc: bad block write response %02X %02X\n"), response0, response1);
+			kernelLog(LogTypeInfo, logP("winc: bad block write response %02X %02X\n"), response0, response1);
 	}
 
 	wincEnd(winc);

@@ -87,7 +87,7 @@ bool ttyInit(void) {
 	set_sleep_mode(SLEEP_MODE_IDLE);
 	sei();
 
-	kernelLog(LogTypeInfo, kstrP("initialised uart (serial)\n"));
+	kernelLog(LogTypeInfo, logP("initialised uart (serial)\n"));
 #endif
 
 	// PC only - register sigint handler so we can pass this signal onto e.g. the shell
@@ -158,7 +158,7 @@ void ttyTick(void) {
 		ttyFlags&=~TtyFlagBreak;
 	} else if (ttyFlags & TtyFlagBreak) {
 		// Write to lo
-		kernelLog(LogTypeInfo, kstrP("ctrl+c: interrupting processes using /dev/ttyS0\n"));
+		kernelLog(LogTypeInfo, logP("ctrl+c: interrupting processes using /dev/ttyS0\n"));
 
 		// Loop over all processes looking for those with /dev/ttyS0 open
 		for(ProcManPid pid=0; pid<ProcManPidMax; ++pid) {

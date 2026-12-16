@@ -194,14 +194,14 @@ int main(int argc, char **argv) {
 		KernelExternalMountEntry *entry=&externalMountEntries[i];
 
 		if (i>=KernelExternalMountMax) {
-			kernelLog(LogTypeWarning, kstrP("could not mount external file '%s' to '%s' (too many external mounts)\n"), entry->hostSrcPath, entry->virtualDestPath);
+			kernelLog(LogTypeWarning, logP("could not mount external file '%s' to '%s' (too many external mounts)\n"), entry->hostSrcPath, entry->virtualDestPath);
 			continue;
 		}
 
 		// Open file and determine its size
 		FILE *file=fopen(entry->hostSrcPath, (entry->writable ? "r+b" : "rb"));
 		if (file==NULL) {
-			kernelLog(LogTypeWarning, kstrP("could not mount external file '%s' to '%s' (could not open src file)\n"), entry->hostSrcPath, entry->virtualDestPath);
+			kernelLog(LogTypeWarning, logP("could not mount external file '%s' to '%s' (could not open src file)\n"), entry->hostSrcPath, entry->virtualDestPath);
 			continue;
 		}
 		fseek(file, 0L, SEEK_END);
@@ -212,9 +212,9 @@ int main(int argc, char **argv) {
 
 		// Add block device
 		if (kernelFsAddBlockDeviceFile(kstrC(entry->virtualDestPath), &kernelExternalMountGenericFsFunctor, (void *)&kernelExternalMounts[i], KernelFsBlockDeviceFormatFlatFile, fileSize, entry->writable))
-			kernelLog(LogTypeInfo, kstrP("mounted external file '%s' to '%s' (size %"PRIu32")\n"), entry->hostSrcPath, entry->virtualDestPath, fileSize);
+			kernelLog(LogTypeInfo, logP("mounted external file '%s' to '%s' (size %"PRIu32")\n"), entry->hostSrcPath, entry->virtualDestPath, fileSize);
 		else {
-			kernelLog(LogTypeWarning, kstrP("could not mount external file '%s' to '%s' (could not create virtual block device)\n"), entry->hostSrcPath, entry->virtualDestPath);
+			kernelLog(LogTypeWarning, logP("could not mount external file '%s' to '%s' (could not create virtual block device)\n"), entry->hostSrcPath, entry->virtualDestPath);
 			fclose(file);
 			kernelExternalMounts[i].file=NULL;
 		}
@@ -269,7 +269,7 @@ void kernelShutdownBegin(void) {
 
 	// Send suicide signals to all process except init
 	kernelSetState(KernelStateShuttingDownWaitAll);
-	kernelLog(LogTypeInfo, kstrP("shutdown: sending suicide signal to all but init\n"));
+	kernelLog(LogTypeInfo, logP("shutdown: sending suicide signal to all but init\n"));
 
 	for(ProcManPid pid=1; pid<ProcManPidMax; ++pid) {
 		if (!procManProcessExists(pid))
@@ -366,16 +366,16 @@ void kernelShutdownNext(void) {
 			break;
 		}
 	if (late) {
-		kernelLog(LogTypeInfo, kstrP("shutdown: killing processes (but init) which did not exit in time\n"));
+		kernelLog(LogTypeInfo, logP("shutdown: killing processes (but init) which did not exit in time\n"));
 		for(ProcManPid pid=1; pid<ProcManPidMax; ++pid)
 			if (procManProcessExists(pid))
 				procManProcessKill(pid, ProcManExitStatusKilled, NULL);
 	} else
-		kernelLog(LogTypeInfo, kstrP("shutdown: all processes (but init) exited in time\n"));
+		kernelLog(LogTypeInfo, logP("shutdown: all processes (but init) exited in time\n"));
 
 	// Send suicide signal to init
 	kernelSetState(KernelStateShuttingDownWaitInit);
-	kernelLog(LogTypeInfo, kstrP("shutdown: sending suicide signal to init\n"));
+	kernelLog(LogTypeInfo, logP("shutdown: sending suicide signal to init\n"));
 	procManProcessSendSignal(0, BytecodeSignalIdSuicide);
 }
 
@@ -400,11 +400,11 @@ void kernelBoot(LogLevel logLevel) {
 
 	// Init SPI bus (ready to map to /dev/spi).
 	if (!spiInit(SpiClockSpeedDefault))
-		kernelFatalError(kstrP("could not initialise SPI\n"));
+		kernelFatalError(logP("could not initialise SPI\n"));
 
 	// Init terminal/serial interface (connected to /dev/ttyS0)
 	if (!ttyInit())
-		kernelFatalError(kstrP("could not initialise TTY\n"));
+		kernelFatalError(logP("could not initialise TTY\n"));
 
 	// Initialise HW device pins
 	// Any pins which are not reserved by this point are considered general purpose for the user
@@ -412,7 +412,7 @@ void kernelBoot(LogLevel logLevel) {
 
 	// Enter booting state
 	kernelSetState(KernelStateBooting);
-	kernelLog(LogTypeInfo, kstrP("booting\n"));
+	kernelLog(LogTypeInfo, logP("booting\n"));
 
 	ktimeInit();
 
@@ -420,12 +420,12 @@ void kernelBoot(LogLevel logLevel) {
 #ifndef ARDUINO
 	kernelFakeEepromFile=fopen(kernelFakeEepromPath, "a+");
 	if (kernelFakeEepromFile==NULL)
-		kernelFatalError(kstrP("could not open/create pseudo EEPROM storage file at '%s' (PC wrapper)\n"), kernelFakeEepromPath);
+		kernelFatalError(logP("could not open/create pseudo EEPROM storage file at '%s' (PC wrapper)\n"), kernelFakeEepromPath);
 	fclose(kernelFakeEepromFile);
 
 	kernelFakeEepromFile=fopen(kernelFakeEepromPath, "r+");
 	if (kernelFakeEepromFile==NULL)
-		kernelFatalError(kstrP("could not open pseudo EEPROM storage file at '%s' for reading and writing (PC wrapper)\n"), kernelFakeEepromPath);
+		kernelFatalError(logP("could not open pseudo EEPROM storage file at '%s' for reading and writing (PC wrapper)\n"), kernelFakeEepromPath);
 	fseek(kernelFakeEepromFile, 0L, SEEK_END);
 	KernelFsFileOffset eepromInitialSize=ftell(kernelFakeEepromFile);
 
@@ -434,7 +434,7 @@ void kernelBoot(LogLevel logLevel) {
 		++eepromInitialSize;
 	}
 
-	kernelLog(LogTypeInfo, kstrP("opened pseudo EEPROM storage file (PC wrapper)\n"));
+	kernelLog(LogTypeInfo, logP("opened pseudo EEPROM storage file (PC wrapper)\n"));
 #endif
 
 	// Init file system and add virtual devices
@@ -453,21 +453,21 @@ void kernelBoot(LogLevel logLevel) {
 	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/usr"));
 	error|=!kernelFsAddDirectoryDeviceFile(kstrP("/usr/man"));
 	if (error)
-		kernelFatalError(kstrP("fs init failure: base directories\n"));
+		kernelFatalError(logP("fs init failure: base directories\n"));
 
 	// ... essential: /dev/ram file and /tmp directory used for ram
 	if (!kernelFsAddBlockDeviceFile(kstrP("/dev/ram"), &kernelVirtualDevFileGenericFsFunctor, (void *)(uintptr_t)KernelVirtualDevFileRam, KernelFsBlockDeviceFormatFlatFile, KernelRamSize, true))
-		kernelFatalError(kstrP("fs init failure: /dev/ram\n"));
+		kernelFatalError(logP("fs init failure: /dev/ram\n"));
 
 	if (!miniFsFormat(&kernelVirtualDevFileDevRamMiniFsWriteFunctor, (void *)(uintptr_t)KernelVirtualDevFileRam, KernelRamSize))
-		kernelFatalError(kstrP("could not format /dev/ram volume\n"));
-	kernelLog(LogTypeInfo, kstrP("formatted /tmp volume in /dev/ram (size %u)\n"), KernelRamSize);
+		kernelFatalError(logP("could not format /dev/ram volume\n"));
+	kernelLog(LogTypeInfo, logP("formatted /tmp volume in /dev/ram (size %u)\n"), KernelRamSize);
 
 	char ramDevicePath[9], tmpPath[5];
 	kstrStrcpy(ramDevicePath, kstrP("/dev/ram"));
 	kstrStrcpy(tmpPath, kstrP("/tmp"));
 	if (!kernelMount(KernelMountFormatMiniFs, ramDevicePath, tmpPath))
-		kernelFatalError(kstrP("fs init failure: /tmp\n"));
+		kernelFatalError(logP("fs init failure: /tmp\n"));
 
 	// ... RO volumes
 	bool progmemError=false;
@@ -475,14 +475,14 @@ void kernelBoot(LogLevel logLevel) {
 		progmemError|=!kernelFsAddBlockDeviceFile(commonProgmemGetMountPoint(i), kernelProgmemGenericFsFunctor, (void *)(uintptr_t)i, KernelFsBlockDeviceFormatCustomMiniFs, commonProgmemGetSize(i), false); // user data is the volume index, see commonprogmem.h
 	}
 	if (progmemError)
-		kernelLog(LogTypeWarning, kstrP("fs init failure: RO PROGMEM volume error\n"));
+		kernelLog(LogTypeWarning, logP("fs init failure: RO PROGMEM volume error\n"));
 
 	// ... optional EEPROM volumes
 	error=false;
 	error|=!kernelFsAddBlockDeviceFile(kstrP("/dev/eeprom"), &kernelEepromGenericFsFunctor, (void *)(uintptr_t)KernelEepromDevEepromOffset, KernelFsBlockDeviceFormatFlatFile, KernelEepromDevEepromSize, true);
 	error|=!kernelFsAddBlockDeviceFile(kstrP("/etc"), &kernelEepromGenericFsFunctor, (void *)(uintptr_t)KernelEepromEtcOffset, KernelFsBlockDeviceFormatCustomMiniFs, KernelEepromEtcSize, true);
 	if (error)
-		kernelLog(LogTypeWarning, kstrP("fs init failure: /etc and /home\n"));
+		kernelLog(LogTypeWarning, logP("fs init failure: /etc and /home\n"));
 
 	// ... optional device files
 	error=false;
@@ -496,7 +496,7 @@ void kernelBoot(LogLevel logLevel) {
 	error|=!kernelFsAddCharacterDeviceFile(kstrP("/dev/zero"), &kernelVirtualDevFileGenericFsFunctor, (void *)(uintptr_t)KernelVirtualDevFileZero, true, true);
 
 	if (error)
-		kernelLog(LogTypeWarning, kstrP("fs init failure: /dev\n"));
+		kernelLog(LogTypeWarning, logP("fs init failure: /dev\n"));
 
 	// ... optional pin device files
 // (a loop over a table of their paths, as one kstrP and call per pin cost ~7 KB of flash)
@@ -510,38 +510,38 @@ void kernelBoot(LogLevel logLevel) {
 		pinPathAddr+=(pinNum<10 ? 10 : 11); // length of '/dev/pinN' plus its terminator
 	}
 
-	kernelLog((pinsAdded==pinsTarget ? LogTypeInfo : LogTypeWarning), kstrP("added %u/%u digital pin devices\n"), pinsAdded, pinsTarget);
+	kernelLog((pinsAdded==pinsTarget ? LogTypeInfo : LogTypeWarning), logP("added %u/%u digital pin devices\n"), pinsAdded, pinsTarget);
 
-	kernelLog(LogTypeInfo, kstrP("initialised filesystem\n"));
+	kernelLog(LogTypeInfo, logP("initialised filesystem\n"));
 
 	// Initialise process manager and start init process
 	procManInit();
-	kernelLog(LogTypeInfo, kstrP("initialised process manager\n"));
+	kernelLog(LogTypeInfo, logP("initialised process manager\n"));
 
-	kernelLog(LogTypeInfo, kstrP("starting init\n"));
+	kernelLog(LogTypeInfo, logP("starting init\n"));
 	char initPath[10];
 	kstrStrcpy(initPath, kstrP("/bin/init"));
 	if (procManProcessNew(initPath)==ProcManPidMax)
-		kernelFatalError(kstrP("could not start init at '%s'\n"), initPath);
+		kernelFatalError(logP("could not start init at '%s'\n"), initPath);
 
-	kernelLog(LogTypeInfo, kstrP("booting complete\n"));
+	kernelLog(LogTypeInfo, logP("booting complete\n"));
 }
 
 void kernelShutdownFinal(void) {
 	kernelSetState(KernelStateShuttingDownFinal);
-	kernelLog(LogTypeInfo, kstrP("shutting down final\n"));
+	kernelLog(LogTypeInfo, logP("shutting down final\n"));
 
 	// Quit process manager
-	kernelLog(LogTypeInfo, kstrP("killing process manager\n"));
+	kernelLog(LogTypeInfo, logP("killing process manager\n"));
 	procManQuit();
 
 	// Quit file system
-	kernelLog(LogTypeInfo, kstrP("unmounting filesystem\n"));
+	kernelLog(LogTypeInfo, logP("unmounting filesystem\n"));
 	kernelFsQuit();
 
 	// Non-arduino-only: close pretend EEPROM storage file
 #ifndef ARDUINO
-	kernelLog(LogTypeInfo, kstrP("closing pseudo EEPROM storage file (PC wrapper)\n"));
+	kernelLog(LogTypeInfo, logP("closing pseudo EEPROM storage file (PC wrapper)\n"));
 	fclose(kernelFakeEepromFile);
 
 	// Close any externally mounted host files
@@ -563,11 +563,11 @@ void kernelHalt(void) {
 	kernelSetState(KernelStateShutdown);
 
 #ifdef ARDUINO
-	kernelLog(LogTypeInfo, kstrP("halting\n"));
+	kernelLog(LogTypeInfo, logP("halting\n"));
 	while(1)
 		;
 #else
-	kernelLog(LogTypeInfo, kstrP("exiting (PC wrapper)\n"));
+	kernelLog(LogTypeInfo, logP("exiting (PC wrapper)\n"));
 	exit(0);
 #endif
 }
@@ -662,12 +662,12 @@ KernelFsFileOffset kernelEepromGenericReadFunctor(KernelFsFileOffset addr, uint8
 	return len;
 #else
 	if (fseek(kernelFakeEepromFile, addr, SEEK_SET)!=0 || ftell(kernelFakeEepromFile)!=addr) {
-		kernelLog(LogTypeWarning, kstrP("could not seek to addr %"PRIu32" in generic EEPROM read functor (offset=%u)\n"), addr, offset);
+		kernelLog(LogTypeWarning, logP("could not seek to addr %"PRIu32" in generic EEPROM read functor (offset=%u)\n"), addr, offset);
 		return 0;
 	}
 	KernelFsFileOffset result=fread(data, 1, len, kernelFakeEepromFile);
 	if (result!=len)
-		kernelLog(LogTypeWarning, kstrP("could not read at addr %"PRIu32" in generic EEPROM read functor (offset=%u, result=%u)\n"), addr, offset, result);
+		kernelLog(LogTypeWarning, logP("could not read at addr %"PRIu32" in generic EEPROM read functor (offset=%u, result=%u)\n"), addr, offset, result);
 	return result;
 #endif
 }
@@ -685,12 +685,12 @@ KernelFsFileOffset kernelEepromGenericWriteFunctor(KernelFsFileOffset addr, cons
 	return len;
 #else
 	if (fseek(kernelFakeEepromFile, addr, SEEK_SET)!=0 || ftell(kernelFakeEepromFile)!=addr) {
-		kernelLog(LogTypeWarning, kstrP("could not seek to addr %"PRIu32" in /dev/eeprom write functor (offset=%i)\n"), addr, offset);
+		kernelLog(LogTypeWarning, logP("could not seek to addr %"PRIu32" in /dev/eeprom write functor (offset=%i)\n"), addr, offset);
 		return 0;
 	}
 	KernelFsFileOffset result=fwrite(data, 1, len, kernelFakeEepromFile);
 	if (result!=len)
-		kernelLog(LogTypeWarning, kstrP("could not write to addr %"PRIu32" in /dev/eeprom write functor (offset=%i,result=%i)\n"), addr, offset, result);
+		kernelLog(LogTypeWarning, logP("could not write to addr %"PRIu32" in /dev/eeprom write functor (offset=%i,result=%i)\n"), addr, offset, result);
 	return result;
 #endif
 }
@@ -992,13 +992,13 @@ KernelFsFileOffset kernelExternalMountGenericReadFunctor(KernelFsFileOffset addr
 
 	// Seek and read requested data
 	if (fseek(file, addr, SEEK_SET)!=0 || ftell(file)!=addr) {
-		kernelLog(LogTypeWarning, kstrP("could not seek to addr %"PRIu32" in external mount read functor (host file '%s'\n"), addr, hostFile);
+		kernelLog(LogTypeWarning, logP("could not seek to addr %"PRIu32" in external mount read functor (host file '%s'\n"), addr, hostFile);
 		return 0;
 	}
 
 	KernelFsFileOffset result=fread(data, 1, len, file);
 	if (result!=len)
-		kernelLog(LogTypeWarning, kstrP("could not read %"PRIu32" bytes at addr %"PRIu32" in external mount read functor (host file '%s', result=%u)\n"), len, addr, hostFile, result);
+		kernelLog(LogTypeWarning, logP("could not read %"PRIu32" bytes at addr %"PRIu32" in external mount read functor (host file '%s', result=%u)\n"), len, addr, hostFile, result);
 
 	return result;
 }
@@ -1011,13 +1011,13 @@ KernelFsFileOffset kernelExternalMountGenericWriteFunctor(KernelFsFileOffset add
 
 	// Seek and write requested data
 	if (fseek(file, addr, SEEK_SET)!=0 || ftell(file)!=addr) {
-		kernelLog(LogTypeWarning, kstrP("could not seek to addr %"PRIu32" in external mount write functor (host file '%s'\n"), addr, hostFile);
+		kernelLog(LogTypeWarning, logP("could not seek to addr %"PRIu32" in external mount write functor (host file '%s'\n"), addr, hostFile);
 		return 0;
 	}
 
 	KernelFsFileOffset result=fwrite(data, 1, len, file);
 	if (result!=len)
-		kernelLog(LogTypeWarning, kstrP("could not write %"PRIu32" bytes at addr %"PRIu32" in external mount write functor (host file '%s', result=%u)\n"), len, addr, hostFile, result);
+		kernelLog(LogTypeWarning, logP("could not write %"PRIu32" bytes at addr %"PRIu32" in external mount write functor (host file '%s', result=%u)\n"), len, addr, hostFile, result);
 
 	return result;
 }

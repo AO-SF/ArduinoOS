@@ -1,11 +1,11 @@
 #!/bin/bash
 
-# Checks the arguments of every kernelLog/kernelLogAppend/kernelFatalError call match its format string.
+# Checks the arguments of every kernelLog/kernelLogAppend/kernelFatalError/procManLog/procManLogKilling call match its format string.
 #
-# The compiler cannot check these itself because the format is wrapped in kstrP (a KStr, not a char pointer).
-# So this script copies the kernel source to a temporary directory, rewrites each 'kernelLog(type, kstrP("..."), ...)'
-# into 'printf("...", ...)' and compiles it with format warnings enabled: with clang for the PC build, and also with
-# avr-gcc (if installed) for the Arduino build, where int is 16 bits (so e.g. %u with a uint32_t is wrong).
+# The PC build checks these itself (the format, logP("..."), is the plain literal there), but on the Arduino the format is a pointer
+# to a string in flash, which the compiler cannot check. So this script copies the kernel source to a temporary directory, rewrites
+# each 'kernelLog(type, logP("..."), ...)' into 'printf("...", ...)' and compiles it with format warnings enabled: with clang for
+# the PC build, and also with avr-gcc (if installed) for the Arduino build, where int is 16 bits (so e.g. %u with a uint32_t is wrong).
 #
 # Note: on the Arduino, formats are handled by vfprintf_PF in avrlib.c, which only supports the conversions u i d x X c s p %
 # (with an optional 0 flag, single digit width and l, plus llu). This script does not check that.
@@ -25,8 +25,10 @@ import glob, os, re, sys
 lit=r'"(?:[^"\\]|\\.)*"'
 fmt=r'(' + lit + r'(?:\s*(?:PRI[a-zA-Z0-9]+|' + lit + r'))*)'
 patterns=[
-	re.compile(r'kernelLog(?:Append)?\(\s*[A-Za-z]+\s*,\s*kstrP\(' + fmt + r'\)'),
-	re.compile(r'kernelFatalError\(\s*kstrP\(' + fmt + r'\)'),
+	re.compile(r'kernelLog(?:Append)?\(\s*[A-Za-z]+\s*,\s*logP\(' + fmt + r'\)'),
+	re.compile(r'kernelFatalError\(\s*logP\(' + fmt + r'\)'),
+	re.compile(r'procManLog\(\s*[A-Za-z]+\s*,\s*[A-Za-z_>-]+\s*,\s*logP\(' + fmt + r'\)'),
+	re.compile(r'procManLogKilling\(\s*[A-Za-z_>-]+\s*,\s*logP\(' + fmt + r'\)'),
 ]
 for path in glob.glob(os.path.join(sys.argv[1], '*.c')):
 	src=open(path).read()

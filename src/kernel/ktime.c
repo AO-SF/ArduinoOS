@@ -60,7 +60,7 @@ void ktimeInit(void) {
 	// Set boot time
 	ktimeBootTime=ktimeGetRawMs();
 #ifndef KTIMENOLOG
-	kernelLog(LogTypeInfo, kstrP("set kernel boot time to %"PRIu64"\n"), ktimeBootTime);
+	kernelLog(LogTypeInfo, logP("set kernel boot time to %"PRIu64"\n"), ktimeBootTime);
 #endif
 
 	// In PC wrapper we can update real time offset at any time, so might as well do it now.
@@ -109,7 +109,7 @@ void ktimeSetRealMs(KTime ms) {
 		return;
 
 #ifndef KTIMENOLOG
-	kernelLog(LogTypeInfo, kstrP("set kernel real time offset to %"PRIu64" (was %"PRIu64")\n"), newOffset, ktimeRealTimeOffset);
+	kernelLog(LogTypeInfo, logP("set kernel real time offset to %"PRIu64" (was %"PRIu64")\n"), newOffset, ktimeRealTimeOffset);
 #endif
 	ktimeRealTimeOffset=newOffset;
 }

@@ -39,16 +39,14 @@ static void kernelLogPrintRaw(FILE *file, LogType type, bool append, KStr format
 static void kernelLogPrintRawKStr(FILE *file, KStr str);
 #endif
 
-void kernelLog(LogType type, KStr format, ...) {
+void kernelLog(LogType type, const char *format, ...) {
 	// No need to print this type at the current logging level? (checked here too, so that kernelLogV's large stack frame is only needed when printing - logging can happen deep in a call chain)
-	if ((LogLevel)type<kernelLogGetLevel()) {
-		kstrFree(&format);
+	if ((LogLevel)type<kernelLogGetLevel())
 		return;
-	}
 
 	va_list ap;
 	va_start(ap, format);
-	kernelLogV(type, format, ap);
+	kernelLogV(type, kernelLogFormatKStr(format), ap);
 	va_end(ap);
 }
 
@@ -88,10 +86,10 @@ void kernelLogV(LogType type, KStr format, va_list ap) {
 	kstrFree(&format);
 }
 
-void kernelLogAppend(LogType type, KStr format, ...) {
+void kernelLogAppend(LogType type, const char *format, ...) {
 	va_list ap;
 	va_start(ap, format);
-	kernelLogAppendV(type, format, ap);
+	kernelLogAppendV(type, kernelLogFormatKStr(format), ap);
 	va_end(ap);
 }
 
@@ -125,6 +123,14 @@ void kernelLogAppendV(LogType type, KStr format, va_list ap) {
 	}
 
 	kstrFree(&format);
+}
+
+KStr kernelLogFormatKStr(const char *format) {
+	#ifdef ARDUINO
+	return kstrAllocProgmemRaw((uint16_t)format); // see logP
+	#else
+	return kstrAllocStatic((char *)format);
+	#endif
 }
 
 LogLevel kernelLogGetLevel(void) {

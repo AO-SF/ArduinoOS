@@ -84,7 +84,7 @@ bool pinInUse(uint8_t pinNum) {
 
 void pinSetMode(uint8_t pinNum, PinMode mode) {
 	if (!pinIsValid(pinNum)) {
-		kernelLog(LogTypeWarning, kstrP("bad pin %u in setmode\n"), pinNum);
+		kernelLog(LogTypeWarning, logP("bad pin %u in setmode\n"), pinNum);
 		return;
 	}
 #ifdef ARDUINO
@@ -102,7 +102,7 @@ void pinSetMode(uint8_t pinNum, PinMode mode) {
 
 bool pinRead(uint8_t pinNum) {
 	if (!pinIsValid(pinNum)) {
-		kernelLog(LogTypeWarning, kstrP("bad pin %u in read\n"), pinNum);
+		kernelLog(LogTypeWarning, logP("bad pin %u in read\n"), pinNum);
 		return false;
 	}
 #ifdef ARDUINO
@@ -114,7 +114,7 @@ bool pinRead(uint8_t pinNum) {
 
 bool pinWrite(uint8_t pinNum, bool value) {
 	if (!pinIsValid(pinNum)) {
-		kernelLog(LogTypeWarning, kstrP("bad pin %u in write\n"), pinNum);
+		kernelLog(LogTypeWarning, logP("bad pin %u in write\n"), pinNum);
 		return false;
 	}
 #ifdef ARDUINO
@@ -159,11 +159,11 @@ uint8_t pinGetMask(uint8_t pinNum) {
 }
 
 void pinsDebug(void) {
-	kernelLog(LogTypeInfo, kstrP("Pins Info:\n"));
+	kernelLog(LogTypeInfo, logP("Pins Info:\n"));
 	for(unsigned i=0; i<PinNB; ++i) {
 		if (!pinIsValid(i))
 			continue;
 
-		kernelLog(LogTypeInfo, kstrP("	%u - state=%u (%s)\n"), i, pinRead(i), (pinInUse(i) ? "used" : "free"));
+		kernelLog(LogTypeInfo, logP("	%u - state=%u (%s)\n"), i, pinRead(i), (pinInUse(i) ? "used" : "free"));
 	}
 }

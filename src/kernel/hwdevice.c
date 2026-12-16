@@ -136,7 +136,7 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 
 	// SD card reader's own SPI bus pins must be given all together, or not at all
 	if (type==HwDeviceTypeSdCardReader && !((pins[1]==PinInvalid && pins[2]==PinInvalid && pins[3]==PinInvalid) || (pins[1]!=PinInvalid && pins[2]!=PinInvalid && pins[3]!=PinInvalid))) {
-		kernelLog(LogTypeInfo, kstrP("could not register HW device %u type %u: SD card reader needs 1 pin (shared SPI) or 4 (own bus)\n"), id, type);
+		kernelLog(LogTypeInfo, logP("could not register HW device %u type %u: SD card reader needs 1 pin (shared SPI) or 4 (own bus)\n"), id, type);
 		return false;
 	}
 
@@ -155,7 +155,7 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 
 		// Attempt to grab pin
 		if (!pinGrab(pins[i])) {
-			kernelLog(LogTypeInfo, kstrP("could not register HW device %u type %u: pin %u in use\n"), id, type, pins[i]);
+			kernelLog(LogTypeInfo, logP("could not register HW device %u type %u: pin %u in use\n"), id, type, pins[i]);
 			goto error;
 		}
 
@@ -195,7 +195,7 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 		case HwDeviceTypeSdCardReader:
 			hwDevices[id].d.sdCardReader.cache=malloc(SdBlockSize);
 			if (hwDevices[id].d.sdCardReader.cache==NULL) {
-				kernelLog(LogTypeInfo, kstrP("could not register HW device %u type %u: no RAM for %u byte cache\n"), id, type, SdBlockSize);
+				kernelLog(LogTypeInfo, logP("could not register HW device %u type %u: no RAM for %u byte cache\n"), id, type, SdBlockSize);
 				goto error;
 			}
 			hwDevices[id].d.sdCardReader.sdCard.type=SdTypeBadCard;
@@ -231,10 +231,10 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 	}
 
 	// Write to log
-	kernelLog(LogTypeInfo, kstrP("registered HW device %u type %u, pins:"), id, type);
+	kernelLog(LogTypeInfo, logP("registered HW device %u type %u, pins:"), id, type);
 	for(uint8_t i=0; i<pinCount; ++i)
-		kernelLogAppend(LogTypeInfo, kstrP(" %u"), pins[i]);
-	kernelLogAppend(LogTypeInfo, kstrP("\n"));
+		kernelLogAppend(LogTypeInfo, logP(" %u"), pins[i]);
+	kernelLogAppend(LogTypeInfo, logP("\n"));
 
 	return true;
 
@@ -291,7 +291,7 @@ void hwDeviceDeregister(HwDeviceId id) {
 	}
 
 	// Write to log
-	kernelLog(LogTypeInfo, kstrP("deregistered HW device id=%u type=%u\n"), id, hwDevices[id].type);
+	kernelLog(LogTypeInfo, logP("deregistered HW device id=%u type=%u\n"), id, hwDevices[id].type);
 
 	// Clear type to mark slot as unused
 	hwDevices[id].type=HwDeviceTypeUnused;
@@ -347,25 +347,25 @@ uint8_t hwDeviceKeypadGetColumnPin(HwDeviceId id, unsigned n) {
 bool hwDeviceKeypadMount(HwDeviceId id, const char *mountPoint) {
 	// Bad id?
 	if (id>=HwDeviceIdMax) {
-		kernelLog(LogTypeInfo, kstrP("keypad %u mount at '%s' failed: bad id\n"), id, mountPoint);
+		kernelLog(LogTypeInfo, logP("keypad %u mount at '%s' failed: bad id\n"), id, mountPoint);
 		return false;
 	}
 
 	// Device slot not used for a keypad?
 	if (hwDeviceGetType(id)!=HwDeviceTypeKeypad) {
-		kernelLog(LogTypeInfo, kstrP("keypad %u mount at '%s' failed: bad device type\n"), id, mountPoint);
+		kernelLog(LogTypeInfo, logP("keypad %u mount at '%s' failed: bad device type\n"), id, mountPoint);
 		return false;
 	}
 
 	// Already mounted?
 	if (!kstrIsNull(hwDevices[id].d.keypad.mountPoint)) {
-		kernelLog(LogTypeInfo, kstrP("keypad %u mount at '%s' failed: already mounted\n"), id, mountPoint);
+		kernelLog(LogTypeInfo, logP("keypad %u mount at '%s' failed: already mounted\n"), id, mountPoint);
 		return false;
 	}
 
 	// Add character device at given point mount
 	if (!kernelFsAddCharacterDeviceFile(kstrC(mountPoint), &hwDeviceKeypadFsFunctor, (void *)(uintptr_t)id, false, false)) {
-		kernelLog(LogTypeInfo, kstrP("keypad %u mount at '%s' failed: could not add device file\n"), id, mountPoint);
+		kernelLog(LogTypeInfo, logP("keypad %u mount at '%s' failed: could not add device file\n"), id, mountPoint);
 		return false;
 	}
 
@@ -373,7 +373,7 @@ bool hwDeviceKeypadMount(HwDeviceId id, const char *mountPoint) {
 	hwDevices[id].d.keypad.mountPoint=kstrC(mountPoint);
 
 	// Write to log
-	kernelLog(LogTypeInfo, kstrP("keypad %u mounted at '%s'\n"), id, mountPoint);
+	kernelLog(LogTypeInfo, logP("keypad %u mounted at '%s'\n"), id, mountPoint);
 
 	return true;
 }
@@ -396,7 +396,7 @@ void hwDeviceKeypadUnmount(HwDeviceId id) {
 	kstrStrcpy(mountPoint, hwDevices[id].d.keypad.mountPoint);
 
 	// Write to log
-	kernelLog(LogTypeInfo, kstrP("keypad %u unmounted from '%s'\n"), id, mountPoint);
+	kernelLog(LogTypeInfo, logP("keypad %u unmounted from '%s'\n"), id, mountPoint);
 
 	// Remove virtual device file representing the card
 	kernelFsFileDelete(mountPoint);
@@ -412,26 +412,26 @@ uint8_t hwDeviceSdCardReaderGetSlaveSelectPin(HwDeviceId id) {
 bool hwDeviceSdCardReaderMount(HwDeviceId id, const char *mountPoint) {
 	// Bad id?
 	if (id>=HwDeviceIdMax) {
-		kernelLog(LogTypeInfo, kstrP("SD card %u mount at '%s' failed: bad id\n"), id, mountPoint);
+		kernelLog(LogTypeInfo, logP("SD card %u mount at '%s' failed: bad id\n"), id, mountPoint);
 		return false;
 	}
 
 	// Device slot not used for an SD card reader?
 	if (hwDeviceGetType(id)!=HwDeviceTypeSdCardReader) {
-		kernelLog(LogTypeInfo, kstrP("SD card %u mount at '%s' failed: bad device type\n"), id, mountPoint);
+		kernelLog(LogTypeInfo, logP("SD card %u mount at '%s' failed: bad device type\n"), id, mountPoint);
 		return false;
 	}
 
 	// Already have a card mounted using this device?
 	if (hwDevices[id].d.sdCardReader.sdCard.type!=SdTypeBadCard) {
-		kernelLog(LogTypeInfo, kstrP("SD card %u mount at '%s' failed: already mounted\n"), id, mountPoint);
+		kernelLog(LogTypeInfo, logP("SD card %u mount at '%s' failed: already mounted\n"), id, mountPoint);
 		return false;
 	}
 
 	// Attempt to power on and initialise SD card
 	SdInitResult sdInitRes=sdInit(&hwDevices[id].d.sdCardReader.sdCard, hwDeviceSdCardReaderGetSlaveSelectPin(id), hwDevices[id].pins[1], hwDevices[id].pins[2], hwDevices[id].pins[3]);
 	if (sdInitRes!=SdInitResultOk) {
-		kernelLog(LogTypeInfo, kstrP("SD card mount failed: init error %u (device %u, '%s')\n"), sdInitRes, id, mountPoint);
+		kernelLog(LogTypeInfo, logP("SD card mount failed: init error %u (device %u, '%s')\n"), sdInitRes, id, mountPoint);
 		return false;
 	}
 
@@ -443,13 +443,13 @@ bool hwDeviceSdCardReaderMount(HwDeviceId id, const char *mountPoint) {
 
 	KernelFsFileOffset size=hwDevices[id].d.sdCardReader.sdCard.blockCount;
 	if (size>=maxBlockCount) {
-		kernelLog(LogTypeWarning, kstrP("HW device SD card reader mount: block count too large, reducing from %"PRIu32" to %"PRIu32" (id=%u, mountPoint='%s')\n"), size, maxBlockCount-1, id, mountPoint);
+		kernelLog(LogTypeWarning, logP("HW device SD card reader mount: block count too large, reducing from %"PRIu32" to %"PRIu32" (id=%u, mountPoint='%s')\n"), size, maxBlockCount-1, id, mountPoint);
 		size=maxBlockCount-1;
 	}
 	size*=SdBlockSize;
 
 	if (!kernelFsAddBlockDeviceFile(kstrC(mountPoint), &hwDeviceSdCardReaderFsFunctor, (void *)(uintptr_t)id, KernelFsBlockDeviceFormatFlatFile, size, true)) {
-		kernelLog(LogTypeInfo, kstrP("HW device SD card reader mount failed: could not add block device to VFS (id=%u, mountPoint='%s', size=%"PRIu32")\n"), id, mountPoint, size);
+		kernelLog(LogTypeInfo, logP("HW device SD card reader mount failed: could not add block device to VFS (id=%u, mountPoint='%s', size=%"PRIu32")\n"), id, mountPoint, size);
 		sdQuit(&hwDevices[id].d.sdCardReader.sdCard);
 		return false;
 	}
@@ -458,7 +458,7 @@ bool hwDeviceSdCardReaderMount(HwDeviceId id, const char *mountPoint) {
 	hwDevices[id].d.sdCardReader.mountPoint=kstrC(mountPoint);
 
 	// Write to log
-	kernelLog(LogTypeInfo, kstrP("HW device SD card reader mount success (id=%u, mountPoint='%s', size=%"PRIu32")\n"), id, mountPoint, size);
+	kernelLog(LogTypeInfo, logP("HW device SD card reader mount success (id=%u, mountPoint='%s', size=%"PRIu32")\n"), id, mountPoint, size);
 
 	return true;
 }
@@ -482,10 +482,10 @@ void hwDeviceSdCardReaderUnmount(HwDeviceId id) {
 
 	// Write out cached block if valid but dirty
 	if (hwDevices[id].d.sdCardReader.cacheIsValid && hwDevices[id].d.sdCardReader.cacheIsDirty && !sdWriteBlock(&hwDevices[id].d.sdCardReader.sdCard, hwDevices[id].d.sdCardReader.cacheBlock, hwDevices[id].d.sdCardReader.cache))
-		kernelLog(LogTypeWarning, kstrP("HW device SD card reader unmount: failed to write back dirty block %"PRIu32" (id=%u, mountPoint='%s')\n"), (uint32_t)hwDevices[id].d.sdCardReader.cacheBlock, id, mountPoint);
+		kernelLog(LogTypeWarning, logP("HW device SD card reader unmount: failed to write back dirty block %"PRIu32" (id=%u, mountPoint='%s')\n"), (uint32_t)hwDevices[id].d.sdCardReader.cacheBlock, id, mountPoint);
 
 	// Write to log
-	kernelLog(LogTypeInfo, kstrP("SD card %u unmounted from '%s'\n"), id, mountPoint);
+	kernelLog(LogTypeInfo, logP("SD card %u unmounted from '%s'\n"), id, mountPoint);
 
 	// Remove virtual device file representing the card
 	kernelFsFileDelete(mountPoint);

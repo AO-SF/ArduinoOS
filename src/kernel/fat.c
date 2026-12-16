@@ -165,7 +165,7 @@ bool fatMountFast(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 	error|=!fatReadBpbSecPerClus(fs, &fs->sectorsPerCluster);
 
 	if (error) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: could not read BPB\n"));
+		kernelLog(LogTypeWarning, logP("fatMount: could not read BPB\n"));
 		return false;
 	}
 
@@ -176,7 +176,7 @@ bool fatMountFast(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 	}
 
 	if (fs->sectorsPerCluster==0) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: bad BPB (sectors per cluster is 0)\n"));
+		kernelLog(LogTypeWarning, logP("fatMount: bad BPB (sectors per cluster is 0)\n"));
 		return false;
 	}
 
@@ -212,19 +212,19 @@ bool fatMountSafe(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 	// Verify two magic bytes at end of first block
 	uint8_t byte;
 	if (fatRead(fs, 510, &byte, 1)!=1) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: could not read magic byte 510\n"));
+		kernelLog(LogTypeWarning, logP("fatMount: could not read magic byte 510\n"));
 		goto error;
 	}
 	if (byte!=0x55) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: magic byte 510 is 0x%02X, not 0x%02X\n"), byte, 0x55);
+		kernelLog(LogTypeWarning, logP("fatMount: magic byte 510 is 0x%02X, not 0x%02X\n"), byte, 0x55);
 		goto error;
 	}
 	if (fatRead(fs, 511, &byte, 1)!=1) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: could not read magic byte 511\n"));
+		kernelLog(LogTypeWarning, logP("fatMount: could not read magic byte 511\n"));
 		goto error;
 	}
 	if (byte!=0xAA) {
-		kernelLog(LogTypeWarning, kstrP("fatMount: magic byte 511 is 0x%02X, not 0x%02X\n"), byte, 0xAA);
+		kernelLog(LogTypeWarning, logP("fatMount: magic byte 511 is 0x%02X, not 0x%02X\n"), byte, 0xAA);
 		goto error;
 	}
 
@@ -234,11 +234,11 @@ bool fatMountSafe(Fat *fs, FatReadFunctor *readFunctor, FatWriteFunctor *writeFu
 		case FatTypeFAT16:
 		break;
 		case FatTypeFAT32: // not yet supported (e.g. root directory location and 32 bit cluster numbers), use FAT16 instead (volumes up to 2gb)
-			kernelLog(LogTypeWarning, kstrP("fatMount: unsupported type: FAT32\n"));
+			kernelLog(LogTypeWarning, logP("fatMount: unsupported type: FAT32\n"));
 			goto error;
 		break;
 		case FatTypeExFAT:
-			kernelLog(LogTypeWarning, kstrP("fatMount: unsupported type: exFAT\n"));
+			kernelLog(LogTypeWarning, logP("fatMount: unsupported type: exFAT\n"));
 			goto error;
 		break;
 	}
@@ -255,7 +255,7 @@ void fatUnmount(Fat *fs) {
 
 void fatDebug(const Fat *fs) {
 	// Begin
-	kernelLog(LogTypeInfo, kstrP("fatDebug:\n"));
+	kernelLog(LogTypeInfo, logP("fatDebug:\n"));
 
 	// Read file system info
 	uint16_t bpbBytsPerSec=0, bpbRootEntCnt=0, bpbResvdSecCnt=0;
@@ -272,11 +272,11 @@ void fatDebug(const Fat *fs) {
 	error|=!fatReadBpbSecPerClus(fs, &bpbSecPerClus);
 
 	if (error)
-		kernelLog(LogTypeInfo, kstrP("	(read error, data below may be wrong)\n"));
+		kernelLog(LogTypeInfo, logP("	(read error, data below may be wrong)\n"));
 
 	// Calculate further info
 	if (bpbBytsPerSec==0 || bpbSecPerClus==0) {
-		kernelLog(LogTypeInfo, kstrP("	bpbBytsPerSec=%u, bpbSecPerClus=%u (exFAT or bad BPB)\n"), bpbBytsPerSec, bpbSecPerClus);
+		kernelLog(LogTypeInfo, logP("	bpbBytsPerSec=%u, bpbSecPerClus=%u (exFAT or bad BPB)\n"), bpbBytsPerSec, bpbSecPerClus);
 		return;
 	}
 	uint16_t rootDirSizeSectors=((((uint32_t)bpbRootEntCnt)*32)+(bpbBytsPerSec-1))/bpbBytsPerSec; // size of root directory in sectors (actually 0 if FAT32)
@@ -295,13 +295,13 @@ void fatDebug(const Fat *fs) {
 		fatType=FatTypeFAT32;
 
 	// Print/log file system info
-	kernelLog(LogTypeInfo, kstrP("	bpbBytsPerSec=%u, bpbRootEntCnt=%u, bpbFatSz=%"PRIu32"\n"), bpbBytsPerSec, bpbRootEntCnt, bpbFatSz);
-	kernelLog(LogTypeInfo, kstrP("	bpbTotSec=%"PRIu32", bpbResvdSecCnt=%u, bpbNumFats=%u, bpbSecPerClus=%u\n"), bpbTotSec, bpbResvdSecCnt, bpbNumFats, bpbSecPerClus);
-	kernelLog(LogTypeInfo, kstrP("	type=%u (0=FAT12, 1=FAT16, 2=FAT32, 3=exFAT), rootDirSizeSectors=%u, dataSectors=%"PRIu32", totalClusters=%"PRIu32"\n"), fatType, rootDirSizeSectors, dataSectors, totalClusters);
-	kernelLog(LogTypeInfo, kstrP("	fatOffset=%"PRIu32" (0x%08"PRIX32"), rootDirOffset=%"PRIu32" (0x%08"PRIX32")\n"), fatOffset, fatOffset, rootDirOffset, rootDirOffset);
+	kernelLog(LogTypeInfo, logP("	bpbBytsPerSec=%u, bpbRootEntCnt=%u, bpbFatSz=%"PRIu32"\n"), bpbBytsPerSec, bpbRootEntCnt, bpbFatSz);
+	kernelLog(LogTypeInfo, logP("	bpbTotSec=%"PRIu32", bpbResvdSecCnt=%u, bpbNumFats=%u, bpbSecPerClus=%u\n"), bpbTotSec, bpbResvdSecCnt, bpbNumFats, bpbSecPerClus);
+	kernelLog(LogTypeInfo, logP("	type=%u (0=FAT12, 1=FAT16, 2=FAT32, 3=exFAT), rootDirSizeSectors=%u, dataSectors=%"PRIu32", totalClusters=%"PRIu32"\n"), fatType, rootDirSizeSectors, dataSectors, totalClusters);
+	kernelLog(LogTypeInfo, logP("	fatOffset=%"PRIu32" (0x%08"PRIX32"), rootDirOffset=%"PRIu32" (0x%08"PRIX32")\n"), fatOffset, fatOffset, rootDirOffset, rootDirOffset);
 
 	// Inspect root directory
-	kernelLog(LogTypeInfo, kstrP("	reading root dir:\n"));
+	kernelLog(LogTypeInfo, logP("	reading root dir:\n"));
 	for(unsigned i=0; i<16; ++i) {
 		uint32_t entryOffset=rootDirOffset+i*32;
 
@@ -310,13 +310,13 @@ void fatDebug(const Fat *fs) {
 		fatRead(fs, entryOffset+0, (uint8_t *)fileName, 8);
 
 		if (fileName[0]==0x00) {
-			kernelLog(LogTypeInfo, kstrP("		%03u: unused (final)\n"), i);
+			kernelLog(LogTypeInfo, logP("		%03u: unused (final)\n"), i);
 			break;
 		} else if (((uint8_t)fileName[0])==0xE5) {
-			kernelLog(LogTypeInfo, kstrP("		%03u: unused (deleted)\n"), i);
+			kernelLog(LogTypeInfo, logP("		%03u: unused (deleted)\n"), i);
 			continue;
 		} else if (fileName[0]==0x2E) {
-			kernelLog(LogTypeInfo, kstrP("		%03u: 'dot entry')\n"), i);
+			kernelLog(LogTypeInfo, logP("		%03u: 'dot entry')\n"), i);
 			continue;
 		}
 
@@ -333,7 +333,7 @@ void fatDebug(const Fat *fs) {
 		fatReadDirEntryFirstCluster(fs, entryOffset, &firstCluster);
 
 		// Print info
-		kernelLog(LogTypeInfo, kstrP("		%03u: %s.%s (%"PRIu32" bytes, attrs = 0x%02X - RO=%u, HIDE=%u, SYS=%u, DIR=%u, firstCluster=%"PRIu32"=0x%08"PRIX32")\n"), i, fileName, fileExtension, fileSize, fileAttributes, (fileAttributes & FatDirEntryAttributesReadOnly)!=0, (fileAttributes & FatDirEntryAttributesHidden)!=0, (fileAttributes & FatDirEntryAttributesSystem)!=0, (fileAttributes & FatDirEntryAttributesSubDir)!=0, firstCluster, firstCluster);
+		kernelLog(LogTypeInfo, logP("		%03u: %s.%s (%"PRIu32" bytes, attrs = 0x%02X - RO=%u, HIDE=%u, SYS=%u, DIR=%u, firstCluster=%"PRIu32"=0x%08"PRIX32")\n"), i, fileName, fileExtension, fileSize, fileAttributes, (fileAttributes & FatDirEntryAttributesReadOnly)!=0, (fileAttributes & FatDirEntryAttributesHidden)!=0, (fileAttributes & FatDirEntryAttributesSystem)!=0, (fileAttributes & FatDirEntryAttributesSubDir)!=0, firstCluster, firstCluster);
 	}
 }
 
@@ -700,7 +700,7 @@ bool fatCreateEntry(const Fat *fs, KStr path, uint8_t attributes, uint32_t *entr
 	uint8_t entry[32];
 	memset(entry, 0, sizeof(entry));
 	if (!fatMakeShortName(name, entry, &entry[12])) {
-		kernelLog(LogTypeWarning, kstrP("fat create: '%s' is not an 8.3 name (new long names unsupported)\n"), name);
+		kernelLog(LogTypeWarning, logP("fat create: '%s' is not an 8.3 name (new long names unsupported)\n"), name);
 		return false;
 	}
 
@@ -726,7 +726,7 @@ bool fatCreateEntry(const Fat *fs, KStr path, uint8_t attributes, uint32_t *entr
 	// No free entries? Sub-directories can be extended with another cluster (the root directory is a fixed size)
 	if (entryOffset==0) {
 		if (dirCluster==0 || lastOffset==0) {
-			kernelLog(LogTypeWarning, kstrP("fat create: directory full\n"));
+			kernelLog(LogTypeWarning, logP("fat create: directory full\n"));
 			return false;
 		}
 
@@ -1038,7 +1038,7 @@ uint16_t fatAllocCluster(const Fat *fs) {
 			return (fatWriteClusterEntry(fs, cluster, FatClusterValueEndOfChain) ? cluster : 0);
 	}
 
-	kernelLog(LogTypeWarning, kstrP("fatAllocCluster: volume full\n"));
+	kernelLog(LogTypeWarning, logP("fatAllocCluster: volume full\n"));
 	return 0;
 }
 
@@ -1542,7 +1542,7 @@ uint16_t fatFileAccessFromDirEntryOffset(const Fat *fs, uint32_t dirEntryOffset,
 			case FatClusterTypeFree:
 			case FatClusterTypeReserved:
 				// These shouldn't be in a file chain
-				kernelLog(LogTypeWarning, kstrP("fatFileAccess: unexpected cluster type %u in chain (dirEntryOffset=%"PRIu32", cluster=%"PRIu32")\n"), clusterType, dirEntryOffset, cluster);
+				kernelLog(LogTypeWarning, logP("fatFileAccess: unexpected cluster type %u in chain (dirEntryOffset=%"PRIu32", cluster=%"PRIu32")\n"), clusterType, dirEntryOffset, cluster);
 				return totalReadCount;
 			break;
 			case FatClusterTypeData:

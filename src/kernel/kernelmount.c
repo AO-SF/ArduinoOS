@@ -59,20 +59,20 @@ void kernelMountCircBufDirectStoreOffset(const KernelMountCircBufDirect *circBuf
 bool kernelMount(KernelMountFormat format, const char *devicePath, const char *dirPath) {
 	// Check paths are valid
 	if (!kernelFsPathIsValid(devicePath) || !kernelFsPathIsValid(dirPath)) {
-		kernelLog(LogTypeWarning, kstrP("mount failed: bad path(s) (format %u, '%s' on '%s')\n"), format, devicePath, dirPath);
+		kernelLog(LogTypeWarning, logP("mount failed: bad path(s) (format %u, '%s' on '%s')\n"), format, devicePath, dirPath);
 		return false;
 	}
 
 	// Check we have space to mount another device
 	if (kernelMountedDevicesNext>=kernelMountedDevicesMax) {
-		kernelLog(LogTypeWarning, kstrP("mount failed: all %u mount slots used (format %u, '%s' on '%s')\n"), kernelMountedDevicesMax, format, devicePath, dirPath);
+		kernelLog(LogTypeWarning, logP("mount failed: all %u mount slots used (format %u, '%s' on '%s')\n"), kernelMountedDevicesMax, format, devicePath, dirPath);
 		return false;
 	}
 
 	// Open device file
 	KernelFsFd deviceFd=kernelFsFileOpen(devicePath, KernelFsFdModeRW);
 	if (deviceFd==KernelFsFdInvalid) {
-		kernelLog(LogTypeWarning, kstrP("mount failed: could not open device (format %u, '%s' on '%s')\n"), format, devicePath, dirPath);
+		kernelLog(LogTypeWarning, logP("mount failed: could not open device (format %u, '%s' on '%s')\n"), format, devicePath, dirPath);
 		return false;
 	}
 
@@ -87,7 +87,7 @@ bool kernelMount(KernelMountFormat format, const char *devicePath, const char *d
 			// Add virtual block device to virtual file system
 			KernelFsFileOffset size=kernelFsFileGetLen(devicePath);
 			if (!kernelFsAddBlockDeviceFile(kstrC(dirPath), &kernelMountFsFunctor, (void *)(uintptr_t)(deviceFd), KernelFsBlockDeviceFormatCustomMiniFs, size, true)) {
-				kernelLog(LogTypeWarning, kstrP("mount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
+				kernelLog(LogTypeWarning, logP("mount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
 				goto error;
 			}
 		} break;
@@ -95,7 +95,7 @@ bool kernelMount(KernelMountFormat format, const char *devicePath, const char *d
 			// Add virtual block device to virtual file system
 			KernelFsFileOffset size=kernelFsFileGetLen(devicePath);
 			if (!kernelFsAddBlockDeviceFile(kstrC(dirPath), &kernelMountFsFunctor, (void *)(uintptr_t)(deviceFd), KernelFsBlockDeviceFormatFlatFile, size, true)) {
-				kernelLog(LogTypeWarning, kstrP("mount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
+				kernelLog(LogTypeWarning, logP("mount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
 				goto error;
 			}
 		} break;
@@ -108,7 +108,7 @@ bool kernelMount(KernelMountFormat format, const char *devicePath, const char *d
 
 			PTableEntry entry;
 			if (!pTableParseEntryFd(deviceFd, partitionIndex, &entry)) {
-				kernelLog(LogTypeWarning, kstrP("mount failed: could not parse partition %u (format %u, '%s' on '%s', fd %u)\n"), partitionIndex+1, format, devicePath, dirPath, deviceFd);
+				kernelLog(LogTypeWarning, logP("mount failed: could not parse partition %u (format %u, '%s' on '%s', fd %u)\n"), partitionIndex+1, format, devicePath, dirPath, deviceFd);
 				goto error;
 			}
 
@@ -116,27 +116,27 @@ bool kernelMount(KernelMountFormat format, const char *devicePath, const char *d
 
 			// Add virtual block device to virtual file system
 			if (!kernelFsAddBlockDeviceFile(kstrC(dirPath), &kernelMountFsFunctor, (void *)(uintptr_t)(deviceFd), KernelFsBlockDeviceFormatFlatFile, size, true)) {
-				kernelLog(LogTypeWarning, kstrP("mount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
+				kernelLog(LogTypeWarning, logP("mount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
 				goto error;
 			}
 		} break;
 		case KernelMountFormatCircBuf: {
 			// Check if the backing file is too small to use
 			if (kernelFsFileGetLen(devicePath)<4) {
-				kernelLog(LogTypeWarning, kstrP("mount failed: backing file too small (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
+				kernelLog(LogTypeWarning, logP("mount failed: backing file too small (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
 				goto error;
 			}
 
 			// Add virtual character device to virtual file system
 			if (!kernelFsAddCharacterDeviceFile(kstrC(dirPath), &kernelMountFsFunctor, (void *)(uintptr_t)(deviceFd), true, true)) {
-				kernelLog(LogTypeWarning, kstrP("mount failed: could not add character device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
+				kernelLog(LogTypeWarning, logP("mount failed: could not add character device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
 				goto error;
 			}
 
 			// Write head and tail offsets to indicate en empty state
 			if (!kernelMountCircBufSetHeadOffset(deviceFd, 0) || !kernelMountCircBufSetTailOffset(deviceFd, 0)) {
 				// TODO: remove character device file added above (as we do in kernelUnmount)
-				kernelLog(LogTypeWarning, kstrP("mount failed: could not write head/tail offsets (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
+				kernelLog(LogTypeWarning, logP("mount failed: could not write head/tail offsets (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
 				goto error;
 			}
 		} break;
@@ -144,18 +144,18 @@ bool kernelMount(KernelMountFormat format, const char *devicePath, const char *d
 			// Add virtual block device to virtual file system
 			KernelFsFileOffset size=kernelFsFileGetLen(devicePath);
 			if (!kernelFsAddBlockDeviceFile(kstrC(dirPath), &kernelMountFsFunctor, (void *)(uintptr_t)(deviceFd), KernelFsBlockDeviceFormatFat, size, true)) {
-				kernelLog(LogTypeWarning, kstrP("mount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
+				kernelLog(LogTypeWarning, logP("mount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
 				goto error;
 			}
 		} break;
 		default:
-			kernelLog(LogTypeWarning, kstrP("mount failed: unknown format %u ('%s' on '%s')\n"), format, devicePath, dirPath);
+			kernelLog(LogTypeWarning, logP("mount failed: unknown format %u ('%s' on '%s')\n"), format, devicePath, dirPath);
 			goto error;
 		break;
 	}
 
 	// Success
-	kernelLog(LogTypeInfo, kstrP("mounted (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
+	kernelLog(LogTypeInfo, logP("mounted (format %u, '%s' on '%s', fd %u)\n"), format, devicePath, dirPath, deviceFd);
 	return true;
 
 	// Error
@@ -182,21 +182,21 @@ uint8_t kernelMountGetSlotFromDirPath(const char *dirPath) {
 bool kernelUnmount(const char *dirPath) {
 	// Check path is valid
 	if (!kernelFsPathIsValid(dirPath)) {
-		kernelLog(LogTypeWarning, kstrP("unmount failed: bad path '%s'\n"), dirPath);
+		kernelLog(LogTypeWarning, logP("unmount failed: bad path '%s'\n"), dirPath);
 		return false;
 	}
 
 	// Find entry in our table for this mount
 	uint8_t i=kernelMountGetSlotFromDirPath(dirPath);
 	if (i>=kernelMountedDevicesNext) {
-		kernelLog(LogTypeWarning, kstrP("unmount failed: nothing mounted at '%s'\n"), dirPath);
+		kernelLog(LogTypeWarning, logP("unmount failed: nothing mounted at '%s'\n"), dirPath);
 		return false;
 	}
 	KernelFsFd deviceFd=kernelMountedDevices[i].fd;
 
 	// Ensure nothing is using this mount (this also prevents unmounting /tmp, which is always in use by processes)
 	if (kernelFsDeviceFileIsInUse(dirPath)) {
-		kernelLog(LogTypeWarning, kstrP("unmount failed: '%s' in use\n"), dirPath);
+		kernelLog(LogTypeWarning, logP("unmount failed: '%s' in use\n"), dirPath);
 		return false;
 	}
 
@@ -214,7 +214,7 @@ bool kernelUnmount(const char *dirPath) {
 	kernelMountedDevices[i]=kernelMountedDevices[--kernelMountedDevicesNext];
 
 	// Success
-	kernelLog(LogTypeInfo, kstrP("unmounted (dirPath='%s', slot=%u)\n"), dirPath, i);
+	kernelLog(LogTypeInfo, logP("unmounted (dirPath='%s', slot=%u)\n"), dirPath, i);
 	return true;
 }
 
@@ -227,14 +227,14 @@ bool kernelRemount(KernelMountFormat newFormat, const char *newDevicePath, const
 bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevicePath, const char *dirPath, char *pathBuffer, uint8_t *copyBuffer) {
 	// Check dir path is valid
 	if (!kernelFsPathIsValid(dirPath)) {
-		kernelLog(LogTypeWarning, kstrP("remount failed: bad path ('%s' on '%s')\n"), newDevicePath, dirPath);
+		kernelLog(LogTypeWarning, logP("remount failed: bad path ('%s' on '%s')\n"), newDevicePath, dirPath);
 		return false;
 	}
 
 	// Find entry in our table for this mount
 	uint8_t i=kernelMountGetSlotFromDirPath(dirPath);
 	if (i>=kernelMountedDevicesNext) {
-		kernelLog(LogTypeWarning, kstrP("remount failed: nothing mounted ('%s' on '%s')\n"), newDevicePath, dirPath);
+		kernelLog(LogTypeWarning, logP("remount failed: nothing mounted ('%s' on '%s')\n"), newDevicePath, dirPath);
 		return false;
 	}
 	KernelFsFd oldDeviceFd=kernelMountedDevices[i].fd;
@@ -243,14 +243,14 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 	bool isDir=KernelMountFormatIsDir(newFormat);
 	KernelMountFormat oldFormat=kernelMountedDevices[i].format;
 	if (isDir!=KernelMountFormatIsDir(oldFormat)) {
-		kernelLog(LogTypeWarning, kstrP("remount failed: formats %u and %u differ ('%s' on '%s', old fd %u)\n"), newFormat, oldFormat, newDevicePath, dirPath, oldDeviceFd);
+		kernelLog(LogTypeWarning, logP("remount failed: formats %u and %u differ ('%s' on '%s', old fd %u)\n"), newFormat, oldFormat, newDevicePath, dirPath, oldDeviceFd);
 		return false;
 	}
 
 	// Open new device file
 	KernelFsFd newDeviceFd=kernelFsFileOpen(newDevicePath, KernelFsFdModeRW);
 	if (newDeviceFd==KernelFsFdInvalid) {
-		kernelLog(LogTypeWarning, kstrP("remount failed: could not open new device (format %u, '%s', old fd %u, on '%s')\n"), newFormat, newDevicePath, oldDeviceFd, dirPath);
+		kernelLog(LogTypeWarning, logP("remount failed: could not open new device (format %u, '%s', old fd %u, on '%s')\n"), newFormat, newDevicePath, oldDeviceFd, dirPath);
 		return false;
 	}
 
@@ -261,7 +261,7 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 		case KernelMountFormatMiniFs:
 			// Format the new backing file to be a MiniFs volume
 			if (!miniFsFormat(&kernelFsFdMiniFsWriteWrapper, (void *)(uintptr_t)newDeviceFd, newDeviceLen)) {
-				kernelLog(LogTypeWarning, kstrP("could not remount - could not format MiniFs volume (len=%"PRIu32", newDevicePath='%s', oldDeviceFd=%u, dirPath='%s')\n"), newDeviceLen, newDevicePath, oldDeviceFd, dirPath);
+				kernelLog(LogTypeWarning, logP("could not remount - could not format MiniFs volume (len=%"PRIu32", newDevicePath='%s', oldDeviceFd=%u, dirPath='%s')\n"), newDeviceLen, newDevicePath, oldDeviceFd, dirPath);
 				kernelFsFileClose(newDeviceFd);
 				return false;
 			}
@@ -269,12 +269,12 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 			// Copy files
 			MiniFs oldMiniFs, newMiniFs;
 			if (!miniFsMountFast(&oldMiniFs, &kernelFsFdMiniFsReadWrapper, &kernelFsFdMiniFsWriteWrapper, (void *)(uintptr_t)oldDeviceFd)) {
-				kernelLog(LogTypeWarning, kstrP("remount failed: could not mount old MiniFs volume ('%s', old fd %u, on '%s')\n"), newDevicePath, oldDeviceFd, dirPath);
+				kernelLog(LogTypeWarning, logP("remount failed: could not mount old MiniFs volume ('%s', old fd %u, on '%s')\n"), newDevicePath, oldDeviceFd, dirPath);
 				kernelFsFileClose(newDeviceFd);
 				return false;
 			}
 			if (!miniFsMountFast(&newMiniFs, &kernelFsFdMiniFsReadWrapper, &kernelFsFdMiniFsWriteWrapper, (void *)(uintptr_t)newDeviceFd)) {
-				kernelLog(LogTypeWarning, kstrP("remount failed: could not mount new MiniFs volume ('%s', old fd %u, on '%s')\n"), newDevicePath, oldDeviceFd, dirPath);
+				kernelLog(LogTypeWarning, logP("remount failed: could not mount new MiniFs volume ('%s', old fd %u, on '%s')\n"), newDevicePath, oldDeviceFd, dirPath);
 				kernelFsFileClose(newDeviceFd);
 				return false;
 			}
@@ -285,7 +285,7 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 					// Create file in new volume
 					uint16_t childLen=miniFsFileGetLen(&oldMiniFs, pathBuffer);
 					if (!miniFsFileCreate(&newMiniFs, pathBuffer, childLen)) {
-						kernelLog(LogTypeWarning, kstrP("remount failed: could not create file '%s' in new volume ('%s', old fd %u, on '%s')\n"), pathBuffer, newDevicePath, oldDeviceFd, dirPath);
+						kernelLog(LogTypeWarning, logP("remount failed: could not create file '%s' in new volume ('%s', old fd %u, on '%s')\n"), pathBuffer, newDevicePath, oldDeviceFd, dirPath);
 						kernelFsFileClose(newDeviceFd);
 						return false;
 					}
@@ -298,12 +298,12 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 							chunkSize=kernelRemountCopyBufferSize;
 
 						if (miniFsFileRead(&oldMiniFs, pathBuffer, offset, copyBuffer, chunkSize)!=chunkSize) {
-							kernelLog(LogTypeWarning, kstrP("remount failed: could not read file '%s' from old volume ('%s', old fd %u, on '%s')\n"), pathBuffer, newDevicePath, oldDeviceFd, dirPath);
+							kernelLog(LogTypeWarning, logP("remount failed: could not read file '%s' from old volume ('%s', old fd %u, on '%s')\n"), pathBuffer, newDevicePath, oldDeviceFd, dirPath);
 							kernelFsFileClose(newDeviceFd);
 							return false;
 						}
 						if (miniFsFileWrite(&newMiniFs, pathBuffer, offset, copyBuffer, chunkSize)!=chunkSize) {
-							kernelLog(LogTypeWarning, kstrP("remount failed: could not write file '%s' to new volume ('%s', old fd %u, on '%s')\n"), pathBuffer, newDevicePath, oldDeviceFd, dirPath);
+							kernelLog(LogTypeWarning, logP("remount failed: could not write file '%s' to new volume ('%s', old fd %u, on '%s')\n"), pathBuffer, newDevicePath, oldDeviceFd, dirPath);
 							kernelFsFileClose(newDeviceFd);
 							return false;
 						}
@@ -323,7 +323,7 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 		case KernelMountFormatCircBuf:
 			// TODO: these cases
 			kernelFsFileClose(newDeviceFd);
-			kernelLog(LogTypeWarning, kstrP("remount failed: unhandled format %u ('%s', old fd %u, on '%s')\n"), newFormat, newDevicePath, oldDeviceFd, dirPath);
+			kernelLog(LogTypeWarning, logP("remount failed: unhandled format %u ('%s', old fd %u, on '%s')\n"), newFormat, newDevicePath, oldDeviceFd, dirPath);
 			return false;
 		break;
 		case KernelMountFormatFat: {
@@ -342,7 +342,7 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 		case KernelMountFormatMiniFs:
 			// Add virtual block device to virtual file system
 			if (!kernelFsUpdateBlockDeviceFile(kstrS((char *)dirPath), &kernelMountFsFunctor, (void *)(uintptr_t)(newDeviceFd), KernelFsBlockDeviceFormatCustomMiniFs, newDeviceLen, true)) {
-				kernelLog(LogTypeWarning, kstrP("remount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), newFormat, newDevicePath, dirPath, newDeviceFd);
+				kernelLog(LogTypeWarning, logP("remount failed: could not add block device (format %u, '%s' on '%s', fd %u)\n"), newFormat, newDevicePath, dirPath, newDeviceFd);
 				goto postcloseerror;
 			}
 		break;
@@ -366,7 +366,7 @@ bool kernelRemountWithBuffers(KernelMountFormat newFormat, const char *newDevice
 	kernelFsFileClose(oldDeviceFd);
 
 	// Success
-	kernelLog(LogTypeInfo, kstrP("remounted (format %u, '%s' on '%s', slot %u)\n"), newFormat, newDevicePath, dirPath, i);
+	kernelLog(LogTypeInfo, logP("remounted (format %u, '%s' on '%s', slot %u)\n"), newFormat, newDevicePath, dirPath, i);
 
 	return true;
 
