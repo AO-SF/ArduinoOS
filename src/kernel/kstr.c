@@ -347,7 +347,11 @@ int16_t kstrVfprintf(FILE *file, KStr format, va_list ap) {
 		break;
 		case KStrTypeStatic:
 		case KStrTypeHeap:
+			#ifdef ARDUINO
+			return -1; // formats are always in flash on the Arduino (kstrP/logP) - not supporting others saves avr-libc's vfprintf (~1 KB)
+			#else
 			return vfprintf(file, (const char *)(uintptr_t)(formatPtr->ptr+offset), ap);
+			#endif
 		break;
 		case KStrTypeOffset:
 			// Handled above

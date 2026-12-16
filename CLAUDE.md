@@ -108,7 +108,7 @@ Generated (git-ignored): `bin/` (tools and kernel), `tmp/` (mockup filesystem + 
 
 A case fails if the output differs, the kernel crashes, a sanitizer reports an error (including memory leaks), or it times out. To create the expected output for a new case, run `tests/run --update NAME` and **check the result by hand** before committing it. Add a test for every bug fix.
 
-`make test` also runs `tests/checkpintable` (see above), `tests/checkscriptlines` (no line of a built-in shell script may exceed the 127 characters sh accepts - comments included) and `tests/checklogformats`, which checks every `kernelLog`/`kernelFatalError`/`procManLog` call's arguments against its `logP` format string (with clang, and with avr-gcc if installed, where `int` is 16 bits - use `PRIu32` etc. for 32-bit values). On the Arduino formats are handled by `vfprintf_PF` (`avrlib.c`), which supports only `u i d x X c s p %` with an optional `0` flag, single-digit width and `l` (plus `llu`).
+`make test` also runs `tests/checkpintable` (see above), `tests/checkscriptlines` (no line of a built-in shell script may exceed the 127 characters sh accepts - comments included) and `tests/checklogformats`, which checks every `kernelLog`/`kernelFatalError`/`procManLog` call's arguments against its `logP` format string (with clang, and with avr-gcc if installed, where `int` is 16 bits - use `PRIu32` etc. for 32-bit values). On the Arduino formats are handled by `vfprintf_PF` (`avrlib.c`, which converts numbers with avr-libc's `ultoa`/`ltoa` - avr-libc's printf is not linked in, saving ~1 KB), supporting only `u i d x X c s p %` with an optional `0` flag, single-digit width and `l` (plus `llu`).
 
 Arduino-only behaviour (timers, EEPROM, SPI, interrupts) cannot be tested this way.
 

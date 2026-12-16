@@ -19,7 +19,7 @@
 LogLevel kernelLogLevel=LogLevelInfo;
 
 #ifdef ARDUINO
-// Formatting a message (kstrfprintf, kstrVfprintf, avr-libc's fprintf and vfprintf, fputc, uart_putchar) needs around 110 bytes of
+// Formatting a message (kstrfprintf, kstrVfprintf, vfprintf_PF, fputc, uart_putchar) needs under 110 bytes of
 // stack below kernelLogV (measured with -fstack-usage, see CLAUDE.md), plus ~30 for an interrupt (the serial receive one). Logging
 // can happen deep in a call chain (e.g. reading a file on an SD card's FAT partition, with kloglevel info), where formatting a message
 // with less free RAM than this wrote the stack over the top of the heap - corrupting the paths of the most recently opened files.
