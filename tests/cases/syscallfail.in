@@ -1,0 +1,8 @@
+/media/t a
+echo $?
+/media/t b
+echo $?
+/media/t c
+/media/t d
+/media/t e
+echo done

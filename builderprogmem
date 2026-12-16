@@ -99,3 +99,22 @@ echo "" >> "commonprogmem.h"
 echo "#endif" >> "commonprogmem.h"
 
 cd ../../
+
+# Create 'syscallnames.inc' (not .h, so it is not taken for a volume above): the name of each syscall, from the SyscallId constants
+# in the userspace library, for the kernel's log message when a syscall fails (procManLogSyscallFailed).
+# Each group of syscalls (id>>8) ends with \1, and each name with \0 - an empty name if there is no syscall with that id.
+awk '$1=="const" && $2 ~ /^SyscallId/ {
+	id=$3+0; g=int(id/256); n=id%256; name=tolower(substr($2, 10))
+	names[g, n]=name; if (g>maxG) maxG=g; if (n>maxN[g]) maxN[g]=n
+}
+END {
+	print "// NOTE: File auto-generated (see builderprogmem script)"
+	print "#define SyscallNamesData \\"
+	for(g=0; g<=maxG; ++g) {
+		line="\t"
+		for(n=0; n<=maxN[g]; ++n)
+			line=line "\"" names[g, n] "\\0\" "
+		print line "\"\\1\" \\"
+	}
+	print "\t\"\\2\" // end"
+}' "./src/userspace/bin/lib/sys/syscall.s" > "./tmp/progmemdata/syscallnames.inc"

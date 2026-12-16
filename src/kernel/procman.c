@@ -206,6 +206,7 @@ const char *procManGetExecPathFromProcess(const ProcManProcess *process);
 void procManLog(LogType type, const ProcManProcess *process, const char *format, ...) __attribute__((noinline)) KernelLogFormatAttr(3, 4); // format from logP
 void procManLogKilling(const ProcManProcess *process, const char *format, ...) __attribute__((noinline)) KernelLogFormatAttr(2, 3); // as a warning
 void procManLogV(LogType type, const ProcManProcess *process, bool killing, const char *format, va_list ap) __attribute__((noinline));
+void procManLogSyscallFailed(const ProcManProcess *process, uint16_t syscallId) __attribute__((noinline)); // logs that the syscall failed, by name, so the process will be killed
 
 ProcManPid procManFindUnusedPid(void);
 
@@ -1837,11 +1838,64 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 
 static inline bool procManProcessExecSyscallInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus) {
 	// exec is handled separately, as loading a program can need a deep stack (e.g. reading a FAT volume on an SD card on a partition), so procManProcessExecSyscall's large frame should not be underneath it
-	if (procData->regs[0]==BytecodeSyscallIdExec || procData->regs[0]==BytecodeSyscallIdExec2) {
+	BytecodeWord syscallId=procData->regs[0];
+	if (syscallId==BytecodeSyscallIdExec || syscallId==BytecodeSyscallIdExec2) {
 		procManPrefetchDataClear(prefetchData); // the prefetched instructions may be from the old executable
 		return procManProcessExecSyscallExec(process, procData);
 	}
-	return procManProcessExecSyscall(process, procData, exitStatus);
+	if (procManProcessExecSyscall(process, procData, exitStatus))
+		return true;
+	if (process->state!=ProcManProcessStateExiting)
+		procManLogSyscallFailed(process, syscallId);
+	return false;
+}
+
+// The name of each syscall, generated from the userspace library's constants by builderprogmem: each name ends with \0 (an empty name
+// if there is no syscall with that id), each group of ids (id>>8) with \1, and the table with \2. Kept in the lowest 64 KB of flash on
+// the Arduino, like the log format strings (see logP), so it can be read with a 16 bit pointer.
+#include "syscallnames.inc"
+#ifdef ARDUINO
+static const char procManSyscallNames[] __attribute__((section(".progmem.gcc_log"))) = SyscallNamesData;
+#define procManSyscallNamesRead(p) pgm_read_byte(p)
+#else
+static const char procManSyscallNames[] = SyscallNamesData;
+#define procManSyscallNamesRead(p) (*(p))
+#endif
+
+void procManLogSyscallFailed(const ProcManProcess *process, uint16_t syscallId) {
+	// Find the syscall's name - the handlers do not log a failure themselves (except where it has some other cause), as one call
+	// here costs much less flash than a message at each of ~90 places (the memory functions have already logged what could not be
+	// read or written)
+	const char *ptr=procManSyscallNames;
+	uint8_t group=(syscallId>>8), n=(syscallId&0xFF);
+	char c;
+	while(group>0) {
+		c=procManSyscallNamesRead(ptr++);
+		if (c=='\1')
+			--group;
+		else if (c=='\2')
+			goto unknown;
+	}
+	while(n>0) {
+		c=procManSyscallNamesRead(ptr++);
+		if (c=='\0')
+			--n;
+		else if (c=='\1')
+			goto unknown;
+	}
+
+	char name[32];
+	uint8_t len=0;
+	while((c=procManSyscallNamesRead(ptr++))>'\2' && len<sizeof(name)-1)
+		name[len++]=c;
+	name[len]='\0';
+	if (len>0) {
+		procManLogKilling(process, logP("%s syscall failed"), name);
+		return;
+	}
+
+	unknown:
+	procManLogKilling(process, logP("unknown syscall %u"), syscallId);
 }
 
 bool procManProcessExecInstruction(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeInstruction3Byte instruction, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus) {
@@ -2218,7 +2272,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint8_t n=procData->regs[1];
 
 			if (!procManProcessGetArgvNAddr(process, procData, n, &procData->regs[0])) {
-				procManLogKilling(process, logP("failed during exec getargvn, n=%u"), n);
 				return false;
 			}
 
@@ -2256,7 +2309,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (qProcess!=NULL) {
 				const char *execPath=procManGetExecPathFromProcess(qProcess);
 				if (!procManProcessMemoryWriteStr(process, procData, bufAddr, execPath)) {
-					procManLogKilling(process, logP("getpidpath syscall failed"));
 					return false;
 				}
 				procData->regs[0]=1;
@@ -2295,7 +2347,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				char str[8];
 				kstrStrcpy(str, kstr);
 				if (!procManProcessMemoryWriteStr(process, procData, bufAddr, str)) {
-					procManLogKilling(process, logP("getpidstate syscall failed"));
 					return false;
 				}
 				procData->regs[0]=1;
@@ -2314,7 +2365,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				else
 					value=0;
 				if (!procManProcessMemoryWriteWord(process, procData, bufAddr, value)) {
-					procManLogKilling(process, logP("getallcpucounts syscall failed"));
 					return false;
 				}
 				bufAddr+=2;
@@ -2415,7 +2465,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Otherwise read as normal (stopping before we would block)
 			if (!procManProcessRead(process, procData)) {
-				procManLogKilling(process, logP("read syscall failed"));
 				return false;
 			}
 
@@ -2444,7 +2493,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Otherwise write as normal (waiting if we would block part way through)
 			process->stateData.waitingWrite.written=0;
 			if (!procManProcessWrite(process, procData)) {
-				procManLogKilling(process, logP("write syscall failed"));
 				return false;
 			}
 
@@ -2463,7 +2511,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read path from user space
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("open syscall: could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2478,7 +2525,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("mkdir syscall: could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2490,7 +2536,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdRename: {
 			// (paths go in scratch buffers, to keep this function's stack frame small)
 			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0) || !procManProcessMemoryReadPathAbs(process, procData, procData->regs[2], procManScratchBufPath1)) {
-				procManLogKilling(process, logP("rename syscall: could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(procManScratchBufPath0);
@@ -2507,7 +2552,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				return true;
 			}
 			if (!procManProcessMemoryWriteStr(process, procData, procData->regs[2], procManScratchBufPath0)) {
-				procManLogKilling(process, logP("getvolumen syscall: could not write path"));
 				return false;
 			}
 			procData->regs[0]=(writable ? 2 : 1);
@@ -2516,7 +2560,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 		case BytecodeSyscallIdGetVolumeSpace: {
 			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0)) {
-				procManLogKilling(process, logP("getvolumespace syscall: could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(procManScratchBufPath0);
@@ -2527,7 +2570,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				return true;
 			}
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, procData->regs[2], total) || !procManProcessMemoryWriteDoubleWord(process, procData, procData->regs[2]+4, free)) {
-				procManLogKilling(process, logP("getvolumespace syscall: could not write result"));
 				return false;
 			}
 			procData->regs[0]=1;
@@ -2549,12 +2591,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			char path[KernelFsPathMax];
 			uint8_t firstChar;
 			if (!procManProcessMemoryReadByte(process, procData, pathAddr, &firstChar)) {
-				procManLogKilling(process, logP("openat syscall: could not read path"));
 				return false;
 			}
 			if (firstChar=='/') {
 				if (!procManProcessMemoryReadPath(process, procData, pathAddr, path)) {
-					procManLogKilling(process, logP("openat syscall: could not read path"));
 					return false;
 				}
 			} else {
@@ -2572,7 +2612,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 				// Append relative path
 				if (!procManProcessMemoryReadPathAppend(process, procData, pathAddr, path)) {
-					procManLogKilling(process, logP("openat syscall: could not read path"));
 					return false;
 				}
 			}
@@ -2608,7 +2647,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			char childPath[KernelFsPathMax];
 			procData->regs[0]=kernelFsDirectoryGetChild(globalFd, childNum, childPath);
 			if (procData->regs[0] && !procManProcessMemoryWriteStr(process, procData, bufAddr, childPath)) {
-				procManLogKilling(process, logP("dirgetchildn syscall failed, fd %u, global %u"), localFd, globalFd);
 				return false;
 			}
 
@@ -2632,7 +2670,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write path into process memory
 			if (!procManProcessMemoryWriteStr(process, procData, bufAddr, procManScratchBufPath2)) {
-				procManLogKilling(process, logP("getpath syscall failed, fd %u, global %u"), localFd, globalFd);
 				return false;
 			}
 			procData->regs[0]=1;
@@ -2646,8 +2683,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-					procManLogKilling(process, logP("resizefile syscall failed"));
-				return false;
+					return false;
 			}
 			kernelFsPathNormalise(path);
 
@@ -2666,7 +2702,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("getfilelen syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2717,7 +2752,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("isdir syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2730,7 +2764,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("fileexists syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2743,7 +2776,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("delete syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2764,7 +2796,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read (this may enter a waiting state if the fd is a character device with no data yet)
 			process->stateData.waitingReadLine.done=0;
 			if (!procManProcessReadLine(process, procData)) {
-				procManLogKilling(process, logP("readline syscall failed"));
 				return false;
 			}
 
@@ -2791,7 +2822,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Otherwise read as normal (stopping before we would block)
 			if (!procManProcessRead32(process, procData)) {
-				procManLogKilling(process, logP("read32 syscall failed"));
 				return false;
 			}
 
@@ -2820,7 +2850,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Otherwise write as normal (waiting if we would block part way through)
 			process->stateData.waitingWrite.written=0;
 			if (!procManProcessWrite32(process, procData)) {
-				procManLogKilling(process, logP("write32 syscall failed"));
 				return false;
 			}
 
@@ -2833,15 +2862,13 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-					procManLogKilling(process, logP("resizefile32 syscall failed"));
-				return false;
+					return false;
 			}
 			kernelFsPathNormalise(path);
 
 			KernelFsFileOffset newSize;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, newSizePtr, &newSize)) {
-					procManLogKilling(process, logP("resizefile32 syscall failed"));
-				return false;
+					return false;
 			}
 
 			// Resize (or create if does not exist)
@@ -2860,14 +2887,12 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("getfilelen32 syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
 
 			BytecodeDoubleWord size=(kernelFsPathIsValid(path) ? kernelFsFileGetLen(path) : 0);
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, size)) {
-				procManLogKilling(process, logP("getfilelen32 syscall failed"));
 				return false;
 			}
 
@@ -2881,7 +2906,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Grab path
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("append syscall: could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2923,7 +2947,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 				if (!procManProcessMemoryReadBlock(process, procData, dataAddr+i, (uint8_t *)procManScratchBuf256, chunkSize, true)) {
 					kernelFsFileClose(fd);
-					procManLogKilling(process, logP("append syscall: could not read data chunk at %u size %"PRIu32""), dataAddr+i, chunkSize);
 					return false;
 				}
 				if (kernelFsFileWriteOffset(fd, oldFileLen+i, (const uint8_t *)procManScratchBuf256, chunkSize)!=chunkSize) {
@@ -2952,7 +2975,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Grab path
 			char path[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
-				procManLogKilling(process, logP("flush syscall: could not read path"));
 				return false;
 			}
 			kernelFsPathNormalise(path);
@@ -2997,7 +3019,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write path into process memory
 			if (!procManProcessMemoryWriteStr(process, procData, bufAddr, procManScratchBufPath2)) {
-				procManLogKilling(process, logP("getpathglobal syscall failed, global fd %u"), globalFd);
 				return false;
 			}
 			procData->regs[0]=1;
@@ -3039,7 +3060,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			BytecodeDoubleWord result=(ktimeGetMonotonicMs()/1000);
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, result)) {
-				procManLogKilling(process, logP("timemonotonic32s syscall failed"));
 				return false;
 			}
 			return true;
@@ -3049,7 +3069,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			BytecodeDoubleWord result=ktimeGetMonotonicMs();
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, result)) {
-				procManLogKilling(process, logP("timemonotonic32ms syscall failed"));
 				return false;
 			}
 			return true;
@@ -3059,7 +3078,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			BytecodeDoubleWord result=ktimeGetRealMs()/1000;
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, result)) {
-				procManLogKilling(process, logP("timereal32s syscall failed"));
 				return false;
 			}
 			return true;
@@ -3071,7 +3089,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			BytecodeDoubleWord srcTime;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, srcTimePtr, &srcTime)) {
-				procManLogKilling(process, logP("timetodate32s syscall failed"));
 				return false;
 			}
 
@@ -3087,7 +3104,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			    !procManProcessMemoryWriteByte(process, procData, destDatePtr+4, date.hour) ||
 			    !procManProcessMemoryWriteByte(process, procData, destDatePtr+5, date.minute) ||
 			    !procManProcessMemoryWriteByte(process, procData, destDatePtr+6, date.second)) {
-				procManLogKilling(process, logP("timetodate32s syscall failed"));
 				return false;
 			}
 
@@ -3121,11 +3137,9 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char devicePath[KernelFsPathMax], dirPath[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, devicePathAddr, devicePath)) {
-				procManLogKilling(process, logP("mount syscall failed"));
 				return false;
 			}
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
-				procManLogKilling(process, logP("mount syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(devicePath);
@@ -3142,7 +3156,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char dirPath[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
-				procManLogKilling(process, logP("mount syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(dirPath);
@@ -3278,7 +3291,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				kernelFsFileDelete(procManScratchBufPath0);
 
 				procData->regs[0]=0;
-				procManLogKilling(process, logP("pipeopen: could not return fds (pipe %u)"), pipeId);
 				return false;
 			}
 
@@ -3301,11 +3313,9 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t dirPathAddr=procData->regs[3];
 
 			if (!procManProcessMemoryReadPathAbs(process, procData, newDevicePathAddr, newDevicePath)) {
-				procManLogKilling(process, logP("remount syscall failed"));
 				return false;
 			}
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
-				procManLogKilling(process, logP("remount syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(newDevicePath);
@@ -3329,7 +3339,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			while(1) {
 				uint8_t value;
 				if (!procManProcessMemoryReadByte(process, procData, strAddr, &value)) {
-					procManLogKilling(process, logP("strchr syscall failed"));
 					return false;
 				}
 
@@ -3352,7 +3361,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			while(1) {
 				uint8_t value;
 				if (!procManProcessMemoryReadByte(process, procData, procData->regs[0], &value)) {
-					procManLogKilling(process, logP("strchrnul syscall failed"));
 					return false;
 				}
 
@@ -3373,7 +3381,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Call common logic to do the move
 			if (!procManProcessMemmove(process, procData, destAddr, srcAddr, size)) {
-				procManLogKilling(process, logP("memmove syscall failed"));
 				return false;
 			}
 
@@ -3396,11 +3403,9 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 				// Read from two pointers
 				if (!procManProcessMemoryReadBlock(process, procData, p1Addr+i, ((uint8_t *)procManScratchBuf256)+0*chunkSize, chunkSize, true)) {
-					procManLogKilling(process, logP("memcmp syscall: could not read"));
 					return false;
 				}
 				if (!procManProcessMemoryReadBlock(process, procData, p2Addr+i, ((uint8_t *)procManScratchBuf256)+1*chunkSize, chunkSize, true)) {
-					procManLogKilling(process, logP("memcmp syscall: could not read"));
 					return false;
 				}
 
@@ -3423,7 +3428,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			while(1) {
 				uint8_t value;
 				if (!procManProcessMemoryReadByte(process, procData, strAddr, &value)) {
-					procManLogKilling(process, logP("strrchr syscall failed"));
 					return false;
 				}
 
@@ -3450,11 +3454,9 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 				// Read from two pointers
 				if (!procManProcessMemoryReadStr(process, procData, p1Addr+i, ((char *)procManScratchBuf256)+0*chunkSize, chunkSize)) {
-					procManLogKilling(process, logP("strcmp syscall: could not read"));
 					return false;
 				}
 				if (!procManProcessMemoryReadStr(process, procData, p2Addr+i, ((char *)procManScratchBuf256)+1*chunkSize, chunkSize)) {
-					procManLogKilling(process, logP("strcmp syscall: could not read"));
 					return false;
 				}
 
@@ -3478,7 +3480,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			for(uint16_t i=0; i<size; ++i) {
 				uint8_t value;
 				if (!procManProcessMemoryReadByte(process, procData, dataAddr+i, &value)) {
-					procManLogKilling(process, logP("memchr syscall failed"));
 					return false;
 				}
 
@@ -3557,7 +3558,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 
 			strreplaceerror:
-			procManLogKilling(process, logP("strreplace syscall failed"));
 			return false;
 		} break;
 		case ByteCodeSyscallIdPathNormalise: {
@@ -3580,7 +3580,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 
 			pathnormaliseerror:
-			procManLogKilling(process, logP("pathnormalise syscall failed"));
 			return false;
 
 			#undef scratchPath
@@ -3594,7 +3593,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Copy pins array from user space (using a scratch buffer as an intermediate)
 			unsigned pinCount=hwDeviceTypeGetPinCount(type);
 			if (!procManProcessMemoryReadBlock(process, procData, pinsAddr, (uint8_t *)procManScratchBuf256, pinCount, true)) {
-				procManLogKilling(process, logP("hwdeviceregister syscall: could not read pins at %u (%u, type %u)"), pinsAddr, pinCount, type);
 				return false;
 			}
 
@@ -3617,7 +3615,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint8_t pins[HwDevicePinsMax];
 			procData->regs[0]=hwDeviceGetPins(id, pins);
 			if (!procManProcessMemoryWriteBlock(process, procData, bufAddr, pins, HwDevicePinsMax)) {
-				procManLogKilling(process, logP("hwdevicegetpins syscall: could not write to %u"), bufAddr);
 				return false;
 			}
 			return true;
@@ -3636,7 +3633,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char mountPoint[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
-				procManLogKilling(process, logP("hwdevicesdcardreadermount syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(mountPoint);
@@ -3674,7 +3670,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			char mountPoint[KernelFsPathMax];
 			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
-				procManLogKilling(process, logP("hwdevicekeypadmount syscall failed"));
 				return false;
 			}
 			kernelFsPathNormalise(mountPoint);
@@ -3700,14 +3695,12 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			char *ssid=procManScratchBufPath0;
 			char *password=procManScratchBuf256;
 			if (!procManProcessMemoryReadStr(process, procData, ssidAddr, ssid, WincSsidMax+1)) {
-				procManLogKilling(process, logP("winc1500 connect syscall: could not read SSID at %u"), ssidAddr);
 				return false;
 			}
 			ssid[WincSsidMax+1]='\0';
 			password[0]='\0';
 			if (passwordAddr!=0) {
 				if (!procManProcessMemoryReadStr(process, procData, passwordAddr, password, WincPasswordMax+1)) {
-					procManLogKilling(process, logP("winc1500 connect syscall: could not read password at %u"), passwordAddr);
 					return false;
 				}
 				password[WincPasswordMax+1]='\0';
@@ -3740,7 +3733,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read host - truncating it to one character too long so that it is rejected
 			char *host=procManScratchBuf256;
 			if (!procManProcessMemoryReadStr(process, procData, hostAddr, host, WincHostMax+1)) {
-				procManLogKilling(process, logP("winc1500 socket open/ping syscall: could not read host at %u"), hostAddr);
 				return false;
 			}
 			host[WincHostMax+1]='\0';
@@ -3775,7 +3767,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			result[4]=(rttMs>>8);
 			result[5]=(rttMs&0xFF);
 			if (!procManProcessMemoryWriteBlock(process, procData, bufAddr, result, sizeof(result))) {
-				procManLogKilling(process, logP("winc1500 ping status syscall: could not write to %u"), bufAddr);
 				return false;
 			}
 			return true;
@@ -3800,7 +3791,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				return true;
 			}
 			if (!procManProcessMemoryWriteBlock(process, procData, bufAddr, ip, 4)) {
-				procManLogKilling(process, logP("winc1500 get IP syscall: could not write to %u"), bufAddr);
 				return false;
 			}
 			procData->regs[0]=1;
@@ -3814,7 +3804,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				procManLogKilling(process, logP("int32add16 syscall failed"));
 				return false;
 			}
 
@@ -3823,7 +3812,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				procManLogKilling(process, logP("int32add16 syscall failed"));
 				return false;
 			}
 
@@ -3838,7 +3826,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeDoubleWord aValue, bValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
 			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				procManLogKilling(process, logP("int32add32 syscall failed"));
 				return false;
 			}
 
@@ -3847,7 +3834,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				procManLogKilling(process, logP("int32add32 syscall failed"));
 				return false;
 			}
 
@@ -3861,7 +3847,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				procManLogKilling(process, logP("int32sub16 syscall failed"));
 				return false;
 			}
 
@@ -3870,7 +3855,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				procManLogKilling(process, logP("int32sub16 syscall failed"));
 				return false;
 			}
 
@@ -3885,7 +3869,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeDoubleWord aValue, bValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
 			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				procManLogKilling(process, logP("int32sub32 syscall failed"));
 				return false;
 			}
 
@@ -3894,7 +3877,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				procManLogKilling(process, logP("int32sub32 syscall failed"));
 				return false;
 			}
 
@@ -3908,7 +3890,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				procManLogKilling(process, logP("int32mul16 syscall failed"));
 				return false;
 			}
 
@@ -3917,7 +3898,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				procManLogKilling(process, logP("int32mul16 syscall failed"));
 				return false;
 			}
 
@@ -3932,7 +3912,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeDoubleWord aValue, bValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
 			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				procManLogKilling(process, logP("int32mul32 syscall failed"));
 				return false;
 			}
 
@@ -3941,7 +3920,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				procManLogKilling(process, logP("int32mul32 syscall failed"));
 				return false;
 			}
 
@@ -3955,7 +3933,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				procManLogKilling(process, logP("int32div16 syscall failed"));
 				return false;
 			}
 
@@ -3970,7 +3947,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, quotient)) {
-				procManLogKilling(process, logP("int32div16 syscall failed"));
 				return false;
 			}
 
@@ -3988,7 +3964,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			BytecodeDoubleWord aValue, bValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue) ||
 			    !procManProcessMemoryReadDoubleWord(process, procData, bPtr, &bValue)) {
-				procManLogKilling(process, logP("int32div32 syscall failed"));
 				return false;
 			}
 
@@ -4004,7 +3979,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Write results back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, quotient) ||
 			    !procManProcessMemoryWriteDoubleWord(process, procData, rPtr, remainder)) {
-				procManLogKilling(process, logP("int32div32 syscall failed"));
 				return false;
 			}
 
@@ -4018,7 +3992,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				procManLogKilling(process, logP("int32shl syscall failed"));
 				return false;
 			}
 
@@ -4027,7 +4000,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				procManLogKilling(process, logP("int32shl syscall failed"));
 				return false;
 			}
 
@@ -4041,7 +4013,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Read 32 bit value from process memory
 			BytecodeDoubleWord aValue;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, aPtr, &aValue)) {
-				procManLogKilling(process, logP("int32shr syscall failed"));
 				return false;
 			}
 
@@ -4050,7 +4021,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 
 			// Write result back into process memory
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, aPtr, aValue)) {
-				procManLogKilling(process, logP("int32shr syscall failed"));
 				return false;
 			}
 
@@ -4058,7 +4028,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 	}
 
-	procManLogKilling(process, logP("invalid syscall id=%i"), syscallId);
 	return false;
 }
 
