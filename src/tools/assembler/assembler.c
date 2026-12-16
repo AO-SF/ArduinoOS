@@ -402,6 +402,7 @@ bool assemblerProgramHandleNextOption(AssemblerProgram *program, bool *change); 
 bool assemblerProgramParseLines(AssemblerProgram *program); // converts lines to initial instructions, returns false on error
 
 bool assemblerProgramShiftDefines(AssemblerProgram *program); // moves defines to the end to avoid getting in the way of code, returns true if any changes made
+void assemblerProgramRemoveUnused(AssemblerProgram *program); // removes code which cannot be reached and db/dw data which is never referenced (e.g. unused library functions)
 
 void assemblerProgramFuseInstructions(AssemblerProgram *program); // fuses 'mov r0 id' + 'syscall' into a syscall with id, and 'skipXX rN' + 'jmp label' into a branch
 bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *program); // returns false on failure
@@ -562,6 +563,9 @@ int main(int argc, char **argv) {
 	// Parse lines into initial instructions
 	if (!assemblerProgramParseLines(program))
 		goto done;
+
+	// Remove unused code and data (mostly library functions pulled in by require/requireend which the program never calls)
+	assemblerProgramRemoveUnused(program);
 
 	// Move defines to be after everything else
 	while(assemblerProgramShiftDefines(program))
@@ -2849,4 +2853,123 @@ void assemblerProgramFuseInstructions(AssemblerProgram *program) {
 		memmove(next, next+1, (program->instructionsNext-(i+2))*sizeof(AssemblerInstruction));
 		--program->instructionsNext;
 	}
+}
+
+static int assemblerRemoveUnusedSymbolCmp(const void *a, const void *b) {
+	return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+void assemblerProgramRemoveUnused(AssemblerProgram *program) {
+	// Code is kept if it can be reached by following the program from its first instruction: falling through to the next instruction
+	// (except after ret, or a jmp which no skip just before could skip over), and to any label or define named in a kept instruction
+	// (whether as a jump/call target or with its address taken, e.g. 'mov r0 label' for a function pointer). Rather than parsing each
+	// instruction's operands, every identifier on the line counts as a reference - which can only keep more than needed. A kept define
+	// also keeps the defines on the lines after it (up to the next other instruction), as a table can be split over several lines.
+	// Defines in amongst the code do not stop execution falling through them, as they are moved to the end later.
+	size_t count=program->instructionsNext;
+	if (count==0)
+		return;
+
+	// Sorted table of label and define names
+	typedef struct { const char *name; unsigned index; } Symbol;
+	Symbol *symbols=malloc(count*sizeof(Symbol));
+	size_t symbolCount=0;
+	for(unsigned i=0; i<count; ++i) {
+		const AssemblerInstruction *instruction=&program->instructions[i];
+		if (instruction->type==AssemblerInstructionTypeLabel)
+			symbols[symbolCount++]=(Symbol){.name=instruction->d.label.symbol, .index=i};
+		else if (instruction->type==AssemblerInstructionTypeDefine)
+			symbols[symbolCount++]=(Symbol){.name=instruction->d.define.symbol, .index=i};
+	}
+	qsort(symbols, symbolCount, sizeof(Symbol), assemblerRemoveUnusedSymbolCmp);
+
+	// Mark reachable instructions
+	bool *keep=calloc(count, sizeof(bool));
+	unsigned *stack=malloc(2*count*sizeof(unsigned)); // each instruction pushes at most 2 others plus its references, but is only expanded once
+	size_t stackSize=0, stackMax=2*count;
+	stack[stackSize++]=0;
+	while(stackSize>0) {
+		unsigned i=stack[--stackSize];
+		if (keep[i])
+			continue;
+		keep[i]=true;
+		const AssemblerInstruction *instruction=&program->instructions[i];
+
+		// References to labels/defines anywhere in the line
+		const char *line=program->lines[instruction->lineIndex]->modified;
+		for(const char *c=line; *c!='\0'; ) {
+			if (!isalpha((unsigned char)*c) && *c!='_') {
+				++c;
+				continue;
+			}
+			const char *start=c;
+			while(isalnum((unsigned char)*c) || *c=='_')
+				++c;
+			char name[256];
+			size_t len=c-start;
+			if (len>=sizeof(name))
+				continue;
+			memcpy(name, start, len);
+			name[len]='\0';
+			const char *key=name;
+			const Symbol *symbol=bsearch(&key, symbols, symbolCount, sizeof(Symbol), assemblerRemoveUnusedSymbolCmp);
+			if (symbol!=NULL && !keep[symbol->index]) {
+				if (stackSize>=stackMax) {
+					stackMax*=2;
+					stack=realloc(stack, stackMax*sizeof(unsigned));
+				}
+				stack[stackSize++]=symbol->index;
+			}
+		}
+
+		// Following instruction
+		bool fallThrough;
+		if (instruction->type==AssemblerInstructionTypeDefine)
+			fallThrough=(i+1<count && program->instructions[i+1].type==AssemblerInstructionTypeDefine); // (data, so only the rest of a table)
+		else if (instruction->type==AssemblerInstructionTypeRet || instruction->type==AssemblerInstructionTypeJmp) {
+			// A skip can skip up to 8 machine instructions, so only stop if none of the previous 8 instructions is a skip
+			fallThrough=false;
+			unsigned seen=0;
+			for(int j=(int)i-1; j>=0 && seen<8; --j) {
+				if (program->instructions[j].type==AssemblerInstructionTypeLabel || program->instructions[j].type==AssemblerInstructionTypeDefine)
+					continue;
+				if (assemblerInstructionIsSkip(&program->instructions[j])) {
+					fallThrough=true;
+					break;
+				}
+				++seen;
+			}
+		} else
+			fallThrough=true;
+		unsigned next=i+1;
+		if (instruction->type!=AssemblerInstructionTypeDefine) // defines in amongst the code are moved out of the way later (assemblerProgramShiftDefines), so execution passes over them
+			while(next<count && program->instructions[next].type==AssemblerInstructionTypeDefine)
+				++next;
+		if (fallThrough && next<count) {
+			if (stackSize>=stackMax) {
+				stackMax*=2;
+				stack=realloc(stack, stackMax*sizeof(unsigned));
+			}
+			stack[stackSize++]=next;
+		}
+	}
+
+	// Remove the rest (except allocations and constants, which take no space in the executable)
+	size_t newCount=0;
+	for(unsigned i=0; i<count; ++i) {
+		AssemblerInstruction *instruction=&program->instructions[i];
+		if (keep[i] || instruction->type==AssemblerInstructionTypeAllocation || instruction->type==AssemblerInstructionTypeConst) {
+			if (newCount!=i)
+				program->instructions[newCount]=*instruction;
+			++newCount;
+		} else {
+			free(instruction->modifiedLineCopy);
+			free(instruction->extraLineCopy);
+		}
+	}
+	program->instructionsNext=newCount;
+
+	free(stack);
+	free(keep);
+	free(symbols);
 }

@@ -8,7 +8,7 @@
 /bin$       Size       Used       Free Path
        2560       1024       1536 /tmp
        1024        640        384 /etc
-       3072       2560        512 /home
+       3072       2048       1024 /home
 /bin$       Size       Used       Free Path
        2560       1024       1536 /tmp/proc0
 df: no volume found for /nothere
