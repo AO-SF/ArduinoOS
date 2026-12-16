@@ -125,8 +125,9 @@ void hwDeviceTick(void) {
 }
 
 bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
-	// Bad id or type?
-	if (id>=HwDeviceIdMax || type==HwDeviceTypeUnused)
+	// Bad id or type? (unused and unknown types have no pins)
+	unsigned pinCount=hwDeviceTypeGetPinCount(type);
+	if (id>=HwDeviceIdMax || pinCount==0)
 		return false;
 
 	// Slot already in use?
@@ -134,7 +135,6 @@ bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) {
 		return false;
 
 	// SD card reader's own SPI bus pins must be given all together, or not at all
-	unsigned pinCount=hwDeviceTypeGetPinCount(type);
 	if (type==HwDeviceTypeSdCardReader && !((pins[1]==PinInvalid && pins[2]==PinInvalid && pins[3]==PinInvalid) || (pins[1]!=PinInvalid && pins[2]!=PinInvalid && pins[3]!=PinInvalid))) {
 		kernelLog(LogTypeInfo, kstrP("could not register HW device %u type %u: SD card reader needs 1 pin (shared SPI) or 4 (own bus)\n"), id, type);
 		return false;

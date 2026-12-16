@@ -7,7 +7,8 @@ LFLAGS = -lm
 
 pc: CFLAGS += -O2 -DPC -ggdb3
 pc: CPP = clang
-arduino: CFLAGS += -DNDEBUG -Os -flto -fno-tree-switch-conversion -mmcu=atmega2560 -Wno-unused-local-typedefs -DF_CPU=16000000UL -DBAUD=$(SERIALBAUD) -DBAUD_TOL=3 -DARDUINO
+# Besides -Os, these save ~3.8 KB of flash without slowing the VM (simavr shows it 1-3% faster) or using more stack: -mrelax (shorter calls/jumps where in range), -fshort-enums (8 bit enums where they fit - so syscalls must range check a register before storing it in an enum) and -mstrict-X. Check stack use too when trying others (e.g. -fno-inline-small-functions saves ~600 bytes but takes ~175 bytes more stack)
+arduino: CFLAGS += -DNDEBUG -Os -flto -fno-tree-switch-conversion -mrelax -fshort-enums -mstrict-X -mmcu=atmega2560 -Wno-unused-local-typedefs -DF_CPU=16000000UL -DBAUD=$(SERIALBAUD) -DBAUD_TOL=3 -DARDUINO
 arduino: CPP = avr-gcc
 
 pc: ALL

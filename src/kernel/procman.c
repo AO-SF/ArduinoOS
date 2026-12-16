@@ -2336,7 +2336,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			}
 
 			ProcManPid targetPid=procData->regs[1];
-			BytecodeSignalId signalId=procData->regs[2];
+			BytecodeSignalId signalId=(procData->regs[2]<BytecodeSignalIdNB ? procData->regs[2] : BytecodeSignalIdNB); // (enums are 8 bit on the Arduino, -fshort-enums)
 
 			// Special case for suicide signal sent to init
 			if (targetPid==0 && signalId==BytecodeSignalIdSuicide) {
@@ -3107,7 +3107,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		break;
 		case BytecodeSyscallIdMount: {
 			// Grab arguments
-			uint16_t format=procData->regs[1];
+			KernelMountFormat format=(procData->regs[1]<=0xFF ? procData->regs[1] : 0xFF); // (enums are 8 bit on the Arduino, -fshort-enums, so do not let e.g. 0x100 become 0)
 			uint16_t devicePathAddr=procData->regs[2];
 			uint16_t dirPathAddr=procData->regs[3];
 
@@ -3288,7 +3288,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 #define copyBuffer ((uint8_t *)procManScratchBuf256)
 
 			// Grab arguments
-			uint16_t format=procData->regs[1];
+			KernelMountFormat format=(procData->regs[1]<=0xFF ? procData->regs[1] : 0xFF); // (enums are 8 bit on the Arduino, -fshort-enums, so do not let e.g. 0x100 become 0)
 			uint16_t newDevicePathAddr=procData->regs[2];
 			uint16_t dirPathAddr=procData->regs[3];
 
@@ -3580,7 +3580,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdHwDeviceRegister: {
 			// Grab arguments
 			HwDeviceId id=procData->regs[1];
-			HwDeviceType type=procData->regs[2];
+			HwDeviceType type=(procData->regs[2]<=0xFF ? procData->regs[2] : 0xFF); // (enums are 8 bit on the Arduino, -fshort-enums, so do not let e.g. 0x104 become 4)
 			BytecodeWord pinsAddr=procData->regs[3];
 
 			// Copy pins array from user space (using a scratch buffer as an intermediate)

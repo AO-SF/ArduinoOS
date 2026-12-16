@@ -148,6 +148,10 @@ bool kernelMount(KernelMountFormat format, const char *devicePath, const char *d
 				goto error;
 			}
 		} break;
+		default:
+			kernelLog(LogTypeWarning, kstrP("mount failed: unknown format %u ('%s' on '%s')\n"), format, devicePath, dirPath);
+			goto error;
+		break;
 	}
 
 	// Success
