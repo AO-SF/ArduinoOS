@@ -4,3 +4,4 @@ tmp/mockups/usrgamesmockup/NAME (installed as /usr/games/NAME) - or tmp/mockups/
 
 A package can be kept local to one checkout, e.g. to build a program from another repo, by listing its directory in
 .git/info/exclude.
+Files for the SD card's extras folder (data too big for flash, read from /media/sd/extras/NAME) go in tmp/mockups/extrasmockup/NAME.

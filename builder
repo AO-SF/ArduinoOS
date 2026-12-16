@@ -19,6 +19,7 @@ rm -rf ./tmp/mockups/homemockup/*
 rm -rf ./tmp/mockups/etcmockup/*
 rm -rf ./tmp/mockups/usrgamesmockup/*
 rm -rf ./tmp/mockups/usrlocalmockup/*
+rm -rf ./tmp/mockups/extrasmockup/*
 rm -rf ./tmp/mockups/usrman1mockup/*
 rm -rf ./tmp/mockups/usrman1bmockup/*
 rm -rf ./tmp/mockups/usrman2mockup/*
@@ -33,6 +34,7 @@ mkdir -p ./tmp/mockups/homemockup
 mkdir -p ./tmp/mockups/etcmockup
 mkdir -p ./tmp/mockups/usrgamesmockup
 mkdir -p ./tmp/mockups/usrlocalmockup
+mkdir -p ./tmp/mockups/extrasmockup
 mkdir -p ./tmp/mockups/usrman1mockup
 mkdir -p ./tmp/mockups/usrman1bmockup
 mkdir -p ./tmp/mockups/usrman2mockup
@@ -157,6 +159,8 @@ done
 # and the example data logger web site and startup script (see man 7 sdcard)
 cp -r ./src/userspace/www ./extras/www
 cp ./src/userspace/bin/datalog.sh ./extras/datalog.sh
+# plus any files packages put in the extras mockup (e.g. data files too big for flash)
+cp -r ./tmp/mockups/extrasmockup/. ./extras/
 
 # On the Arduino only the man pages listed in src/userspace/man/builtin are built into flash, the rest are only in the extras
 if [ "$1" == "arduino" ]
