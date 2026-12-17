@@ -127,6 +127,14 @@ STATICASSERT(ProcManProcessStateNB<=16); // state is stored in 4 bits
 STATICASSERT(BytecodeSignalIdNB<=4); // pendingSignals is 4 bits
 STATICASSERT(ProcManMaxFds-1<=8); // appendFds has one bit per local fd
 
+// Converts a syscall argument (16 bits) to an 8 bit pid, fd, hardware device id or argv index: values which do not fit become 0xFF, never
+// valid for any of them, rather than being truncated (before, e.g. write to fd 258 wrote to fd 2, and getpidpath 257 gave pid 1's path)
+static uint8_t procManRegTo8(uint16_t value) __attribute__((noinline)); // (not inlined as it is called by ~30 syscalls)
+static uint8_t procManRegTo8(uint16_t value) {
+	return (value<=0xFF ? value : 0xFF);
+}
+STATICASSERT(ProcManPidMax<=0xFF && ProcManMaxFds<=0xFF && KernelFsFdMax<=0xFF);
+
 typedef struct {
 	ProcManProcess processes[ProcManPidMax];
 	uint16_t ticksSinceLastInstructionCounterReset;
@@ -2269,7 +2277,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		break;
 		case BytecodeSyscallIdGetArgVN: {
-			uint8_t n=procData->regs[1];
+			uint8_t n=procManRegTo8(procData->regs[1]);
 
 			if (!procManProcessGetArgvNAddr(process, procData, n, &procData->regs[0])) {
 				return false;
@@ -2302,7 +2310,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdGetPidPath: {
-			ProcManPid pid=procData->regs[1];
+			ProcManPid pid=procManRegTo8(procData->regs[1]);
 			BytecodeWord bufAddr=procData->regs[2];
 
 			ProcManProcess *qProcess=procManGetProcessByPid(pid);
@@ -2318,7 +2326,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdGetPidState: {
-			ProcManPid pid=procData->regs[1];
+			ProcManPid pid=procManRegTo8(procData->regs[1]);
 			BytecodeWord bufAddr=procData->regs[2];
 
 			ProcManProcess *qProcess=procManGetProcessByPid(pid);
@@ -2409,8 +2417,8 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 		case BytecodeSyscallIdGetPidFdN: {
 			// Grab arguments
-			ProcManPid pid=procData->regs[1];
-			ProcManLocalFd localFd=procData->regs[2];
+			ProcManPid pid=procManRegTo8(procData->regs[1]);
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[2]);
 
 			// Bad pid or localFd?
 			if (pid>=ProcManPidMax || localFd==ProcManLocalFdInvalid || localFd>=ProcManMaxFds) {
@@ -2428,7 +2436,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdGetPidRam: {
-			BytecodeWord pid=procData->regs[1];
+			ProcManPid pid=procManRegTo8(procData->regs[1]);
 			ProcManProcess *qProcess=procManGetProcessByPid(pid);
 			if (qProcess!=NULL) {
 				uint8_t qEnvVarDataLen;
@@ -2445,7 +2453,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdRead: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 
 			// Get global fd
 			KernelFsFd globalFd=procManProcessGetGlobalFdFromLocal(process, procData, localFd);
@@ -2471,7 +2479,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdWrite: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 
 			// Get global fd
 			KernelFsFd globalFd=procManProcessGetGlobalFdFromLocal(process, procData, localFd);
@@ -2577,7 +2585,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdOpenAt: {
-			ProcManLocalFd dirLocalFd=procData->regs[1];
+			ProcManLocalFd dirLocalFd=procManRegTo8(procData->regs[1]);
 			uint16_t pathAddr=procData->regs[2];
 			BytecodeWord mode=procData->regs[3]; // we use BytecodeWord type here instead of KernelFsFdMode in case value does not fit in 8 bits
 
@@ -2623,7 +2631,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdClose: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 
 			// Close file (and remove from fd table etc)
 			procManProcessCloseFile(process, procData, localFd);
@@ -2631,7 +2639,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdDirGetChildN: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 			BytecodeWord childNum=procData->regs[2];
 			uint16_t bufAddr=procData->regs[3];
 
@@ -2653,7 +2661,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdGetPath: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 			uint16_t bufAddr=procData->regs[2];
 
 			// Get global fd
@@ -2717,7 +2725,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdTryReadByte: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 
 			// Get global fd
 			KernelFsFd globalFd=procManProcessGetGlobalFdFromLocal(process, procData, localFd);
@@ -2784,7 +2792,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdReadLine: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 
 			// Get global fd
 			if (procManProcessGetGlobalFdFromLocal(process, procData, localFd)==KernelFsFdInvalid) {
@@ -2802,7 +2810,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdRead32: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 
 			// Get global fd
 			KernelFsFd globalFd=procManProcessGetGlobalFdFromLocal(process, procData, localFd);
@@ -2828,7 +2836,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdWrite32: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 
 			// Get global fd
 			KernelFsFd globalFd=procManProcessGetGlobalFdFromLocal(process, procData, localFd);
@@ -2990,7 +2998,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdTryWriteByte: {
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 			uint8_t value=procData->regs[2];
 
 			// Get global fd
@@ -3007,11 +3015,11 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdGetPathGlobal: {
-			KernelFsFd globalFd=procData->regs[1];
+			KernelFsFd globalFd=procManRegTo8(procData->regs[1]);
 			uint16_t bufAddr=procData->regs[2];
 
 			// Grab file path
-			if (kstrIsNull(kernelFsGetFilePath(globalFd))) {
+			if (globalFd>=KernelFsFdMax || kstrIsNull(kernelFsGetFilePath(globalFd))) {
 				procData->regs[0]=0;
 				return true;
 			}
@@ -3167,7 +3175,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 		case BytecodeSyscallIdIoctl: {
 			// Grab arguments
-			ProcManLocalFd localFd=procData->regs[1];
+			ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 			uint16_t command=procData->regs[2];
 			uint16_t data=procData->regs[3];
 
@@ -3586,7 +3594,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 		case BytecodeSyscallIdHwDeviceRegister: {
 			// Grab arguments
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			HwDeviceType type=(procData->regs[2]<=0xFF ? procData->regs[2] : 0xFF); // (enums are 8 bit on the Arduino, -fshort-enums, so do not let e.g. 0x104 become 4)
 			BytecodeWord pinsAddr=procData->regs[3];
 
@@ -3602,14 +3610,14 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceDeregister: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 
 			hwDeviceDeregister(id);
 
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceGetPins: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			BytecodeWord bufAddr=procData->regs[2];
 
 			uint8_t pins[HwDevicePinsMax];
@@ -3620,7 +3628,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceGetType: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 
 			procData->regs[0]=hwDeviceGetType(id);
 
@@ -3628,7 +3636,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 		case BytecodeSyscallIdHwDeviceSdCardReaderMount: {
 			// Grab arguments
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			uint16_t mountPointAddr=procData->regs[2];
 
 			char mountPoint[KernelFsPathMax];
@@ -3643,21 +3651,21 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceSdCardReaderUnmount: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 
 			hwDeviceSdCardReaderUnmount(id);
 
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceDht22GetTemperature: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 
 			procData->regs[0]=hwDeviceDht22GetTemperature(id);
 
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceDht22GetHumidity: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 
 			procData->regs[0]=hwDeviceDht22GetHumidity(id);
 
@@ -3665,7 +3673,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		} break;
 		case BytecodeSyscallIdHwDeviceKeypadMount: {
 			// Grab arguments
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			uint16_t mountPointAddr=procData->regs[2];
 
 			char mountPoint[KernelFsPathMax];
@@ -3680,14 +3688,14 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceKeypadUnmount: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 
 			hwDeviceKeypadUnmount(id);
 
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500Connect: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			BytecodeWord ssidAddr=procData->regs[2];
 			BytecodeWord passwordAddr=procData->regs[3];
 
@@ -3714,19 +3722,19 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500Disconnect: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			procData->regs[0]=hwDeviceWinc1500Disconnect(id);
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500GetStatus: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			procData->regs[0]=hwDeviceWinc1500GetStatus(id);
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500TcpOpen:
 		case BytecodeSyscallIdHwDeviceWinc1500UdpOpen:
 		case BytecodeSyscallIdHwDeviceWinc1500PingStart: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			BytecodeWord hostAddr=procData->regs[2];
 			uint16_t port=procData->regs[3];
 
@@ -3746,17 +3754,17 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500TcpListen: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			procData->regs[0]=hwDeviceWinc1500TcpListen(id, procData->regs[2]);
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500GetRssi: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			procData->regs[0]=(BytecodeWord)(int16_t)hwDeviceWinc1500GetRssi(id);
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500PingGetStatus: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			BytecodeWord bufAddr=procData->regs[2];
 
 			// Result buffer: IP address then 16 bit round trip time (big endian, as load16 reads it)
@@ -3772,17 +3780,17 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500SocketClose: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			procData->regs[0]=hwDeviceWinc1500SocketClose(id, procData->regs[2]);
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500SocketGetStatus: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			procData->regs[0]=hwDeviceWinc1500SocketGetStatus(id, procData->regs[2]);
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500GetIpAddr: {
-			HwDeviceId id=procData->regs[1];
+			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			BytecodeWord bufAddr=procData->regs[2];
 
 			uint8_t ip[4];
@@ -3995,7 +4003,7 @@ bool procManProcessExec(ProcManProcess *process, ProcManProcessProcData *procDat
 #define argv ((char *)procManScratchBuf256)
 
 	// Grab arg and write to log
-	uint8_t argc=procData->regs[1];
+	uint8_t argc=procManRegTo8(procData->regs[1]);
 	kernelLog(LogTypeInfo, logP("exec in %u - argc=%u\n"), procManGetPidFromProcess(process), argc);
 
 	if (argc<1) {
@@ -4036,8 +4044,8 @@ bool procManProcessExec2(ProcManProcess *process, ProcManProcessProcData *procDa
 
 #define argv ((char *)procManScratchBuf256)
 
-	uint8_t start=procData->regs[1];
-	uint8_t argc=procData->regs[2];
+	uint8_t start=procManRegTo8(procData->regs[1]);
+	uint8_t argc=procManRegTo8(procData->regs[2]);
 
 	// Invalid values given?
 	if (start>=procData->argc || argc<1) {
@@ -4419,7 +4427,7 @@ bool procManProcessReadCommon(ProcManProcess *process, ProcManProcessProcData *p
 	assert(procData!=NULL);
 
 	// Grab read parameters
-	ProcManLocalFd localFd=procData->regs[1];
+	ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 	uint16_t bufAddr=procData->regs[3];
 	BytecodeWord len=procData->regs[4];
 
@@ -4458,7 +4466,7 @@ bool procManProcessReadLine(ProcManProcess *process, ProcManProcessProcData *pro
 	assert(procData!=NULL);
 
 	// Grab parameters (fd, pointer to 32 bit offset, buffer and its size)
-	ProcManLocalFd localFd=procData->regs[1];
+	ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 	uint16_t offsetPtr=procData->regs[2];
 	uint16_t bufAddr=procData->regs[3];
 	uint16_t bufLen=procData->regs[4];
@@ -4563,7 +4571,7 @@ bool procManProcessWriteCommon(ProcManProcess *process, ProcManProcessProcData *
 	assert(procData!=NULL);
 
 	// Grab write parameters
-	ProcManLocalFd localFd=procData->regs[1];
+	ProcManLocalFd localFd=procManRegTo8(procData->regs[1]);
 	uint16_t bufAddr=procData->regs[3];
 	KernelFsFileOffset len=procData->regs[4];
 
