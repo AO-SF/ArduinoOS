@@ -13,12 +13,12 @@ requireend lib/std/str/strlen.s
 requireend lib/std/str/strtoint.s
 
 ; httpget slot url [-k] - fetches a web page over HTTP or HTTPS (TLS done by the module) using the ATWINC1500 WiFi module in the given HW device slot, printing its body
-; -k: for https, do not check the server's certificate
+; third argument (experiment): TLS flags as a number - 1 skips checking the certificate, 2 skips sending the host name (SNI)
 
 const BufSize 64
 const HostMax 63
 
-db usageStr 'usage: httpget slot url [-k]\n',0
+db usageStr 'usage: httpget slot url [tlsflags]\n',0
 db noDeviceStr 'no WiFi module registered in that slot (see hwreg)\n',0
 db badUrlStr 'bad URL (expected e.g. http://example.com/page)\n',0
 db httpsStr 'https://',0
@@ -95,7 +95,7 @@ skipneq r0 0
 jmp usage
 mov r4 r0
 
-; https? (-k as the third argument skips checking the certificate)
+; https? (the third argument gives the TLS flags)
 mov r0 0
 store8 tls r0
 store16 tlsFlags r0
@@ -107,7 +107,9 @@ pop16 r4
 
 skipneq r0 0
 jmp tlsArgDone
-mov r0 1
+push16 r4
+call strtoint ; (experiment: flags as a number - 1 skips the certificate check, 2 skips SNI)
+pop16 r4
 store16 tlsFlags r0
 label tlsArgDone
 push16 r4

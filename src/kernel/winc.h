@@ -98,6 +98,7 @@ int8_t wincGetRssi(const Winc *winc); // signal strength in dBm of the network w
 #define WincTlsFlagActive 0x01 // (these are the module's own SSL flags, sent in the connect request)
 #define WincTlsFlagNoVerify 0x02 // do not check the server's certificate
 #define WincTlsFlagNoTxCopy 0x20
+#define WincTlsFlagNoSni 0x80 // (ours, not sent to the module) do not send the host name (SNI)
 uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, uint8_t tlsFlags, uint8_t deviceNumberBase);
 // Listens for TCP connections on the given port, exposed as a character device file /dev/tcpN like wincSocketOpen.
 // Reading from the file waits for a connection, then gives a single byte: the device number M of the connection's file /dev/tcpM, which the reader should close with wincSocketClose when done.

@@ -67,7 +67,7 @@
 #define WincHifOpSocketAccept 0x43 // sent by the module when a listening socket gets a connection: address of the other end (as connect), listening socket, new socket (int8_t, negative on failure), 16 bit data offset
 #define WincHifOpSocketSendTo 0x47 // as send, but with the destination address filled in (UDP)
 #define WincHifOpSocketRecvFrom 0x48 // as recv (UDP) - the reply's address is the sender's
-#define WincHifOpSslConnect 0x4B // TLS versions of connect, send, recv and close - the same layouts, and the module sets the connect request's SSL flags (WincTlsFlag*)
+#define WincHifOpSslConnect 0x4B // TLS versions of connect, send, recv and close - the same layouts, and the module sets the connect request's SSL flags (WincTlsFlag*). Firmware 19.5.2 replies to them with the plain opcodes (seen for connect, send and recv)
 #define WincHifOpSslSend 0x4C // data at the offset given by the connect reply (less the HIF header), not WincSendDataOffset
 #define WincHifOpSslRecv 0x4D
 #define WincHifOpSslClose 0x4E
@@ -395,15 +395,17 @@ uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, ui
 
 	// TLS? Then tell the module to make it a TLS socket, and the server name to send (SNI - needed by servers with several names)
 	if (tls) {
+		bool sni=!(tlsFlags&WincTlsFlagNoSni);
+		tlsFlags&=~WincTlsFlagNoSni;
 		socket->tlsFlags=tlsFlags|WincTlsFlagNoTxCopy;
 		uint8_t create[4]={socket->moduleId, 0, 0, 0};
 		uint8_t opt[8]={socket->moduleId, WincSslOptSni, socket->sessionId&0xFF, socket->sessionId>>8, hostLen&0xFF, 0, 0, 0};
 		uint32_t addr;
-		if (!wincSocketSendSimple(winc, WincHifOpSslCreate, create, sizeof(create)) ||
+		if (!wincSocketSendSimple(winc, WincHifOpSslCreate, create, sizeof(create)) || (sni && (
 		    !wincSendBegin(winc, WincHifGroupIp, WincHifOpSslSetSockOpt, sizeof(opt)+WincHostMax+1, &addr) ||
 		    !wincWriteBlock(winc, addr+WincHifHeaderSize, opt, sizeof(opt)) ||
 		    !wincWriteBlock(winc, addr+WincHifHeaderSize+sizeof(opt), (const uint8_t *)host, (hostLen+1<2 ? 2 : hostLen+1)) ||
-		    !wincSendEnd(winc, addr)) {
+		    !wincSendEnd(winc, addr)))) {
 			kernelLog(LogTypeWarning, logP("winc: could not set up TLS socket\n"));
 			socket->state=WincSocketStateConnectNeeded; // (so close does not tell the module)
 			wincSocketClose(winc, index);
@@ -854,7 +856,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			if (len<4 || !wincReadBlock(winc, addr, data, 4))
 				break;
 			WincSocket *socket=wincSocketGetByModuleId(winc, data[0]);
-			if (socket==NULL || socket->state!=WincSocketStateConnecting || opcode!=(wincSocketIsTls(socket) ? WincHifOpSslConnect : (socket->kind==WincSocketKindTcp ? WincHifOpSocketConnect : WincHifOpSocketBind)))
+			if (socket==NULL || socket->state!=WincSocketStateConnecting || wincSocketIsOutgoing(socket)!=(opcode!=WincHifOpSocketBind)) // (firmware 19.5.2 answers a TLS connect with the plain connect opcode)
 				break;
 			if (wincSocketIsTls(socket)) {
 				socket->tlsDataOffset=((((uint16_t)data[3])<<8)|data[2])-WincHifHeaderSize;

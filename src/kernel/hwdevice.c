@@ -600,7 +600,7 @@ uint16_t hwDeviceWinc1500TcpOpen(HwDeviceId id, const char *host, uint16_t port)
 uint16_t hwDeviceWinc1500TlsOpen(HwDeviceId id, const char *host, uint16_t port, uint16_t flags) {
 	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
 		return 0xFFFF;
-	uint8_t number=wincSocketOpen(&hwDevices[id].d.winc1500, host, port, false, WincTlsFlagActive|((flags&1) ? WincTlsFlagNoVerify : 0), id*WincSocketsMax);
+	uint8_t number=wincSocketOpen(&hwDevices[id].d.winc1500, host, port, false, WincTlsFlagActive|((flags&1) ? WincTlsFlagNoVerify : 0)|((flags&2) ? WincTlsFlagNoSni : 0), id*WincSocketsMax);
 	return (number==WincSocketInvalid ? 0xFFFF : number);
 }
 
