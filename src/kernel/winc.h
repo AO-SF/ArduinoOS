@@ -94,7 +94,11 @@ int8_t wincGetRssi(const Winc *winc); // signal strength in dBm of the network w
 // Returns N, or WincSocketInvalid on failure (e.g. not online, no free sockets, bad host). Connecting continues in the background - until connected, reads and writes on the file wait.
 // Once the connection closes or fails, reads give end of file (use wincSocketGetStatus to tell these apart).
 // For UDP each write is sent as one datagram (of at most WincSendMax bytes), and reads give the data of each datagram received (from any address) in turn.
-uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, uint8_t deviceNumberBase);
+// tlsFlags: 0 for plain TCP (or UDP), or WincTlsFlagActive (optionally with WincTlsFlagNoVerify) for a TLS connection made by the module itself.
+#define WincTlsFlagActive 0x01 // (these are the module's own SSL flags, sent in the connect request)
+#define WincTlsFlagNoVerify 0x02 // do not check the server's certificate
+#define WincTlsFlagNoTxCopy 0x20
+uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, uint8_t tlsFlags, uint8_t deviceNumberBase);
 // Listens for TCP connections on the given port, exposed as a character device file /dev/tcpN like wincSocketOpen.
 // Reading from the file waits for a connection, then gives a single byte: the device number M of the connection's file /dev/tcpM, which the reader should close with wincSocketClose when done.
 uint8_t wincTcpListen(Winc *winc, uint16_t port, uint8_t deviceNumberBase);

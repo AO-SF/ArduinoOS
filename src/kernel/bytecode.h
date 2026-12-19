@@ -138,6 +138,7 @@ typedef enum {
 	BytecodeSyscallIdHwDeviceWinc1500GetRssi=M(7,19),
 	BytecodeSyscallIdHwDeviceWinc1500TcpListen=M(7,20),
 	BytecodeSyscallIdHwDeviceGetPins=M(7,21),
+	BytecodeSyscallIdHwDeviceWinc1500TlsOpen=M(7,22),
 	ByteCodeSyscallIdInt32Add16=M(8,0),
 	ByteCodeSyscallIdInt32Add32=M(8,1),
 	ByteCodeSyscallIdInt32Sub16=M(8,2),

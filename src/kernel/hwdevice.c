@@ -593,7 +593,14 @@ uint16_t hwDeviceWinc1500GetStatus(HwDeviceId id) {
 uint16_t hwDeviceWinc1500TcpOpen(HwDeviceId id, const char *host, uint16_t port) {
 	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
 		return 0xFFFF;
-	uint8_t number=wincSocketOpen(&hwDevices[id].d.winc1500, host, port, false, id*WincSocketsMax);
+	uint8_t number=wincSocketOpen(&hwDevices[id].d.winc1500, host, port, false, 0, id*WincSocketsMax);
+	return (number==WincSocketInvalid ? 0xFFFF : number);
+}
+
+uint16_t hwDeviceWinc1500TlsOpen(HwDeviceId id, const char *host, uint16_t port, uint16_t flags) {
+	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
+		return 0xFFFF;
+	uint8_t number=wincSocketOpen(&hwDevices[id].d.winc1500, host, port, false, WincTlsFlagActive|((flags&1) ? WincTlsFlagNoVerify : 0), id*WincSocketsMax);
 	return (number==WincSocketInvalid ? 0xFFFF : number);
 }
 
@@ -607,7 +614,7 @@ uint16_t hwDeviceWinc1500TcpListen(HwDeviceId id, uint16_t port) {
 uint16_t hwDeviceWinc1500UdpOpen(HwDeviceId id, const char *host, uint16_t port) {
 	if (id>=HwDeviceIdMax || hwDeviceGetType(id)!=HwDeviceTypeWinc1500)
 		return 0xFFFF;
-	uint8_t number=wincSocketOpen(&hwDevices[id].d.winc1500, host, port, true, id*WincSocketsMax);
+	uint8_t number=wincSocketOpen(&hwDevices[id].d.winc1500, host, port, true, 0, id*WincSocketsMax);
 	return (number==WincSocketInvalid ? 0xFFFF : number);
 }
 

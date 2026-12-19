@@ -1315,6 +1315,7 @@ bool processRunNextInstruction(Process *process) {
 						case BytecodeSyscallIdHwDeviceWinc1500TcpOpen:
 						case BytecodeSyscallIdHwDeviceWinc1500UdpOpen:
 						case BytecodeSyscallIdHwDeviceWinc1500TcpListen:
+						case BytecodeSyscallIdHwDeviceWinc1500TlsOpen:
 							process->regs[0]=0xFFFF;
 						break;
 						case ByteCodeSyscallIdInt32Add16: {

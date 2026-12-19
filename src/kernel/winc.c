@@ -67,6 +67,13 @@
 #define WincHifOpSocketAccept 0x43 // sent by the module when a listening socket gets a connection: address of the other end (as connect), listening socket, new socket (int8_t, negative on failure), 16 bit data offset
 #define WincHifOpSocketSendTo 0x47 // as send, but with the destination address filled in (UDP)
 #define WincHifOpSocketRecvFrom 0x48 // as recv (UDP) - the reply's address is the sender's
+#define WincHifOpSslConnect 0x4B // TLS versions of connect, send, recv and close - the same layouts, and the module sets the connect request's SSL flags (WincTlsFlag*)
+#define WincHifOpSslSend 0x4C // data at the offset given by the connect reply (less the HIF header), not WincSendDataOffset
+#define WincHifOpSslRecv 0x4D
+#define WincHifOpSslClose 0x4E
+#define WincHifOpSslCreate 0x50 // request: socket, 3 unused - makes the socket a TLS one (sent before connecting)
+#define WincHifOpSslSetSockOpt 0x51 // request: socket, option, 16 bit session id, 32 bit option length, 64 bytes value
+#define WincSslOptSni 2 // option: server name to send (the host name)
 #define WincHifOpPing 0x52 // request: IP address, 32 bit private value (returned in the reply), 16 bit count, TTL, unused; reply: IP address, private value, 32 bit round trip time (ms), 16 bit success count, 16 bit fail count, error (WincPingError), 3 unused
 #define WincSendDataOffset 80 // offset of the data in a send request's payload (TCP - leaving room for the module to add headers)
 #define WincSendToDataOffset 68 // as WincSendDataOffset but for sendto (UDP, which has smaller headers)
@@ -87,6 +94,7 @@ typedef enum {
 	WincSocketKindUdp,
 	WincSocketKindListener, // listening for connections - reading its file gives the device numbers of accepted connections
 	WincSocketKindAccepted, // connection made to a listener
+	WincSocketKindTls, // connection we made, over TLS (done by the module)
 } WincSocketKind;
 #define WincUdpLocalPortBase 49152 // first port of the range we bind UDP sockets to (ephemeral ports)
 #define WincPingTtl 64
@@ -107,6 +115,8 @@ typedef struct {
 	uint8_t moduleId; // the module's number for the socket (TCP 0-6, UDP 7-10)
 	uint8_t sendsPending; // send requests not yet replied to
 	uint8_t listener; // for accepted sockets not yet taken by reading the listener's file, the listener's index, otherwise WincSocketInvalid
+	uint8_t tlsFlags; // WincTlsFlag* for TLS sockets
+	uint16_t tlsDataOffset; // for TLS sockets, where send requests' data goes (from the connect reply)
 	Winc *winc;
 } WincSocket;
 
@@ -159,6 +169,8 @@ uint8_t wincSocketPickModuleId(const Winc *winc, bool udp); // returns a module 
 WincSocket *wincSocketNew(Winc *winc, uint8_t kind, uint8_t moduleId, uint8_t deviceNumberBase); // finds a free socket and adds its device file, picking a module id if moduleId is WincSocketInvalid, returns NULL on failure
 WincSocket *wincSocketListenerFindAccepted(const Winc *winc, uint8_t listenerIndex); // returns an accepted connection waiting to be taken from the given listener, or NULL
 static inline bool wincSocketIsUdp(const WincSocket *socket) { return socket->kind==WincSocketKindUdp; }
+static inline bool wincSocketIsTls(const WincSocket *socket) { return socket->kind==WincSocketKindTls; }
+static inline bool wincSocketIsOutgoing(const WincSocket *socket) { return socket->kind==WincSocketKindTcp || socket->kind==WincSocketKindTls; } // connection we made (connect request rather than bind)
 bool wincSocketsAlloc(Winc *winc); // allocates the socket table (also used for pings) if needed, returns false on failure
 bool wincDnsBusy(const Winc *winc); // true if a DNS lookup is in progress (we only track one at a time)
 bool wincPingSend(Winc *winc); // sends a ping request to sockets->pingIp, setting the state to waiting
@@ -345,7 +357,7 @@ void wincTick(Winc *winc) {
 	wincSocketsUpdate(winc);
 }
 
-uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, uint8_t deviceNumberBase) {
+uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, uint8_t tlsFlags, uint8_t deviceNumberBase) {
 	assert(winc!=NULL);
 	assert(host!=NULL);
 
@@ -374,11 +386,30 @@ uint8_t wincSocketOpen(Winc *winc, const char *host, uint16_t port, bool udp, ui
 	}
 
 	// Find a free socket and add its device file
-	WincSocket *socket=wincSocketNew(winc, (udp ? WincSocketKindUdp : WincSocketKindTcp), WincSocketInvalid, deviceNumberBase);
+	bool tls=(!udp && tlsFlags!=0);
+	WincSocket *socket=wincSocketNew(winc, (udp ? WincSocketKindUdp : (tls ? WincSocketKindTls : WincSocketKindTcp)), WincSocketInvalid, deviceNumberBase);
 	if (socket==NULL)
 		return WincSocketInvalid;
 	uint8_t index=socket-sockets->sockets;
 	socket->port=port;
+
+	// TLS? Then tell the module to make it a TLS socket, and the server name to send (SNI - needed by servers with several names)
+	if (tls) {
+		socket->tlsFlags=tlsFlags|WincTlsFlagNoTxCopy;
+		uint8_t create[4]={socket->moduleId, 0, 0, 0};
+		uint8_t opt[8]={socket->moduleId, WincSslOptSni, socket->sessionId&0xFF, socket->sessionId>>8, hostLen&0xFF, 0, 0, 0};
+		uint32_t addr;
+		if (!wincSocketSendSimple(winc, WincHifOpSslCreate, create, sizeof(create)) ||
+		    !wincSendBegin(winc, WincHifGroupIp, WincHifOpSslSetSockOpt, sizeof(opt)+WincHostMax+1, &addr) ||
+		    !wincWriteBlock(winc, addr+WincHifHeaderSize, opt, sizeof(opt)) ||
+		    !wincWriteBlock(winc, addr+WincHifHeaderSize+sizeof(opt), (const uint8_t *)host, (hostLen+1<2 ? 2 : hostLen+1)) ||
+		    !wincSendEnd(winc, addr)) {
+			kernelLog(LogTypeWarning, logP("winc: could not set up TLS socket\n"));
+			socket->state=WincSocketStateConnectNeeded; // (so close does not tell the module)
+			wincSocketClose(winc, index);
+			return WincSocketInvalid;
+		}
+	}
 
 	// Have IP address already, or need DNS lookup?
 	if (isIp) {
@@ -445,7 +476,7 @@ bool wincSocketClose(Winc *winc, uint8_t index) {
 	// Tell module (unless it never knew about the socket)
 	if (socket->state!=WincSocketStateResolving && socket->state!=WincSocketStateConnectNeeded) {
 		uint8_t payload[4]={socket->moduleId, 0, socket->sessionId&0xFF, socket->sessionId>>8};
-		wincSocketSendSimple(winc, WincHifOpSocketClose, payload, sizeof(payload));
+		wincSocketSendSimple(winc, (wincSocketIsTls(socket) ? WincHifOpSslClose : WincHifOpSocketClose), payload, sizeof(payload));
 	}
 
 	// Remove device file and mark as free
@@ -817,13 +848,18 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			}
 		} break;
 		case WincHifOpSocketConnect:
+		case WincHifOpSslConnect:
 		case WincHifOpSocketBind: {
-			// Both replies start with the socket then the status (an error code, or 0 on success)
+			// All three replies start with the socket then the status (an error code, or 0 on success) - connect's then give the data offset for sends
 			if (len<4 || !wincReadBlock(winc, addr, data, 4))
 				break;
 			WincSocket *socket=wincSocketGetByModuleId(winc, data[0]);
-			if (socket==NULL || socket->state!=WincSocketStateConnecting || (socket->kind==WincSocketKindTcp)!=(opcode==WincHifOpSocketConnect))
+			if (socket==NULL || socket->state!=WincSocketStateConnecting || opcode!=(wincSocketIsTls(socket) ? WincHifOpSslConnect : (socket->kind==WincSocketKindTcp ? WincHifOpSocketConnect : WincHifOpSocketBind)))
 				break;
+			if (wincSocketIsTls(socket)) {
+				socket->tlsDataOffset=((((uint16_t)data[3])<<8)|data[2])-WincHifHeaderSize;
+				kernelLog(LogTypeInfo, logP("winc: TLS connect status %i, data offset %u\n"), (int8_t)data[1], socket->tlsDataOffset);
+			}
 			uint8_t index=socket-sockets->sockets;
 			if (data[1]==0 && socket->kind==WincSocketKindListener) {
 				// Bound - now listen (the listen reply is handled below)
@@ -890,6 +926,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			}
 		} break;
 		case WincHifOpSocketRecv:
+		case WincHifOpSslRecv:
 		case WincHifOpSocketRecvFrom: {
 			if (len<16 || !wincReadBlock(winc, addr, data, 16))
 				break;
@@ -917,6 +954,7 @@ bool wincHandleSocketMessage(Winc *winc, uint8_t opcode, uint32_t addr, uint16_t
 			}
 		} break;
 		case WincHifOpSocketSend:
+		case WincHifOpSslSend:
 		case WincHifOpSocketSendTo: {
 			// Reply: socket, unused, 16 bit sent bytes (or negative error), 16 bit session id
 			if (len<6 || !wincReadBlock(winc, addr, data, 6))
@@ -970,20 +1008,20 @@ void wincSocketsUpdate(Winc *winc) {
 		bool udp=wincSocketIsUdp(socket);
 		if (socket->state==WincSocketStateConnectNeeded) {
 			// Send connect request for TCP, or bind for listeners (to the port given) and UDP (to a local port picked from the ephemeral range using the session id, so it differs from recent sockets)
-			uint8_t payload[12]={2, 0, socket->port>>8, socket->port&0xFF, socket->ip[0], socket->ip[1], socket->ip[2], socket->ip[3], moduleId, 0, socket->sessionId&0xFF, socket->sessionId>>8};
+			uint8_t payload[12]={2, 0, socket->port>>8, socket->port&0xFF, socket->ip[0], socket->ip[1], socket->ip[2], socket->ip[3], moduleId, socket->tlsFlags, socket->sessionId&0xFF, socket->sessionId>>8};
 			if (udp) {
 				uint16_t localPort=WincUdpLocalPortBase+(socket->sessionId&0x3FFF);
 				payload[2]=localPort>>8;
 				payload[3]=localPort&0xFF;
 			}
-			if (socket->kind!=WincSocketKindTcp)
+			if (!wincSocketIsOutgoing(socket))
 				memset(payload+4, 0, 4); // any local address
-			if (wincSocketSendSimple(winc, (socket->kind==WincSocketKindTcp ? WincHifOpSocketConnect : WincHifOpSocketBind), payload, sizeof(payload)))
+			if (wincSocketSendSimple(winc, (wincSocketIsTls(socket) ? WincHifOpSslConnect : (socket->kind==WincSocketKindTcp ? WincHifOpSocketConnect : WincHifOpSocketBind)), payload, sizeof(payload)))
 				socket->state=WincSocketStateConnecting;
 		} else if (socket->state==WincSocketStateConnected && socket->kind!=WincSocketKindListener && !socket->recvPending && socket->rxRemaining==0) {
 			// Ask for more data (with no timeout)
 			uint8_t payload[8]={0xFF, 0xFF, 0xFF, 0xFF, moduleId, 0, socket->sessionId&0xFF, socket->sessionId>>8};
-			if (wincSocketSendSimple(winc, (udp ? WincHifOpSocketRecvFrom : WincHifOpSocketRecv), payload, sizeof(payload)))
+			if (wincSocketSendSimple(winc, (udp ? WincHifOpSocketRecvFrom : (wincSocketIsTls(socket) ? WincHifOpSslRecv : WincHifOpSocketRecv)), payload, sizeof(payload)))
 				socket->recvPending=1;
 		}
 	}
@@ -1221,8 +1259,9 @@ uint32_t wincSocketFsFunctor(KernelFsDeviceFunctorType type, void *userData, uin
 			// Send request: header, then data at offset 80 (data must be written at least 2 bytes at a time)
 			uint32_t msgAddr;
 			bool udp=wincSocketIsUdp(socket);
-			uint8_t dataOffset=(udp ? WincSendToDataOffset : WincSendDataOffset);
-			if (!wincSendBegin(winc, WincHifGroupIp, (udp ? WincHifOpSocketSendTo : WincHifOpSocketSend)|WincHifOpDataFlag, dataOffset+len, &msgAddr))
+			bool tls=wincSocketIsTls(socket);
+			uint16_t dataOffset=(udp ? WincSendToDataOffset : (tls ? socket->tlsDataOffset : WincSendDataOffset));
+			if (!wincSendBegin(winc, WincHifGroupIp, (udp ? WincHifOpSocketSendTo : (tls ? WincHifOpSslSend : WincHifOpSocketSend))|WincHifOpDataFlag, dataOffset+len, &msgAddr))
 				return 0;
 			uint32_t payloadAddr=msgAddr+WincHifHeaderSize;
 			uint8_t header[16]={socket->moduleId, 0, len&0xFF, len>>8, 2, 0, socket->port>>8, socket->port&0xFF, socket->ip[0], socket->ip[1], socket->ip[2], socket->ip[3], socket->sessionId&0xFF, socket->sessionId>>8, 0, 0}; // destination address for sendto (UDP)

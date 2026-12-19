@@ -12,16 +12,16 @@ requireend lib/std/str/strcpy.s
 requireend lib/std/str/strlen.s
 requireend lib/std/str/strtoint.s
 
-; httpget slot url - fetches a web page over HTTP using the ATWINC1500 WiFi module in the given HW device slot, printing its body
+; httpget slot url [-k] - fetches a web page over HTTP or HTTPS (TLS done by the module) using the ATWINC1500 WiFi module in the given HW device slot, printing its body
+; -k: for https, do not check the server's certificate
 
 const BufSize 64
 const HostMax 63
 
-db usageStr 'usage: httpget slot url\n',0
+db usageStr 'usage: httpget slot url [-k]\n',0
 db noDeviceStr 'no WiFi module registered in that slot (see hwreg)\n',0
 db badUrlStr 'bad URL (expected e.g. http://example.com/page)\n',0
 db httpsStr 'https://',0
-db httpsUnsupportedStr 'https is not supported\n',0
 db httpStr 'http://',0
 db rootPathStr '/',0
 db reqStr0 'GET ',0
@@ -36,6 +36,8 @@ db statusStr 'server returned status ',0
 db badResponseStr 'bad response from server\n',0
 
 ab slot 1
+ab tls 1 ; 1 for https
+aw tlsFlags 1 ; flags for the TLS open syscall (1 to skip checking the certificate)
 aw sockNum 1
 ab fd 1
 aw port 1
@@ -93,7 +95,21 @@ skipneq r0 0
 jmp usage
 mov r4 r0
 
-; https is not supported
+; https? (-k as the third argument skips checking the certificate)
+mov r0 0
+store8 tls r0
+store16 tlsFlags r0
+push16 r4
+mov r0 SyscallIdArgvN
+mov r1 3
+syscall
+pop16 r4
+
+skipneq r0 0
+jmp tlsArgDone
+mov r0 1
+store16 tlsFlags r0
+label tlsArgDone
 push16 r4
 mov r0 r4
 mov r1 httpsStr
@@ -101,8 +117,12 @@ mov r2 8
 call memcmp
 pop16 r4
 
-skipneq r0 0
-jmp httpsUnsupported
+skipeq r0 0
+jmp notHttps
+mov r0 1
+store8 tls r0
+inc8 r4
+label notHttps
 
 ; Skip optional http://
 push16 r4
@@ -146,8 +166,12 @@ mov r1 host
 skipneq r3 r1
 jmp badUrl ; empty host
 
-; Port (default 80)
+; Port (default 80, or 443 for https)
 mov r2 80
+load8 r0 tls
+
+skipeq r0 0
+mov r2 443
 store16 port r2
 load8 r0 r4
 
@@ -209,9 +233,14 @@ call strcat
 
 ; Open connection
 mov r0 SyscallIdHwDeviceWinc1500TcpOpen
+load8 r1 tls
+
+skipeq r1 0
+mov r0 SyscallIdHwDeviceWinc1500TlsOpen
 load8 r1 slot
 mov r2 host
 load16 r3 port
+load16 r4 tlsFlags
 syscall
 store16 sockNum r0
 mov r1 65535
@@ -416,12 +445,6 @@ call exit
 
 label openFailed
 mov r0 openFailedStr
-call puts0
-mov r0 1
-call exit
-
-label httpsUnsupported
-mov r0 httpsUnsupportedStr
 call puts0
 mov r0 1
 call exit

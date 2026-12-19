@@ -3828,6 +3828,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			return true;
 		} break;
 		case BytecodeSyscallIdHwDeviceWinc1500TcpOpen:
+		case BytecodeSyscallIdHwDeviceWinc1500TlsOpen:
 		case BytecodeSyscallIdHwDeviceWinc1500UdpOpen:
 		case BytecodeSyscallIdHwDeviceWinc1500PingStart: {
 			HwDeviceId id=procManRegTo8(procData->regs[1]);
@@ -3845,6 +3846,8 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				procData->regs[0]=hwDeviceWinc1500PingStart(id, host);
 			else if (syscallId==BytecodeSyscallIdHwDeviceWinc1500UdpOpen)
 				procData->regs[0]=hwDeviceWinc1500UdpOpen(id, host, port);
+			else if (syscallId==BytecodeSyscallIdHwDeviceWinc1500TlsOpen)
+				procData->regs[0]=hwDeviceWinc1500TlsOpen(id, host, port, procData->regs[4]);
 			else
 				procData->regs[0]=hwDeviceWinc1500TcpOpen(id, host, port);
 			return true;
