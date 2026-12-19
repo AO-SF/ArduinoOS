@@ -85,6 +85,14 @@ void bytecodeInstructionParse(BytecodeInstructionInfo *info, BytecodeInstruction
 				info->type=BytecodeInstructionTypeMisc;
 				info->d.misc.type=BytecodeInstructionMiscTypeSyscallId;
 				info->d.misc.d.syscallId=((((uint16_t)(instruction[1]&0x3F))<<8)|instruction[2]);
+			} else if (type==13) {
+				// Load8 with an offset (110010 11.01dddaaa.sooooooo, s=step, signed 7 bit offset) - uses the slot of extra, which has no immediate form
+				info->type=BytecodeInstructionTypeMisc;
+				info->d.misc.type=BytecodeInstructionMiscTypeLoad8Offset;
+				info->d.misc.d.load8Offset.destReg=((instruction[1]>>3)&7);
+				info->d.misc.d.load8Offset.addrReg=(instruction[1]&7);
+				info->d.misc.d.load8Offset.offset=((int8_t)(instruction[2]<<1))>>1;
+				info->d.misc.d.load8Offset.step=((instruction[2]&0x80)!=0);
 			} else if (bytecodeInstructionAluTypeHasImmediateForm(type)) {
 				info->type=BytecodeInstructionTypeAlu;
 				info->d.alu.type=type;
@@ -189,6 +197,15 @@ void bytecodeInstructionCreateMiscBranchBitClear(BytecodeInstruction3Byte instru
 	instruction[0]=0xC8;
 	instruction[1]=(0x40|(reg<<3)|bit);
 	instruction[2]=(uint8_t)offset;
+}
+
+void bytecodeInstructionCreateMiscLoad8Offset(BytecodeInstruction3Byte instruction, BytecodeRegister destReg, BytecodeRegister addrReg, int8_t offset, bool step) {
+	assert(destReg<BytecodeRegisterNB && addrReg<BytecodeRegisterNB);
+	assert(offset>=BytecodeLoad8OffsetMin && offset<=BytecodeLoad8OffsetMax);
+
+	instruction[0]=0xCB;
+	instruction[1]=(0x40|(destReg<<3)|addrReg);
+	instruction[2]=((((uint8_t)offset)&0x7F)|(step ? 0x80 : 0));
 }
 
 void bytecodeInstructionCreateMiscSyscallId(BytecodeInstruction3Byte instruction, uint16_t id) {

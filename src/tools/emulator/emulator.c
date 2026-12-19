@@ -1720,6 +1720,14 @@ bool processRunNextInstruction(Process *process) {
 					if (infoInstructions)
 						printf("Info: branch if r%u bit %u clear (%s), offset %i\n", info.d.misc.d.branch.reg, info.d.misc.d.branch.bit, (taken ? "taken" : "not taken"), info.d.misc.d.branch.offset);
 				} break;
+				case BytecodeInstructionMiscTypeLoad8Offset: {
+					BytecodeWord addr=process->regs[info.d.misc.d.load8Offset.addrReg]+info.d.misc.d.load8Offset.offset;
+					if (info.d.misc.d.load8Offset.step)
+						process->regs[info.d.misc.d.load8Offset.addrReg]=addr;
+					process->regs[info.d.misc.d.load8Offset.destReg]=process->memory[addr];
+					if (infoInstructions)
+						printf("Info: r%i=*%u (offset %i%s) (=%u)\n", info.d.misc.d.load8Offset.destReg, addr, info.d.misc.d.load8Offset.offset, (info.d.misc.d.load8Offset.step ? ", step" : ""), process->regs[info.d.misc.d.load8Offset.destReg]);
+				} break;
 				case BytecodeInstructionMiscTypeCallRel: {
 					BytecodeWord ip=process->regs[BytecodeRegisterIP];
 					BytecodeWord sp=process->regs[BytecodeRegisterSP];
@@ -1827,6 +1835,7 @@ uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionI
 				case BytecodeInstructionMiscTypeStore8Abs: return 8300;
 				case BytecodeInstructionMiscTypeStore16Abs: return 10400;
 				case BytecodeInstructionMiscTypeCallRel: return 11500;
+				case BytecodeInstructionMiscTypeLoad8Offset: return 12000; // (board: 11.2 us from RAM, 11.6 from flash, scaled as for load8)
 				case BytecodeInstructionMiscTypeBranchBitClear: return 8100;
 				case BytecodeInstructionMiscTypeSyscallId: return 34800;
 				default: return AluNs;

@@ -1739,6 +1739,23 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 				}
 			}
 		}
+		if (byte0==0xCB && (byte1&0xC0)==0x40) {
+			// Load8 with an offset (see bytecodeInstructionParse; ALU immediate type 13)
+			uint8_t addrReg=(byte1&7);
+			int8_t offset=byte2;
+			if (!(byte2&0x40)) // sign extend the 7 bit offset (not a shift, as AVR shifts a bit at a time)
+				offset&=0x7F;
+			else
+				offset|=0x80;
+			BytecodeWord addr=regs[addrReg]+offset;
+			uint8_t value;
+			if (!procManProcessFastRead(process, procData, prefetchData, addr, &value, 1))
+				return ProcManFastResultNotHandled;
+			if (byte2&0x80) // step: the address register keeps the address
+				regs[addrReg]=addr;
+			regs[(byte1>>3)&7]=value;
+			return ProcManFastResultDone;
+		}
 		if (byte0>=0xC8) {
 			// ALU immediate - opB is a constant
 			type=(byte1>>6);
@@ -1767,7 +1784,7 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 					regs[BytecodeRegisterIP]+=(int8_t)byte2;
 				return ProcManFastResultDone;
 			}
-			if ((type&0xE)==12) // 12 (syscall with id) or 13 (illegal) - see bytecodeInstructionAluTypeHasImmediateForm (types 0 and 1 are handled above; not a shift of a mask, as AVR shifts a bit at a time)
+			if (type==12) // syscall with id - see bytecodeInstructionAluTypeHasImmediateForm (types 0 and 1 are handled above, 13 before them)
 				return ProcManFastResultNotHandled;
 			destReg=((byte1>>3)&7);
 			opAReg=(byte1&7);
@@ -2283,6 +2300,18 @@ bool procManProcessExecInstructionMisc(ProcManProcess *process, ProcManProcessPr
 			procData->regs[info->d.misc.d.set16.destReg]=info->d.misc.d.set16.value;
 			return true;
 		break;
+		case BytecodeInstructionMiscTypeLoad8Offset: {
+			BytecodeWord addr=procData->regs[info->d.misc.d.load8Offset.addrReg]+info->d.misc.d.load8Offset.offset;
+			uint8_t value;
+			if (!procManProcessMemoryReadByte(process, procData, addr, &value)) {
+				procManLogKilling(process, logP("load8 (offset) instruction failed"));
+				return false;
+			}
+			if (info->d.misc.d.load8Offset.step)
+				procData->regs[info->d.misc.d.load8Offset.addrReg]=addr;
+			procData->regs[info->d.misc.d.load8Offset.destReg]=value;
+			return true;
+		}
 		case BytecodeInstructionMiscTypeLoad8Abs: {
 			uint8_t value;
 			if (!procManProcessMemoryReadByte(process, procData, info->d.misc.d.abs.addr, &value)) {

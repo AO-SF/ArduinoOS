@@ -294,12 +294,16 @@ typedef enum {
 	BytecodeInstructionMiscTypeStore16Abs, // *addr=reg, 16 bit store
 	BytecodeInstructionMiscTypeBranchBitClear, // branch: if bit 'bit' of register 'reg' is clear, adds a signed 8 bit offset to the instruction pointer (r7), so jumps -128 to +127 bytes from the next instruction. The fused form of a skip followed by a jmp, e.g. 'skipeq r0' + 'jmp label'
 	BytecodeInstructionMiscTypeSyscallId, // r0=id then syscall, for ids up to BytecodeSyscallIdMax14 (the fused form of 'mov r0 id' + 'syscall')
+	BytecodeInstructionMiscTypeLoad8Offset, // destReg=*(addrReg+offset), 8 bit load with a signed 7 bit offset (-64 to 63) - or, if 'step' is set, addrReg+=offset first then destReg=*addrReg
 	BytecodeInstructionMiscTypeCallRel, // relative call: pushes the return address (the next instruction's) onto the stack (r6), then adds a signed 14 bit offset to the instruction pointer (r7), so it reaches -8192 to +8191 bytes from the next instruction. Unlike call through a register it does not change r5
 } BytecodeInstructionMiscType;
 
 #define BytecodeBranchOffsetMin (-128)
 #define BytecodeBranchOffsetMax 127
 #define BytecodeSyscallIdMax14 0x3FFF // largest id the 3 byte syscall-with-id instruction can hold
+
+#define BytecodeLoad8OffsetMin (-64)
+#define BytecodeLoad8OffsetMax 63
 
 #define BytecodeCallRelOffsetMin (-8192)
 #define BytecodeCallRelOffsetMax 8191
@@ -332,6 +336,11 @@ typedef struct {
 			int8_t offset; // relative to the address of the next instruction
 		} branch; // for BranchBitClear
 		uint16_t syscallId; // for SyscallId
+		struct {
+			BytecodeRegister destReg, addrReg;
+			int8_t offset;
+			bool step;
+		} load8Offset; // for Load8Offset
 	} d;
 } BytecodeInstructionMiscInfo;
 
@@ -360,6 +369,7 @@ BytecodeInstruction2Byte bytecodeInstructionCreateMiscSet8(BytecodeRegister dest
 void bytecodeInstructionCreateMiscSet16(BytecodeInstruction3Byte instruction, BytecodeRegister destReg, uint16_t value);
 bool bytecodeInstructionAluTypeHasImmediateForm(BytecodeInstructionAluType type); // add, sub, mul, div, xor, or, and, cmp, cmps, shl, shr and skipcmp
 void bytecodeInstructionCreateAluImmediate(BytecodeInstruction3Byte instruction, BytecodeInstructionAluType type, BytecodeRegister destReg, BytecodeRegister opAReg, uint8_t value); // dest=opA OP value, type must have an immediate form
+void bytecodeInstructionCreateMiscLoad8Offset(BytecodeInstruction3Byte instruction, BytecodeRegister destReg, BytecodeRegister addrReg, int8_t offset, bool step); // offset BytecodeLoad8OffsetMin to BytecodeLoad8OffsetMax
 void bytecodeInstructionCreateMiscBranchBitClear(BytecodeInstruction3Byte instruction, BytecodeRegister reg, uint8_t bit, int8_t offset); // bit<8
 void bytecodeInstructionCreateMiscSyscallId(BytecodeInstruction3Byte instruction, uint16_t id); // id<=BytecodeSyscallIdMax14
 void bytecodeInstructionCreateMiscCallRel(BytecodeInstruction3Byte instruction, int16_t offset); // offset (from the next instruction) must be in BytecodeCallRelOffsetMin to BytecodeCallRelOffsetMax

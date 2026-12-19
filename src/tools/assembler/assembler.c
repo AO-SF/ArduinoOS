@@ -312,6 +312,8 @@ typedef struct {
 
 typedef struct {
 	const char *dest, *src;
+	const char *offset; // NULL unless 'load8 dest src offset' or 'load8step dest src offset' (src then a register)
+	bool step; // load8step: src+=offset, then dest=*src
 } AssemblerInstructionLoad8;
 
 typedef struct {
@@ -1342,7 +1344,7 @@ bool assemblerProgramParseLines(AssemblerProgram *program) {
 			instruction->type=AssemblerInstructionTypeStore8;
 			instruction->d.store8.dest=dest;
 			instruction->d.store8.src=src;
-		} else if (strcmp(first, "load8")==0) {
+		} else if (strcmp(first, "load8")==0 || strcmp(first, "load8step")==0) {
 			char *dest=strtok_r(NULL, " ", &savePtr);
 			if (dest==NULL) {
 				printf("error - expected dest register after '%s' (%s:%u '%s')\n", first, assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
@@ -1361,6 +1363,14 @@ bool assemblerProgramParseLines(AssemblerProgram *program) {
 			instruction->type=AssemblerInstructionTypeLoad8;
 			instruction->d.load8.dest=dest;
 			instruction->d.load8.src=src;
+			instruction->d.load8.offset=strtok_r(NULL, " ", &savePtr);
+			if (instruction->d.load8.offset!=NULL && instruction->d.load8.offset[0]==';')
+				instruction->d.load8.offset=NULL; // a comment
+			instruction->d.load8.step=(strcmp(first, "load8step")==0);
+			if (instruction->d.load8.step && instruction->d.load8.offset==NULL) {
+				printf("error - expected offset after '%s' (%s:%u '%s')\n", src, assemblerLine->file, assemblerLine->lineNum, assemblerLine->original);
+				return false;
+			}
 		} else if (strcmp(first, "xchg8")==0) {
 			char *addrReg=strtok_r(NULL, " ", &savePtr);
 			if (addrReg==NULL) {
@@ -1714,7 +1724,7 @@ bool assemblerProgramCalculateInitialMachineCodeLengths(AssemblerProgram *progra
 				instruction->machineCodeInstructions=1;
 			break;
 			case AssemblerInstructionTypeLoad8:
-				instruction->machineCodeLen=(assemblerRegisterFromStr(instruction->d.load8.src)==BytecodeRegisterNB ? 3 : 1); // 3 bytes if loading from an absolute address
+				instruction->machineCodeLen=(assemblerRegisterFromStr(instruction->d.load8.src)==BytecodeRegisterNB || instruction->d.load8.offset!=NULL ? 3 : 1); // 3 bytes if loading from an absolute address, or with an offset
 				instruction->machineCodeInstructions=1;
 			break;
 			case AssemblerInstructionTypeXchg8:
@@ -2279,7 +2289,7 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 			} break;
 			case AssemblerInstructionTypeLoad8: {
 				// Absolute address form?
-				if (assemblerRegisterFromStr(instruction->d.load8.src)==BytecodeRegisterNB) {
+				if (assemblerRegisterFromStr(instruction->d.load8.src)==BytecodeRegisterNB && instruction->d.load8.offset==NULL) {
 					if (!assemblerGenerateAbs(program, instruction, line, BytecodeInstructionMiscTypeLoad8Abs, instruction->d.load8.dest, instruction->d.load8.src))
 						return false;
 					break;
@@ -2296,6 +2306,25 @@ bool assemblerProgramGenerateMachineCode(AssemblerProgram *program, bool *change
 				if (srcReg==BytecodeRegisterNB) {
 					printf("error - expected register (r0-r7) as src address, instead got '%s' (%s:%u '%s')\n", instruction->d.load8.src, line->file, line->lineNum, line->original);
 					return false;
+				}
+
+				// Offset form?
+				if (instruction->d.load8.offset!=NULL) {
+					const char *offsetStr=instruction->d.load8.offset;
+					bool negative=(offsetStr[0]=='-');
+					int offset;
+					if (!assemblerResolveValue(program, offsetStr+(negative || offsetStr[0]=='+'), &offset)) {
+						printf("error - bad offset '%s' (%s:%u '%s')\n", offsetStr, line->file, line->lineNum, line->original);
+						return false;
+					}
+					if (negative)
+						offset=-offset;
+					if (offset<BytecodeLoad8OffsetMin || offset>BytecodeLoad8OffsetMax) {
+						printf("error - offset must be %i to %i, instead got %i (%s:%u '%s')\n", BytecodeLoad8OffsetMin, BytecodeLoad8OffsetMax, offset, line->file, line->lineNum, line->original);
+						return false;
+					}
+					bytecodeInstructionCreateMiscLoad8Offset(instruction->machineCode, destReg, srcReg, offset, instruction->d.load8.step);
+					break;
 				}
 
 				// Create instruction

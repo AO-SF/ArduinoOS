@@ -221,6 +221,12 @@ int main(int argc, char **argv) {
 					case BytecodeInstructionMiscTypeSyscallId:
 						disassemblerPrint(addr, instruction, "r0=%u, syscall", info.d.misc.d.syscallId);
 					break;
+					case BytecodeInstructionMiscTypeLoad8Offset:
+						if (info.d.misc.d.load8Offset.step)
+							disassemblerPrint(addr, instruction, "r%u+=%i, r%u=*r%u", info.d.misc.d.load8Offset.addrReg, info.d.misc.d.load8Offset.offset, info.d.misc.d.load8Offset.destReg, info.d.misc.d.load8Offset.addrReg);
+						else
+							disassemblerPrint(addr, instruction, "r%u=*(r%u%+i)", info.d.misc.d.load8Offset.destReg, info.d.misc.d.load8Offset.addrReg, info.d.misc.d.load8Offset.offset);
+					break;
 					case BytecodeInstructionMiscTypeCallRel:
 						disassemblerPrint(addr, instruction, "call %u (relative %+i)", (uint16_t)(addr+3+info.d.misc.d.callRelOffset), info.d.misc.d.callRelOffset);
 					break;
