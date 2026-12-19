@@ -28,7 +28,8 @@
 
 #define procManProcessInstructionCounterMax (65500u) // largest 16 bit unsigned number, less a small safety margin
 #define procManProcessInstructionsPerTick 160 // generally a higher value causes faster execution, but decreased responsiveness if many processes running
-#define procManTicksPerInstructionCounterReset (procManProcessInstructionCounterMax/procManProcessInstructionsPerTick)
+#define procManProcessRoundsPerTickAlone 4 // a process which is the only active one runs up to this many rounds of procManProcessInstructionsPerTick per tick (~7 ms on the Arduino), as each tick's overhead (tty, hardware devices, looking at every process, loading and storing its proc data) was ~13% of a CPU bound program's time - it drops back to one round once it does anything not handled by the fast path (e.g. a syscall, which may wake another process)
+#define procManTicksPerInstructionCounterReset (procManProcessInstructionCounterMax/(procManProcessInstructionsPerTick*procManProcessRoundsPerTickAlone))
 
 #define ProcManSignalHandlerInvalid 0
 
@@ -138,6 +139,7 @@ STATICASSERT(ProcManPidMax<=0xFF && ProcManMaxFds<=0xFF && KernelFsFdMax<=0xFF);
 typedef struct {
 	ProcManProcess processes[ProcManPidMax];
 	uint16_t ticksSinceLastInstructionCounterReset;
+	uint8_t tickRounds; // rounds of procManProcessInstructionsPerTick each process may run this tick, see procManProcessRoundsPerTickAlone
 } ProcMan;
 ProcMan procManData;
 
@@ -195,6 +197,7 @@ typedef struct {
 	uint16_t flashLen; // (limited to BytecodeMemoryProgmemSize)
 	uint8_t *ram; // process' RAM, if its proc file is stored directly in memory, for procManProcessExecInstructionFast - NULL if not looked up (yet). Cleared after any instruction which is not handled by procManProcessExecInstructionFast, as those may move or resize it.
 	uint16_t ramLen;
+	uint16_t fetchLimit; // used only by procManProcessRunInstructions: flashLen-2 if the executable is in flash, otherwise 0 (here rather than a local to keep that function's stack frame small - it is on the deepest call chains)
 } ProcManPrefetchData;
 
 ProcManPrefetchData procManPrefetchData; // only used by procManProcessRunInstructions, but static rather than on the stack, which keeps that function's frame small enough to address directly (it is on the stack in the deepest call chains anyway, so this costs no RAM overall)
@@ -249,7 +252,7 @@ typedef enum {
 	ProcManFastResultDone,
 	ProcManFastResultError, // process should be killed
 } ProcManFastResult;
-static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t byte0, uint8_t byte1, uint8_t byte2, ProcManPrefetchData *prefetchData) __attribute__((always_inline)); // executes the most common instructions in the simplest cases (e.g. loads and stores to RAM which already exists), without any function calls, for speed
+static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t byte0, uint8_t byte1, uint8_t byte2, ProcManPrefetchData *prefetchData, BytecodeWord ip) __attribute__((always_inline)); // executes the most common instructions in the simplest cases (e.g. loads and stores to RAM which already exists), without any function calls, for speed. ip is the instruction's address: this sets the IP register to the next instruction (each branch of the decoding knows the length, which is cheaper than working it out first). If not handled the caller must set the IP register itself.
 static inline bool procManProcessFastRead(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeWord addr, uint8_t *data, uint8_t len) __attribute__((always_inline)); // len is 1 or 2, returns false if not a simple case
 static inline uint8_t *procManProcessFastRamPtr(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeWord addr, uint8_t len) __attribute__((always_inline)); // returns NULL if not a simple case
 bool procManProcessFastRamLookup(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData) __attribute__((noinline));
@@ -331,8 +334,13 @@ void procManQuit(void) {
 }
 
 void procManTickAll(void) {
+	// If only one process is active (others waiting, e.g. the shell in waitpid) it can run for longer, see procManProcessRoundsPerTickAlone
+	ProcManPid pid, activeCount=0;
+	for(pid=0; pid<ProcManPidMax; ++pid)
+		activeCount+=(procManData.processes[pid].state==ProcManProcessStateActive);
+	procManData.tickRounds=(activeCount<=1 ? procManProcessRoundsPerTickAlone : 1);
+
 	// Run single tick for each process
-	ProcManPid pid;
 	for(pid=0; pid<ProcManPidMax; ++pid)
 		procManProcessTick(pid);
 
@@ -1427,6 +1435,16 @@ static inline __attribute__((always_inline)) void procManFlashRead3(KernelFsFlas
 #endif
 }
 
+static inline __attribute__((always_inline)) uint8_t procManBitMask8(uint8_t n) {
+	// 1<<n for n 0-7 - AVR shifts a variable amount a bit at a time in a loop, this is a constant few cycles
+	uint8_t mask=((n&4) ? 0x10 : 0x01);
+	if (n&2)
+		mask<<=2;
+	if (n&1)
+		mask<<=1;
+	return mask;
+}
+
 static inline __attribute__((always_inline)) uint8_t procManInstructionLength(uint8_t byte0) {
 	// As bytecodeInstructionParseLength, but inlined
 	return (byte0<0xC8 ? 1 : (byte0<0xD0 ? 3 : ((byte0>>3)!=0x1B ? 2 : 3)));
@@ -1507,7 +1525,19 @@ bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcDa
 	procManPrefetchDataClear(prefetchData);
 	uint8_t counted=0; // instructions already added to process->instructionCounter
 	uint8_t instructionNum;
+	uint8_t rounds=procManData.tickRounds;
 	const char *failure;
+	// Where to fetch instructions from flash - checking flashState and flashLen and loading flashAddr for every instruction was a sizeable part of
+	// the loop's time. Refreshed after anything which can change them (the slow fetch looks the executable up, and the general instruction
+	// function can exec a new one). fetchLimit is 0 if the executable is not in flash, so every fetch takes the slow path.
+	prefetchData->fetchLimit=0;
+#ifdef ARDUINO
+	__uint24 flashAddr=0; // (flash is 256 KB, so 24 bits is enough and saves adding a fourth byte for every instruction)
+#else
+	KernelFsFlashAddr flashAddr=0;
+#endif
+	#define procManFetchRefresh() do { prefetchData->fetchLimit=(prefetchData->flashState==ProcManPrefetchFlashYes ? prefetchData->flashLen-2 : 0); flashAddr=prefetchData->flashAddr; } while(0) // (flashLen is at least 3 if in flash)
+	nextRound:
 	for(instructionNum=0; instructionNum<procManProcessInstructionsPerTick; ++instructionNum) {
 #ifndef ARDUINO
 		// Update profiling info (before we update IP register)
@@ -1518,9 +1548,8 @@ bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcDa
 		// Fetch instruction (straight from flash if possible)
 		uint8_t byte0, byte1, byte2;
 		BytecodeWord ip=procData->regs[BytecodeRegisterIP];
-		if (prefetchData->flashState==ProcManPrefetchFlashYes && ip<prefetchData->flashLen-2) { // (flashLen is at least 3 if in flash)
-			procManFlashRead3(prefetchData->flashAddr+ip, &byte0, &byte1, &byte2);
-			procData->regs[BytecodeRegisterIP]=ip+procManInstructionLength(byte0);
+		if (ip<prefetchData->fetchLimit) {
+			procManFlashRead3(flashAddr+ip, &byte0, &byte1, &byte2); // (procManProcessExecInstructionFast advances IP)
 		} else {
 			BytecodeInstruction3Byte instruction;
 			if (!procManProcessGetInstruction(process, procData, prefetchData, &instruction)) {
@@ -1530,10 +1559,11 @@ bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcDa
 			byte0=instruction[0];
 			byte1=instruction[1];
 			byte2=instruction[2];
+			procManFetchRefresh();
 		}
 
 		// Execute instruction - common simple cases first
-		ProcManFastResult fastResult=procManProcessExecInstructionFast(process, procData, byte0, byte1, byte2, prefetchData);
+		ProcManFastResult fastResult=procManProcessExecInstructionFast(process, procData, byte0, byte1, byte2, prefetchData, ip);
 		if (fastResult==ProcManFastResultDone)
 			continue;
 		if (fastResult==ProcManFastResultError) {
@@ -1542,6 +1572,7 @@ bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcDa
 		}
 
 		// Otherwise use the general function
+		procData->regs[BytecodeRegisterIP]=ip+procManInstructionLength(byte0);
 		process->instructionCounter+=(uint8_t)(instructionNum+1-counted);
 		counted=instructionNum+1;
 		BytecodeInstruction3Byte instruction={byte0, byte1, byte2};
@@ -1552,6 +1583,8 @@ bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcDa
 			goto failed;
 		}
 		prefetchData->ram=NULL; // instruction may have resized or moved the process' RAM
+		procManFetchRefresh(); // or exec'd another executable
+		rounds=1; // (e.g. a syscall may have woken another process, so give it a turn soon)
 
 		// Has this process gone inactive? (e.g. a syscall which has to wait)
 		if (process->state!=ProcManProcessStateActive) {
@@ -1561,6 +1594,10 @@ bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcDa
 	}
 
 	process->instructionCounter+=(uint8_t)(instructionNum-counted);
+	if (--rounds>0 && instructionNum==procManProcessInstructionsPerTick) {
+		counted=0;
+		goto nextRound;
+	}
 	assert(process->instructionCounter<procManProcessInstructionCounterMax); // we reset often enough to prevent this
 
 	return true;
@@ -1613,11 +1650,16 @@ static inline bool procManProcessFastRead(ProcManProcess *process, ProcManProces
 	return true;
 }
 
-static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t byte0, uint8_t byte1, uint8_t byte2, ProcManPrefetchData *prefetchData) {
+// (procManProcessExecInstructionFast relies on these orders)
+STATICASSERT(BytecodeInstructionAluTypeInc==0 && BytecodeInstructionAluTypeDec==1);
+STATICASSERT(BytecodeInstructionSkipCmpCondEqual==0 && BytecodeInstructionSkipCmpCondNotEqual==1 && BytecodeInstructionSkipCmpCondLessThan==2 && BytecodeInstructionSkipCmpCondLessEqual==3 && BytecodeInstructionSkipCmpCondGreaterThan==4 && BytecodeInstructionSkipCmpCondGreaterEqual==5 && BytecodeInstructionSkipCmpCondLessThanSigned==6 && BytecodeInstructionSkipCmpCondGreaterEqualSigned==7);
+
+static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t byte0, uint8_t byte1, uint8_t byte2, ProcManPrefetchData *prefetchData, BytecodeWord ip) {
 	BytecodeWord *regs=procData->regs;
 
 	// Memory instructions (see bytecodeInstructionParse for the encodings)
 	if (byte0<0xC0) {
+		regs[BytecodeRegisterIP]=ip+1;
 		switch(byte0>>6) {
 			case BytecodeInstructionMemoryTypeSet4:
 				regs[(byte0>>4)&3]=(byte0&0xF);
@@ -1645,13 +1687,22 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 	BytecodeWord opA, opB;
 	if (byte0<0xE0) {
 		if (byte0>=0xD8) {
+			regs[BytecodeRegisterIP]=ip+3;
 			regs[byte0&7]=(((uint16_t)byte1)<<8)|byte2; // set16
 			return ProcManFastResultDone;
 		}
 		if (byte0>=0xD0) {
+			regs[BytecodeRegisterIP]=ip+2;
 			regs[byte0&7]=byte1; // set8
 			return ProcManFastResultDone;
 		}
+		if (byte0<0xC8) {
+			regs[BytecodeRegisterIP]=ip+1;
+			if (byte0==0xC0) // nop
+				return ProcManFastResultDone;
+			return ProcManFastResultNotHandled;
+		}
+		regs[BytecodeRegisterIP]=ip+3;
 		if (byte0>=0xCC) {
 			// Absolute load/store
 			BytecodeWord addr=BytecodeMemoryRamAddr+((((uint16_t)(byte1&0x1F))<<8)|byte2);
@@ -1690,25 +1741,29 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 		}
 		if (byte0>=0xC8) {
 			// ALU immediate - opB is a constant
-			type=(((byte0&3)<<2)|(byte1>>6));
+			type=(byte1>>6);
+			if (byte0&1) // (as for destReg below, avoiding a multiply)
+				type|=4;
+			if (byte0&2)
+				type|=8;
 			if (type==0) {
 				// Relative call (see bytecodeInstructionParse)
 				uint8_t *ptr=procManProcessFastRamPtr(process, procData, prefetchData, regs[BytecodeRegisterSP], 2);
 				if (ptr==NULL)
 					return ProcManFastResultNotHandled;
-				BytecodeWord ip=regs[BytecodeRegisterIP];
-				ptr[0]=(ip>>8);
-				ptr[1]=(ip&0xFF);
+				BytecodeWord nextIp=ip+3;
+				ptr[0]=(nextIp>>8);
+				ptr[1]=(nextIp&0xFF);
 				regs[BytecodeRegisterSP]+=2;
 				uint16_t offset=((((uint16_t)(byte1&0x3F))<<8)|byte2);
 				if (offset & 0x2000)
 					offset|=0xC000;
-				regs[BytecodeRegisterIP]=ip+offset;
+				regs[BytecodeRegisterIP]=nextIp+offset;
 				return ProcManFastResultDone;
 			}
 			if (type==1) {
 				// Branch if bit clear (see bytecodeInstructionParse)
-				if (!(regs[(byte1>>3)&7] & (1u<<(byte1&7))))
+				if (!(((uint8_t)regs[(byte1>>3)&7]) & procManBitMask8(byte1&7)))
 					regs[BytecodeRegisterIP]+=(int8_t)byte2;
 				return ProcManFastResultDone;
 			}
@@ -1721,22 +1776,41 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 			opB=byte2;
 			goto alu;
 		}
-		if (byte0==0xC0) // nop
-			return ProcManFastResultDone;
-		return ProcManFastResultNotHandled;
 	}
 
 	// ALU instructions
+	regs[BytecodeRegisterIP]=ip+2;
 	type=((byte0>>1)&0xF);
-	destReg=(((byte0&1)<<2)|(byte1>>6));
+	destReg=(byte1>>6);
+	if (byte0&1) // (rather than or-ing in (byte0&1)<<2, which avr-gcc does with a multiply)
+		destReg|=4;
+	if (type<=BytecodeInstructionAluTypeDec) {
+		// inc/dec (common, and have no operand registers to load)
+		BytecodeWord amount=(byte1&63)+1;
+		if (type==BytecodeInstructionAluTypeInc)
+			regs[destReg]+=amount;
+		else
+			regs[destReg]-=amount;
+		return ProcManFastResultDone;
+	}
 	opAReg=((byte1>>3)&7);
 	opBReg=(byte1&7);
 	opA=regs[opAReg];
 	opB=regs[opBReg];
 	alu:
+	// The commonest types are picked out before the switch, as its jump table costs ~20 cycles on the Arduino (by the chess engine's mix: extra ops
+	// such as push/pop/load16/call ~23% of ALU instructions, or (which is also mov) ~17%, compare-and-skip ~12%; inc and dec, ~27%, are handled above)
+	if (type==BytecodeInstructionAluTypeExtra)
+		goto extra;
+	if (type==BytecodeInstructionAluTypeOr) {
+		regs[destReg]=opA|opB;
+		return ProcManFastResultDone;
+	}
+	if (type==BytecodeInstructionAluTypeSkipCmp)
+		goto skipCmp;
 	switch(type) {
-		case BytecodeInstructionAluTypeInc: regs[destReg]+=(byte1&63)+1; return ProcManFastResultDone;
-		case BytecodeInstructionAluTypeDec: regs[destReg]-=(byte1&63)+1; return ProcManFastResultDone;
+		case BytecodeInstructionAluTypeInc: // (handled above, but listed so the jump table has no gap)
+		case BytecodeInstructionAluTypeDec: return ProcManFastResultNotHandled;
 		case BytecodeInstructionAluTypeAdd: regs[destReg]=opA+opB; return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeSub: regs[destReg]=opA-opB; return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeMul: regs[destReg]=opA*opB; return ProcManFastResultDone;
@@ -1769,24 +1843,45 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 			regs[destReg]=result;
 			return ProcManFastResultDone;
 		}
-		case BytecodeInstructionAluTypeSkipCmp:
-			if (!bytecodeSkipCmpCondHolds(destReg, opA, opB))
+		case BytecodeInstructionAluTypeSkipCmp: {
+			skipCmp:;
+			// As bytecodeSkipCmpCondHolds, but without its switch: the odd conditions are the inverse of the even ones below them, and le/gt are lt
+			// with the operands swapped
+			bool holds;
+			if (destReg<BytecodeInstructionSkipCmpCondLessThan)
+				holds=(opA==opB);
+			else {
+				if (destReg>=BytecodeInstructionSkipCmpCondLessThanSigned) {
+					opA^=0x8000u;
+					opB^=0x8000u;
+				}
+				if (destReg==BytecodeInstructionSkipCmpCondLessEqual || destReg==BytecodeInstructionSkipCmpCondGreaterThan) {
+					BytecodeWord temp=opA;
+					opA=opB;
+					opB=temp;
+				}
+				holds=(opA<opB);
+			}
+			if (destReg&1)
+				holds=!holds;
+			if (!holds)
 				return ProcManFastResultDone;
+		}
 			opBReg=0; // skip exactly one instruction
 			goto skip;
 		case BytecodeInstructionAluTypeSkip:
-			if (regs[destReg] & (1u<<opAReg)) {
+			if (((uint8_t)regs[destReg]) & procManBitMask8(opAReg)) { // (opAReg is the bit number, 0-7)
 				skip:
 				for(uint8_t i=0; i<=opBReg; ++i) {
 					// Only the first byte is needed to find each instruction's length
-					BytecodeWord ip=regs[BytecodeRegisterIP];
-					if (prefetchData->flashState==ProcManPrefetchFlashYes && ip<prefetchData->flashLen) {
+					BytecodeWord skipIp=regs[BytecodeRegisterIP];
+					if (prefetchData->flashState==ProcManPrefetchFlashYes && skipIp<prefetchData->flashLen) {
 #ifdef ARDUINO
-						uint8_t skippedByte0=pgm_read_byte_far(prefetchData->flashAddr+ip);
+						uint8_t skippedByte0=pgm_read_byte_far(prefetchData->flashAddr+skipIp);
 #else
-						uint8_t skippedByte0=((const uint8_t *)prefetchData->flashAddr)[ip];
+						uint8_t skippedByte0=((const uint8_t *)prefetchData->flashAddr)[skipIp];
 #endif
-						regs[BytecodeRegisterIP]=ip+procManInstructionLength(skippedByte0);
+						regs[BytecodeRegisterIP]=skipIp+procManInstructionLength(skippedByte0);
 					} else {
 						BytecodeInstruction3Byte skippedInstruction;
 						if (!procManProcessGetInstruction(process, procData, prefetchData, &skippedInstruction))
@@ -1796,6 +1891,7 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 			}
 			return ProcManFastResultDone;
 		case BytecodeInstructionAluTypeExtra:
+			extra:
 			switch(opBReg) {
 				case BytecodeInstructionAluExtraTypeNot:
 					regs[destReg]=~opA;
