@@ -1,0 +1,4 @@
+echo before
+exit
+#wait 2
+echo after

@@ -51,7 +51,8 @@ mov r0 1
 mov r1 startupPath
 call forkexecwait
 
-; call forkexec to start shell
+; call forkexec to start shell - and start another whenever it exits (e.g. 'exit' or ctrl+d at the prompt), as otherwise nothing would read the terminal
+label shellLoop
 mov r0 1
 mov r1 shellPath
 call forkexec
@@ -61,13 +62,23 @@ call forkexec
 skipneq r0 0
 jmp error
 
-; otherwise call waitpid with our own pid so that we sleep forever
-label parent
+; wait for the shell to exit
+mov r1 r0
+label shellWait
 mov r0 SyscallIdWaitPid
-mov r1 0
 mov r2 0 ; infinite timeout
 syscall
-jmp parent ; in case waitpid fails for any reason
+mov r2 SyscallWaitpidStatusInterrupted
+
+skipneq r0 r2
+jmp shellWait
+
+; pause for a second before starting another (so a shell which cannot start does not use all the CPU) - by waiting on our own pid, which never exits
+mov r0 SyscallIdWaitPid
+mov r1 0
+mov r2 1
+syscall
+jmp shellLoop
 
 ; forkexec error
 label error

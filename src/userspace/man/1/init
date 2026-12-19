@@ -1,10 +1,10 @@
 INIT(1) - User Commands
 
 NAME
-      init - starts a shell before sleeping forever
+      init - runs /etc/startup, then keeps a shell running
 
 SYNOPSIS
       [not called from userspace]
 
 DESCRIPTION
-      Fork to start a shell, while waiting indefinitely in the parent. Fails if already running.
+      Runs /etc/startup, then starts a shell on the terminal, and starts a new one a second after it exits (e.g. 'exit' or ctrl+d at the prompt). On the suicide signal (shutdown) runs /etc/shutdown and exits. Fails if already running.
