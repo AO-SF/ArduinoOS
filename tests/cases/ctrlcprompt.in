@@ -1,0 +1,5 @@
+echo before
+#wait 1
+
+#wait 1
+echo after

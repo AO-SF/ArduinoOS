@@ -11,7 +11,7 @@ DESCRIPTION
 
       The last command of a script (unless run in the background or as part of a pipe) replaces the shell rather than running in a new process, saving memory, so the script's exit status is that command's.
 
-      Two commands can be joined with a pipe, e.g. 'ls /bin | cat -', so that the first command's output becomes the second's input (only a single '|' per line is supported). The second command sees end of file once the first exits, and if the second exits first, writes by the first fail. Pressing ctrl+c stops both commands.
+      Two commands can be joined with a pipe, e.g. 'ls /bin | cat -', so that the first command's output becomes the second's input (only a single '|' per line is supported). The second command sees end of file once the first exits, and if the second exits first, writes by the first fail. Pressing ctrl+c stops both commands. Otherwise ctrl+c stops the command running, or at the prompt starts a new line.
 
       A command's input can be read from a file with '< FILE', and its output written to a file with '> FILE' (creating or emptying it first) or '>> FILE' (appending), e.g. 'ls /bin > /media/sd/list.txt'. Redirections go after the command's arguments. With a pipe, '<' applies to the first command and '>' to the second, e.g. 'grep x < in | head > out'.
 

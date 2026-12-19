@@ -94,6 +94,7 @@ ab redirectAppend 1 ; 1 if '>>' was used
 
 ab suicideHandlerLock 1
 ab interruptHandlerLock 1
+ab interruptFlag 1 ; set by interruptHandler, so a read it interrupted (ctrl+c at the prompt) is not taken as end of input
 
 ; signal handler labels must be within first 256 bytes of executable, so put these 'trampoline' functions first
 jmp start
@@ -214,6 +215,8 @@ call puts0
 label shellRunFdInputPromptEnd
 
 ; Read input (remembering where the line starts, for while loops)
+mov r0 0
+store8 interruptFlag r0
 mov r0 readOffset
 call int32getLower16
 store16 lineStart r0
@@ -229,6 +232,12 @@ mov r1 r0
 mov r0 readOffset
 call int32add16
 pop16 r0
+
+; Interrupted (ctrl+c at the prompt)? Then forget the input and start a new line rather than taking an empty read as end of input
+load8 r1 interruptFlag
+
+skipneq r1 1
+jmp shellRunFdInputInterrupted
 
 ; If empty read then EOF
 cmp r0 r0 r0
@@ -266,6 +275,10 @@ jmp shellRunFdInputDiscard
 label shellRunFdInputTooLong
 mov r0 lineTooLongErrorStr
 call puts0
+jmp shellRunFdInputLoopStart
+label shellRunFdInputInterrupted
+mov r0 '\n'
+call putc0
 jmp shellRunFdInputLoopStart
 label shellRunFdInputLenOk
 
@@ -1741,6 +1754,9 @@ push16 r0
 push16 r1
 push16 r2
 push16 r5
+; note that we were called (see interruptFlag)
+mov r0 1
+store8 interruptFlag r0
 ; are we already doing this?
 mov r0 interruptHandlerLock
 call lockwaittry
