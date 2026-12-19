@@ -139,7 +139,13 @@ cp ./src/userspace/man/6/* ./tmp/mockups/usrman6mockup
 cp ./src/userspace/man/7/* ./tmp/mockups/usrman7mockup
 
 # Install packages
-# (each sub-directory with an install script - see packages/README)
+# (each sub-directory with an install script - see packages/README; AOSTARGET tells them whether this is the Arduino or PC build)
+if [ "$1" == "arduino" ]
+then
+	export AOSTARGET=arduino
+else
+	export AOSTARGET=pc
+fi
 for filename in ./packages/*; do
 	if [ -x "$filename/install" ]
 	then

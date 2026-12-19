@@ -5,3 +5,6 @@ tmp/mockups/usrgamesmockup/NAME (installed as /usr/games/NAME) - or tmp/mockups/
 A package can be kept local to one checkout, e.g. to build a program from another repo, by listing its directory in
 .git/info/exclude.
 Files for the SD card's extras folder (data too big for flash, read from /media/sd/extras/NAME) go in tmp/mockups/extrasmockup/NAME.
+The environment variable AOSTARGET is 'arduino' or 'pc', for the build being made. A local package can also append lines to
+tmp/mockups/etcmockup/startup (/etc/startup, in the EEPROM image), e.g. to keep a board's own startup lines across `make upload`
+- for the Arduino build only, as the tests boot the PC kernel with the same image.
