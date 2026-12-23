@@ -1,0 +1,25 @@
+#!/bin/bash
+# Checks that aosf-minifsbuilder exits with an error, writing nothing, when a volume's files do not fit (it used to exit with 0, so the
+# build carried on and made a kernel without that volume), and with 0 when they do.
+cd "$(dirname "$0")/.."
+tool=./bin/aosf-minifsbuilder
+[ -x "$tool" ] || { echo "checkvolumebuild: no $tool (run 'make pc' first)"; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -r "$tmp"' EXIT
+mkdir "$tmp/src" "$tmp/out"
+fail=0
+check() { # check NAME EXPECTEDSTATUS OUTPUTFILE ARGS...
+	name=$1; want=$2; out=$3; shift 3
+	"$tool" "$@" > /dev/null
+	got=$?
+	if [ $got -ne $want ]; then echo "checkvolumebuild: $name: exit status $got, not $want"; fail=1; fi
+	if [ $want -eq 0 ] && [ ! -s "$out" ]; then echo "checkvolumebuild: $name: no output"; fail=1; fi
+	if [ $want -ne 0 ] && [ -e "$out" ]; then echo "checkvolumebuild: $name: output written"; fail=1; fi
+}
+head -c 20000 /dev/zero > "$tmp/src/a"
+check "fits" 0 "$tmp/out/progmem_fits.h" -fcheader "$tmp/src" _fits "$tmp/out"
+check "fixed size too small" 1 "$tmp/out/small" --size=1024 -fflatfile "$tmp/src" small "$tmp/out"
+head -c 20000 /dev/zero > "$tmp/src/b"
+check "over the maximum" 1 "$tmp/out/progmem_big.h" -fcheader "$tmp/src" _big "$tmp/out"
+[ $fail -eq 0 ] && echo "checkvolumebuild: ok"
+exit $fail

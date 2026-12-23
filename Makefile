@@ -46,6 +46,7 @@ test:
 	@./tests/checklogformats
 	@./tests/checkpintable
 	@./tests/checkscriptlines
+	@./tests/checkvolumebuild
 	@./tests/run
 
 install:

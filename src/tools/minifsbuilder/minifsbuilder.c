@@ -67,8 +67,11 @@ int main(int argc, char **argv) {
 	else
 		success=buildVolumeExact(volumeName, maxSize, srcDir, destDir, outputFormat, true);
 
-	if (!success)
-		printf("failed to build volume '%s'\n", volumeName);
+	// Exit with an error so that the builder script stops, rather than building a kernel without this volume
+	if (!success) {
+		printf("failed to build volume '%s' (its files must fit in %u bytes, including MiniFs's overheads)\n", volumeName, (unsigned)(maxSize==0 ? MINIFSMAXSIZE : maxSize));
+		return 1;
+	}
 
 	return 0;
 }
