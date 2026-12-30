@@ -1784,6 +1784,8 @@ uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionI
 	// within 1% wherever both were run. The empty loop (13 us for dec, cmp and a fused branch) gives the branch's cost. Not modelled: a skip
 	// of several instructions, IP as an operand, and memory accesses which grow the process' RAM or are to its environment variables, all of
 	// which the assembly leaves to the general C code (~40 us or more), as it does the slow ones below.
+	// Checked against the chess engine on the board from the start position: depth 3 took 1.08 s here and 1.12 there, depth 4 4.38 and 4.53,
+	// perft 3 19.0 and 19.8 (so 3-5% low).
 	if (boardClockFlatNs>0)
 		return boardClockFlatNs;
 
