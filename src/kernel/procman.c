@@ -236,7 +236,7 @@ bool procManProcessMemoryReadWord(ProcManProcess *process, ProcManProcessProcDat
 bool procManProcessMemoryReadDoubleWord(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, BytecodeDoubleWord *value);
 bool procManProcessMemoryReadStr(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *str, uint16_t len); // str is only null-terminated if a terminator is found within len bytes
 bool procManProcessMemoryReadPath(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // path should be KernelFsPathMax bytes, set to empty string (an invalid path) if too long, returns false only if memory could not be read
-bool procManProcessMemoryReadPathAbs(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // like procManProcessMemoryReadPath but relative paths are resolved against the process' working directory (pwd)
+bool procManProcessMemoryReadPathAbs(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // like procManProcessMemoryReadPath but relative paths are resolved against the process' working directory (pwd), and the result is normalised
 bool procManProcessMemoryReadPathAppend(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // path should already contain an absolute directory path, which the relative path at addr is appended to (with a separating slash), path set to empty string if result is too long
 bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, uint8_t *data, uint16_t len, bool verbose); // block should not cross split in memory between two types
 bool procManProcessMemoryWriteByte(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, uint8_t value);
@@ -274,7 +274,7 @@ const KernelFsDirectRegion *procManProcessGetDirect(const ProcManProcess *proces
 bool procManProcessResizeProcFile(ProcManProcess *process, KernelFsFileOffset newSize); // closes, resizes and re-opens the process' proc file (leaving procFd invalid if re-opening fails), returns false on failure
 bool procManProcessHasDeliverableSignal(const ProcManProcess *process, const ProcManProcessProcData *procData); // true if any pending signal has a registered handler
 
-void procManProcessFork(ProcManProcess *process, ProcManProcessProcData *procData);
+void procManProcessFork(ProcManProcess *process, ProcManProcessProcData *procData) __attribute__((noinline));
 bool procManProcessExec(ProcManProcess *process, ProcManProcessProcData *procData); // Returns false only on critical error (e.g. segfault), i.e. may return true even though exec operation itself failed
 bool procManProcessExec2(ProcManProcess *process, ProcManProcessProcData *procData); // See procManProcessExec
 bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t argc, char *argv);
@@ -1106,17 +1106,23 @@ bool procManProcessMemoryReadPathAbs(ProcManProcess *process, ProcManProcessProc
 	uint8_t firstChar;
 	if (!procManProcessMemoryReadByte(process, procData, addr, &firstChar))
 		return false;
-	if (firstChar=='/' || firstChar=='\0')
-		return procManProcessMemoryReadPath(process, procData, addr, path);
+	if (firstChar=='/' || firstChar=='\0') {
+		if (!procManProcessMemoryReadPath(process, procData, addr, path))
+			return false;
+	} else {
+		// Relative path - start with process' working directory
+		// (if this cannot be read we treat the path as invalid rather than killing the process, as the pwd pointer is not a syscall argument)
+		if (!procManProcessMemoryReadPath(process, procData, procData->pwd, path) || path[0]!='/') {
+			path[0]='\0';
+			return true;
+		}
 
-	// Relative path - start with process' working directory
-	// (if this cannot be read we treat the path as invalid rather than killing the process, as the pwd pointer is not a syscall argument)
-	if (!procManProcessMemoryReadPath(process, procData, procData->pwd, path) || path[0]!='/') {
-		path[0]='\0';
-		return true;
+		if (!procManProcessMemoryReadPathAppend(process, procData, addr, path))
+			return false;
 	}
 
-	return procManProcessMemoryReadPathAppend(process, procData, addr, path);
+	kernelFsPathNormalise(path);
+	return true;
 }
 
 bool procManProcessMemoryReadPathAppend(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path) {
@@ -2714,11 +2720,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			}
 
 			// Read path from user space
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			// Attempt to open file (adding to fd table etc)
 			procData->regs[0]=procManProcessOpenFile(process, procData, path, mode);
@@ -2728,11 +2733,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdMkdir: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			procData->regs[0]=kernelFsDirectoryCreate(path);
 
@@ -2743,8 +2747,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0) || !procManProcessMemoryReadPathAbs(process, procData, procData->regs[2], procManScratchBufPath1)) {
 				return false;
 			}
-			kernelFsPathNormalise(procManScratchBufPath0);
-			kernelFsPathNormalise(procManScratchBufPath1);
 
 			procData->regs[0]=(kernelFsPathIsValid(procManScratchBufPath0) && kernelFsPathIsValid(procManScratchBufPath1) && kernelFsFileRename(procManScratchBufPath0, procManScratchBufPath1));
 
@@ -2767,7 +2769,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0)) {
 				return false;
 			}
-			kernelFsPathNormalise(procManScratchBufPath0);
 
 			uint32_t total, free;
 			if (!kernelFsPathIsValid(procManScratchBufPath0) || !kernelFsGetVolumeSpace(procManScratchBufPath0, &total, &free)) {
@@ -2793,7 +2794,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				return true;
 
 			// Read path, relative to the given directory unless absolute
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			uint8_t firstChar;
 			if (!procManProcessMemoryReadByte(process, procData, pathAddr, &firstChar)) {
 				return false;
@@ -2849,7 +2850,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			}
 
 			// Get nth child
-			char childPath[KernelFsPathMax];
+			char *childPath=procManScratchBufPath0;
 			procData->regs[0]=kernelFsDirectoryGetChild(globalFd, childNum, childPath);
 			if (procData->regs[0] && !procManProcessMemoryWriteStr(process, procData, bufAddr, childPath)) {
 				return false;
@@ -2886,11 +2887,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 			KernelFsFileOffset newSize=procData->regs[2];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 					return false;
 			}
-			kernelFsPathNormalise(path);
 
 			// Resize (or create if does not exist)
 			if (!kernelFsPathIsValid(path))
@@ -2905,11 +2905,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdGetFileLen: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			if (kernelFsPathIsValid(path)) {
 				KernelFsFileOffset fileLen=kernelFsFileGetLen(path);
@@ -2955,11 +2954,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdIsDir: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 			procData->regs[0]=kernelFsFileIsDir(path);
 
 			return true;
@@ -2967,11 +2965,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdFileExists: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 			procData->regs[0]=(kernelFsPathIsValid(path) ? kernelFsFileExists(path) : false);
 
 			return true;
@@ -2979,11 +2976,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdDelete: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 			procData->regs[0]=(kernelFsPathIsValid(path) ? kernelFsFileDelete(path) : false);
 
 			return true;
@@ -3065,11 +3061,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 			uint16_t newSizePtr=procData->regs[2];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 					return false;
 			}
-			kernelFsPathNormalise(path);
 
 			KernelFsFileOffset newSize;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, newSizePtr, &newSize)) {
@@ -3090,11 +3085,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 			uint16_t destPtr=procData->regs[2];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			BytecodeDoubleWord size=(kernelFsPathIsValid(path) ? kernelFsFileGetLen(path) : 0);
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, size)) {
@@ -3109,11 +3103,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t dataLen=procData->regs[3];
 
 			// Grab path
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			if (!kernelFsPathIsValid(path)) {
 				procData->regs[0]=0;
@@ -3178,11 +3171,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 
 			// Grab path
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			if (!kernelFsPathIsValid(path)) {
 				procData->regs[0]=0;
@@ -3340,15 +3332,13 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t devicePathAddr=procData->regs[2];
 			uint16_t dirPathAddr=procData->regs[3];
 
-			char devicePath[KernelFsPathMax], dirPath[KernelFsPathMax];
+			char *devicePath=procManScratchBufPath0, *dirPath=procManScratchBufPath1;
 			if (!procManProcessMemoryReadPathAbs(process, procData, devicePathAddr, devicePath)) {
 				return false;
 			}
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				return false;
 			}
-			kernelFsPathNormalise(devicePath);
-			kernelFsPathNormalise(dirPath);
 
 			// Attempt to mount
 			procData->regs[0]=kernelMount(format, devicePath, dirPath);
@@ -3359,11 +3349,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Grab arguments
 			uint16_t dirPathAddr=procData->regs[1];
 
-			char dirPath[KernelFsPathMax];
+			char *dirPath=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				return false;
 			}
-			kernelFsPathNormalise(dirPath);
 
 			// Unmount
 			procData->regs[0]=kernelUnmount(dirPath);
@@ -3523,8 +3512,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				return false;
 			}
-			kernelFsPathNormalise(newDevicePath);
-			kernelFsPathNormalise(dirPath);
 
 			// Attempt to remount
 			procData->regs[0]=kernelRemountWithBuffers(format, newDevicePath, dirPath, pathBuffer, copyBuffer);
@@ -3836,11 +3823,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			uint16_t mountPointAddr=procData->regs[2];
 
-			char mountPoint[KernelFsPathMax];
+			char *mountPoint=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
 				return false;
 			}
-			kernelFsPathNormalise(mountPoint);
 
 			// Attempt to mount
 			procData->regs[0]=hwDeviceSdCardReaderMount(id, mountPoint);
@@ -3873,11 +3859,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			uint16_t mountPointAddr=procData->regs[2];
 
-			char mountPoint[KernelFsPathMax];
+			char *mountPoint=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
 				return false;
 			}
-			kernelFsPathNormalise(mountPoint);
 
 			// Attempt to mount
 			procData->regs[0]=hwDeviceKeypadMount(id, mountPoint);

@@ -48,7 +48,7 @@ void fatUnmount(Fat *fs);
 
 void fatDebug(const Fat *fs);
 
-bool fatGetSpace(const Fat *fs, uint32_t *total, uint32_t *free); // total and free space in the data region, in bytes (counting free clusters reads the whole FAT)
+bool fatGetSpace(const Fat *fs, uint32_t *total, uint32_t *free) __attribute__((noinline)); // total and free space in the data region, in bytes (counting free clusters reads the whole FAT)
 
 ////////////////////////////////////////////////////////////////////////////////
 // File functions
