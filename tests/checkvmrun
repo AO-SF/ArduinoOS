@@ -1,0 +1,19 @@
+#!/bin/bash
+# Checks the VM's assembly fast path (src/kernel/vmrun.S), which the other tests never run as they use the PC build, against the C one.
+# See tests/vmrun/vmrun.c. Needs avr-gcc and simavr with its headers (set SIMAVR to a prefix such as /usr/local if it is not found).
+# Usage: tests/checkvmrun [programs] [seed]
+cd "$(dirname "$0")/.."
+SIMAVR="${SIMAVR:-/usr}"
+if ! command -v avr-gcc > /dev/null || [ ! -f "$SIMAVR/include/simavr/sim_avr.h" ]
+then
+	echo "checkvmrun: SKIPPED, as avr-gcc or simavr was not found"
+	exit 0
+fi
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+LIBDIR="$(dirname "$(find "$SIMAVR"/lib* -name 'libsimavr.*' | head -n 1)")"
+SOURCES="$(ls src/kernel/*.c | grep -v -e /kernel.c -e /procman.c)" # (vmrun.c includes procman.c)
+avr-gcc -mmcu=atmega2560 -Os src/kernel/vmrun.S tests/vmrun/state.c -o "$OUT/vm.elf" || exit 1
+gcc -std=gnu11 -O2 -w -no-pie -DPC -ffunction-sections -fdata-sections -Wl,--gc-sections -I"$SIMAVR/include" -Itmp/progmemdata tests/vmrun/vmrun.c $SOURCES -o "$OUT/vmrun" -L"$LIBDIR" -Wl,-rpath,"$LIBDIR" -lsimavr -lelf -lm || exit 1
+"$OUT/vmrun" "$OUT/vm.elf" "${1:-100000}" "${2:-1}" | grep vmrun:
+exit "${PIPESTATUS[0]}"

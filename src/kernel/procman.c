@@ -28,7 +28,7 @@
 
 #define procManProcessInstructionCounterMax (65500u) // largest 16 bit unsigned number, less a small safety margin
 #define procManProcessInstructionsPerTick 160 // generally a higher value causes faster execution, but decreased responsiveness if many processes running
-#define procManProcessRoundsPerTickAlone 4 // a process which is the only active one runs up to this many rounds of procManProcessInstructionsPerTick per tick (~7 ms on the Arduino), as each tick's overhead (tty, hardware devices, looking at every process, loading and storing its proc data) was ~13% of a CPU bound program's time - it drops back to one round once it does anything not handled by the fast path (e.g. a syscall, which may wake another process)
+#define procManProcessRoundsPerTickAlone 8 // a process which is the only active one runs up to this many rounds of procManProcessInstructionsPerTick per tick (~5 ms on the Arduino), as each tick's overhead (tty, hardware devices, looking at every process, loading and storing its proc data) was ~13% of a CPU bound program's time - it drops back to one round once it does anything not handled by the fast path (e.g. a syscall, which may wake another process)
 #define procManTicksPerInstructionCounterReset (procManProcessInstructionCounterMax/(procManProcessInstructionsPerTick*procManProcessRoundsPerTickAlone))
 
 #define ProcManSignalHandlerInvalid 0
@@ -197,12 +197,15 @@ typedef struct {
 	uint16_t flashLen; // (limited to BytecodeMemoryProgmemSize)
 	uint8_t *ram; // process' RAM, if its proc file is stored directly in memory, for procManProcessExecInstructionFast - NULL if not looked up (yet). Cleared after any instruction which is not handled by procManProcessExecInstructionFast, as those may move or resize it.
 	uint16_t ramLen;
+#ifndef ARDUINO
 	uint16_t fetchLimit; // used only by procManProcessRunInstructions: flashLen-2 if the executable is in flash, otherwise 0 (here rather than a local to keep that function's stack frame small - it is on the deepest call chains)
+#endif
 } ProcManPrefetchData;
 
 ProcManPrefetchData procManPrefetchData; // only used by procManProcessRunInstructions, but static rather than on the stack, which keeps that function's frame small enough to address directly (it is on the stack in the deepest call chains anyway, so this costs no RAM overall)
 
 void procManPrefetchDataClear(ProcManPrefetchData *pd);
+void procManPrefetchDataFlashLookup(ProcManPrefetchData *pd, const ProcManProcess *process); // sets flashState, and if the executable is in flash also flashAddr and flashLen
 bool procManPrefetchDataReadByte(ProcManPrefetchData *pd, ProcManProcess *process, ProcManProcessProcData *procData, uint16_t addr, uint8_t *value);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -252,9 +255,11 @@ typedef enum {
 	ProcManFastResultDone,
 	ProcManFastResultError, // process should be killed
 } ProcManFastResult;
+#ifndef ARDUINO
 static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t byte0, uint8_t byte1, uint8_t byte2, ProcManPrefetchData *prefetchData, BytecodeWord ip) __attribute__((always_inline)); // executes the most common instructions in the simplest cases (e.g. loads and stores to RAM which already exists), without any function calls, for speed. ip is the instruction's address: this sets the IP register to the next instruction (each branch of the decoding knows the length, which is cheaper than working it out first). If not handled the caller must set the IP register itself.
 static inline bool procManProcessFastRead(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeWord addr, uint8_t *data, uint8_t len) __attribute__((always_inline)); // len is 1 or 2, returns false if not a simple case
 static inline uint8_t *procManProcessFastRamPtr(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeWord addr, uint8_t len) __attribute__((always_inline)); // returns NULL if not a simple case
+#endif
 bool procManProcessFastRamLookup(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData) __attribute__((noinline));
 bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) __attribute__((noinline)); // runs up to procManProcessInstructionsPerTick instructions, returns false if the process should be killed
 bool procManProcessExecInstruction(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeInstruction3Byte instruction, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
@@ -1482,15 +1487,9 @@ bool procManProcessGetInstructionSlow(ProcManProcess *process, ProcManProcessPro
 
 	// Executable's location not looked up yet?
 	if (prefetchData->flashState==ProcManPrefetchFlashUnknown) {
-		const KernelFsFlashRegion *flash=procManProgmemFlashGet(process->progmemFd);
-		if (flash!=NULL && flash->len>=3) {
-			prefetchData->flashAddr=flash->addr;
-			prefetchData->flashLen=(flash->len<BytecodeMemoryProgmemSize ? flash->len : BytecodeMemoryProgmemSize);
-			prefetchData->flashState=ProcManPrefetchFlashYes;
-			if (procData->regs[BytecodeRegisterIP]<prefetchData->flashLen-2)
-				return procManProcessGetInstruction(process, procData, prefetchData, instruction);
-		} else
-			prefetchData->flashState=ProcManPrefetchFlashNo;
+		procManPrefetchDataFlashLookup(prefetchData, process);
+		if (prefetchData->flashState==ProcManPrefetchFlashYes && procData->regs[BytecodeRegisterIP]<prefetchData->flashLen-2)
+			return procManProcessGetInstruction(process, procData, prefetchData, instruction);
 	}
 
 	// Read byte by byte, refilling the prefetch buffer as needed
@@ -1519,6 +1518,78 @@ bool procManProcessFastRamLookup(ProcManProcess *process, ProcManProcessProcData
 	return true;
 }
 
+#ifdef ARDUINO
+// The Arduino runs most instructions in assembly, see vmrun.S (and the PC in procManProcessExecInstructionFast). Both must do exactly what
+// procManProcessExecInstruction does, which runs anything they leave.
+typedef struct {
+	uint8_t *ram; // address of the process' RAM, less BytecodeMemoryRamAddr
+	BytecodeWord ramLast; // VM address of the last byte of the process' RAM
+	__uint24 flashAddr; // the executable's address
+	__uint24 flashLast; // flashAddr+flashLen-2, instructions which start before this can be read whole
+	uint16_t flashLen;
+} ProcManVmState;
+ProcManVmState procManVmState __attribute__((used, externally_visible));
+uint8_t procManVmRun(BytecodeWord *regs, uint8_t count); // runs up to count instructions (1-254) and returns how many are left - if any, regs has the IP of an instruction to pass to procManProcessExecInstruction
+// (vmrun.S relies on these)
+STATICASSERT(offsetof(ProcManVmState, ramLast)==2 && offsetof(ProcManVmState, flashAddr)==4 && offsetof(ProcManVmState, flashLast)==7 && offsetof(ProcManVmState, flashLen)==10);
+STATICASSERT(BytecodeInstructionAluTypeInc==0 && BytecodeInstructionAluTypeDec==1 && BytecodeInstructionAluTypeAdd==2 && BytecodeInstructionAluTypeSub==3 && BytecodeInstructionAluTypeMul==4 && BytecodeInstructionAluTypeDiv==5 && BytecodeInstructionAluTypeXor==6 && BytecodeInstructionAluTypeOr==7);
+STATICASSERT(BytecodeInstructionAluTypeAnd==8 && BytecodeInstructionAluTypeCmp==9 && BytecodeInstructionAluTypeShiftLeft==10 && BytecodeInstructionAluTypeShiftRight==11 && BytecodeInstructionAluTypeSkip==12 && BytecodeInstructionAluTypeExtra==13 && BytecodeInstructionAluTypeCmpSigned==14 && BytecodeInstructionAluTypeSkipCmp==15);
+STATICASSERT(BytecodeInstructionAluExtraTypeNot==0 && BytecodeInstructionAluExtraTypeStore16==1 && BytecodeInstructionAluExtraTypeLoad16==2 && BytecodeInstructionAluExtraTypePush16==3 && BytecodeInstructionAluExtraTypePop16==4 && BytecodeInstructionAluExtraTypeCall==5);
+STATICASSERT(BytecodeInstructionSkipCmpCondEqual==0 && BytecodeInstructionSkipCmpCondNotEqual==1 && BytecodeInstructionSkipCmpCondLessThan==2 && BytecodeInstructionSkipCmpCondLessEqual==3 && BytecodeInstructionSkipCmpCondGreaterThan==4 && BytecodeInstructionSkipCmpCondGreaterEqual==5 && BytecodeInstructionSkipCmpCondLessThanSigned==6 && BytecodeInstructionSkipCmpCondGreaterEqualSigned==7);
+STATICASSERT(BytecodeInstructionAluCmpBitEqual==0 && BytecodeInstructionAluCmpBitEqualZero==1 && BytecodeInstructionAluCmpBitNotEqual==2 && BytecodeInstructionAluCmpBitNotEqualZero==3 && BytecodeInstructionAluCmpBitLessThan==4 && BytecodeInstructionAluCmpBitLessEqual==5 && BytecodeInstructionAluCmpBitGreaterThan==6 && BytecodeInstructionAluCmpBitGreaterEqual==7);
+STATICASSERT(BytecodeRegisterSP==6 && BytecodeRegisterIP==7);
+
+bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) {
+	ProcManPrefetchData *prefetchData=&procManPrefetchData;
+	procManPrefetchDataClear(prefetchData);
+	uint8_t rounds=procManData.tickRounds;
+	uint8_t left; // instructions left in this round
+	do {
+		left=procManProcessInstructionsPerTick;
+		do {
+			// Run what we can in assembly, if the executable is in flash and the process' RAM in memory
+			if (prefetchData->flashState==ProcManPrefetchFlashUnknown)
+				procManPrefetchDataFlashLookup(prefetchData, process);
+			if (prefetchData->flashState==ProcManPrefetchFlashYes && (prefetchData->ram!=NULL || procManProcessFastRamLookup(process, procData, prefetchData))) {
+				procManVmState.ram=prefetchData->ram-BytecodeMemoryRamAddr;
+				procManVmState.ramLast=BytecodeMemoryRamAddr-1+prefetchData->ramLen;
+				procManVmState.flashAddr=prefetchData->flashAddr;
+				procManVmState.flashLast=prefetchData->flashAddr+prefetchData->flashLen-2; // (flashLen is at least 3 if in flash)
+				procManVmState.flashLen=prefetchData->flashLen;
+				process->instructionCounter+=left;
+				left=procManVmRun(procData->regs, left);
+				process->instructionCounter-=left;
+				if (left==0)
+					break;
+			}
+
+			// Use the general function for one instruction
+			BytecodeInstruction3Byte instruction;
+			if (!procManProcessGetInstruction(process, procData, prefetchData, &instruction)) {
+				procManLogKilling(process, logP("could not get instruction"));
+				return false;
+			}
+			++process->instructionCounter;
+			--left;
+			if (!procManProcessExecInstruction(process, procData, instruction, prefetchData, exitStatus)) {
+				if (process->state!=ProcManProcessStateExiting)
+					procManLogKilling(process, logP("instruction failed"));
+				return false;
+			}
+			prefetchData->ram=NULL; // instruction may have resized or moved the process' RAM
+			if (instruction[0]<0xE0) // (not an ALU instruction)
+				rounds=1; // e.g. a syscall may have woken another process, so give it a turn soon
+
+			// Has this process gone inactive? (e.g. a syscall which has to wait)
+			if (process->state!=ProcManProcessStateActive)
+				return true;
+		} while(left>0);
+	} while(--rounds>0);
+	assert(process->instructionCounter<procManProcessInstructionCounterMax); // we reset often enough to prevent this
+
+	return true;
+}
+#else
 bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) {
 	// This loop is kept in its own function, with few local variables, so the compiler can keep them in registers
 	ProcManPrefetchData *prefetchData=&procManPrefetchData;
@@ -1956,6 +2027,7 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 
 	return ProcManFastResultNotHandled;
 }
+#endif
 
 static inline bool procManProcessExecSyscallInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus) {
 	// exec is handled separately, as loading a program can need a deep stack (e.g. reading a FAT volume on an SD card on a partition), so procManProcessExecSyscall's large frame should not be underneath it
@@ -5010,6 +5082,16 @@ bool procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, uint16_t ar
 	++*argc;
 
 	return true;
+}
+
+void procManPrefetchDataFlashLookup(ProcManPrefetchData *pd, const ProcManProcess *process) {
+	const KernelFsFlashRegion *flash=procManProgmemFlashGet(process->progmemFd);
+	if (flash!=NULL && flash->len>=3) {
+		pd->flashAddr=flash->addr;
+		pd->flashLen=(flash->len<BytecodeMemoryProgmemSize ? flash->len : BytecodeMemoryProgmemSize);
+		pd->flashState=ProcManPrefetchFlashYes;
+	} else
+		pd->flashState=ProcManPrefetchFlashNo;
 }
 
 void procManPrefetchDataClear(ProcManPrefetchData *pd) {
