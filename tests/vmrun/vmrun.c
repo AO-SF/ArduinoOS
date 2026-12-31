@@ -60,14 +60,13 @@ static bool mayLeave(const uint8_t *in) {
 	if (in[0]>=0xD0 && in[0]<0xE0) return false;
 	if (in[0]>=0xC8 && in[0]<0xCC) {
 		uint8_t type=((in[0]&1)<<2)|((in[0]&2)<<2)|(in[1]>>6);
-		if (type==5 || type==14) return true; // division, signed compare
+		if (type==14) return true; // signed compare
 		if (type==0) return false;
 		if (type==1) return ((in[1]>>3)&7)==7;
 		return (in[1]&7)==7 || (((in[1]>>3)&7)==7 && type!=15);
 	}
 	uint8_t type=(in[0]>>1)&15, dest=(in[1]>>6)|((in[0]&1)<<2), a=(in[1]>>3)&7, b=in[1]&7;
 	if (type<2) return false;
-	if (type==5) return true;
 	if (type==12) return dest==7 || b!=0;
 	if (type==13) return a==7 || (dest==7 && b!=4);
 	if (type==15) return a==7 || b==7;
@@ -260,11 +259,11 @@ int main(int argc, char **argv) {
 	}
 	int missing=0;
 	for(int i=0; i<256; ++i)
-		if (byType[i]==0 && !(i>=0xC0 && i<0xC8) && (i>>3)!=7 && (i&7)!=7 && i!=0xEA && i!=0xEB)
+		if (byType[i]==0 && !(i>=0xC0 && i<0xC8) && (i>>3)!=7 && (i&7)!=7)
 			++missing;
 	if (missing>0)
 		for(int i=0; i<256; ++i)
-			if (byType[i]==0 && !(i>=0xC0 && i<0xC8) && (i>>3)!=7 && (i&7)!=7 && i!=0xEA && i!=0xEB)
+			if (byType[i]==0 && !(i>=0xC0 && i<0xC8) && (i>>3)!=7 && (i&7)!=7)
 				fprintf(stderr, "%02X ", i);
 	printf("vmrun: %ld random programs, %"PRIu64" instructions the same (%"PRIu64" programs ended early; %i first bytes never run)\n", programs, instructions, left0, missing);
 	return 0;

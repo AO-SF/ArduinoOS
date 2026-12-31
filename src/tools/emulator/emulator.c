@@ -1783,7 +1783,7 @@ uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionI
 	// The commonest were timed on the board (chessbench, bench.s in the Chess repo), the others in simavr, which agreed with the board
 	// within 1% wherever both were run. The empty loop (13 us for dec, cmp and a fused branch) gives the branch's cost. Not modelled: a skip
 	// of several instructions, IP as an operand, and memory accesses which grow the process' RAM or are to its environment variables, all of
-	// which the assembly leaves to the general C code (~40 us or more), as it does the slow ones below.
+	// which the assembly leaves to the general C code (~30 us or more), as it does the slow ones below.
 	// Checked against the chess engine on the board from the start position: depth 3 took 1.08 s here and 1.12 there, depth 4 4.38 and 4.53,
 	// perft 3 19.0 and 19.8 (so 3-5% low).
 	if (boardClockFlatNs>0)
@@ -1809,9 +1809,9 @@ uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionI
 				case BytecodeInstructionAluTypeAnd: return (immediate ? 3450 : 4200);
 				case BytecodeInstructionAluTypeXor: return (immediate ? 3550 : 4350);
 				case BytecodeInstructionAluTypeMul: return (immediate ? 4450 : 5100);
-				case BytecodeInstructionAluTypeDiv: return 60700; // (general code)
+				case BytecodeInstructionAluTypeDiv: return (immediate ? 16200 : 16700);
 				case BytecodeInstructionAluTypeCmp: return (immediate ? 4650 : 5450);
-				case BytecodeInstructionAluTypeCmpSigned: return (immediate ? 43000 : 5900); // (with a constant: general code, estimated from nop)
+				case BytecodeInstructionAluTypeCmpSigned: return (immediate ? 43400 : 5900); // (with a constant: general code)
 				case BytecodeInstructionAluTypeShiftLeft:
 				case BytecodeInstructionAluTypeShiftRight:
 					return (immediate ? 5200 : 5700); // (by 1 or 4: it depends a little on the distance)
@@ -1825,7 +1825,7 @@ uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionI
 						case BytecodeInstructionAluExtraTypePush16: return 4750;
 						case BytecodeInstructionAluExtraTypePop16: return (info->d.alu.destReg==BytecodeRegisterIP ? 4900 : 4750); // ret is pop16 into r7
 						case BytecodeInstructionAluExtraTypeCall: return 4900;
-						case BytecodeInstructionAluExtraTypeXchg8: return 97000; // (general code)
+						case BytecodeInstructionAluExtraTypeXchg8: return 87400; // (general code)
 						default: break;
 					}
 				break;
@@ -1833,8 +1833,8 @@ uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionI
 		} break;
 		case BytecodeInstructionTypeMisc:
 			switch(info->d.misc.type) {
-				case BytecodeInstructionMiscTypeNop: return 42800; // (general code)
-				case BytecodeInstructionMiscTypeSyscall: return 60000; // simple ones (e.g. reading the time) - I/O takes longer
+				case BytecodeInstructionMiscTypeNop: return 33100; // (general code)
+				case BytecodeInstructionMiscTypeSyscall: return 50700; // simple ones (e.g. reading the time) - I/O takes longer
 				case BytecodeInstructionMiscTypeSet8: return 2350;
 				case BytecodeInstructionMiscTypeSet16: return 2350;
 				case BytecodeInstructionMiscTypeLoad8Abs: return 3150;
@@ -1844,7 +1844,7 @@ uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionI
 				case BytecodeInstructionMiscTypeCallRel: return 4900;
 				case BytecodeInstructionMiscTypeLoad8Offset: return 5000; // (4.5 us from RAM, 6.9 from flash, ~0.9 more to keep the address)
 				case BytecodeInstructionMiscTypeBranchBitClear: return 4300; // (4.6 us for a taken one backwards)
-				case BytecodeInstructionMiscTypeSyscallId: return 60000;
+				case BytecodeInstructionMiscTypeSyscallId: return 50700;
 				default: break;
 			}
 		break;

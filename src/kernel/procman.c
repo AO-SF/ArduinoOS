@@ -197,7 +197,12 @@ typedef struct {
 	uint16_t flashLen; // (limited to BytecodeMemoryProgmemSize)
 	uint8_t *ram; // process' RAM, if its proc file is stored directly in memory, for procManProcessExecInstructionFast - NULL if not looked up (yet). Cleared after any instruction which is not handled by procManProcessExecInstructionFast, as those may move or resize it.
 	uint16_t ramLen;
-#ifndef ARDUINO
+#ifdef ARDUINO
+	// What ram and ramLen were worked out from (as well as the process), so it is quick to check that they still hold, see procManProcessVmRamReady
+	uint16_t ramGeneration, ramProcLen;
+	KernelFsFd ramFd;
+	uint8_t ramEnvLen;
+#else
 	uint16_t fetchLimit; // used only by procManProcessRunInstructions: flashLen-2 if the executable is in flash, otherwise 0 (here rather than a local to keep that function's stack frame small - it is on the deepest call chains)
 #endif
 } ProcManPrefetchData;
@@ -1545,6 +1550,23 @@ STATICASSERT(BytecodeInstructionSkipCmpCondEqual==0 && BytecodeInstructionSkipCm
 STATICASSERT(BytecodeInstructionAluCmpBitEqual==0 && BytecodeInstructionAluCmpBitEqualZero==1 && BytecodeInstructionAluCmpBitNotEqual==2 && BytecodeInstructionAluCmpBitNotEqualZero==3 && BytecodeInstructionAluCmpBitLessThan==4 && BytecodeInstructionAluCmpBitLessEqual==5 && BytecodeInstructionAluCmpBitGreaterThan==6 && BytecodeInstructionAluCmpBitGreaterEqual==7);
 STATICASSERT(BytecodeRegisterSP==6 && BytecodeRegisterIP==7);
 
+// Makes sure procManVmState has where the process' RAM is, returning false if it is not directly in memory. Called after every instruction which
+// the assembly leaves (e.g. each syscall), so it avoids looking the RAM up again unless something which could move or resize it has changed.
+static inline bool procManProcessVmRamReady(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData) {
+	if (prefetchData->ram!=NULL && prefetchData->ramGeneration==kernelFsLayoutGeneration && prefetchData->ramProcLen==procData->ramLen && prefetchData->ramFd==process->procFd && prefetchData->ramEnvLen==procData->envVarDataLen)
+		return true;
+	prefetchData->ram=NULL;
+	if (!procManProcessFastRamLookup(process, procData, prefetchData))
+		return false;
+	prefetchData->ramGeneration=kernelFsLayoutGeneration;
+	prefetchData->ramProcLen=procData->ramLen;
+	prefetchData->ramFd=process->procFd;
+	prefetchData->ramEnvLen=procData->envVarDataLen;
+	procManVmState.ram=prefetchData->ram-BytecodeMemoryRamAddr;
+	procManVmState.ramLast=BytecodeMemoryRamAddr-1+prefetchData->ramLen;
+	return true;
+}
+
 bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) {
 	ProcManPrefetchData *prefetchData=&procManPrefetchData;
 	procManPrefetchDataClear(prefetchData);
@@ -1554,14 +1576,15 @@ bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcDa
 		left=procManProcessInstructionsPerTick;
 		do {
 			// Run what we can in assembly, if the executable is in flash and the process' RAM in memory
-			if (prefetchData->flashState==ProcManPrefetchFlashUnknown)
+			if (prefetchData->flashState==ProcManPrefetchFlashUnknown) { // (so again after an exec)
 				procManPrefetchDataFlashLookup(prefetchData, process);
-			if (prefetchData->flashState==ProcManPrefetchFlashYes && (prefetchData->ram!=NULL || procManProcessFastRamLookup(process, procData, prefetchData))) {
-				procManVmState.ram=prefetchData->ram-BytecodeMemoryRamAddr;
-				procManVmState.ramLast=BytecodeMemoryRamAddr-1+prefetchData->ramLen;
-				procManVmState.flashAddr=prefetchData->flashAddr;
-				procManVmState.flashLast=prefetchData->flashAddr+prefetchData->flashLen-2; // (flashLen is at least 3 if in flash)
-				procManVmState.flashLen=prefetchData->flashLen;
+				if (prefetchData->flashState==ProcManPrefetchFlashYes) {
+					procManVmState.flashAddr=prefetchData->flashAddr;
+					procManVmState.flashLast=prefetchData->flashAddr+prefetchData->flashLen-2; // (flashLen is at least 3 if in flash)
+					procManVmState.flashLen=prefetchData->flashLen;
+				}
+			}
+			if (prefetchData->flashState==ProcManPrefetchFlashYes && procManProcessVmRamReady(process, procData, prefetchData)) {
 				process->instructionCounter+=left;
 				left=procManVmRun(procData->regs, left);
 				process->instructionCounter-=left;
@@ -1582,7 +1605,6 @@ bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcDa
 					procManLogKilling(process, logP("instruction failed"));
 				return false;
 			}
-			prefetchData->ram=NULL; // instruction may have resized or moved the process' RAM
 			if (instruction[0]<0xE0) // (not an ALU instruction)
 				rounds=1; // e.g. a syscall may have woken another process, so give it a turn soon
 

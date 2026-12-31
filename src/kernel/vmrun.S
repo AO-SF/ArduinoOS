@@ -4,7 +4,7 @@
 //
 // Runs up to count (1-254) instructions of a program that is in flash, with where its flash and RAM are in procManVmState. Returns how many
 // are left: 0 if all were run, otherwise regs[7] (IP) is at an instruction which it has not started, and which the caller must run.
-// That is so for anything rare (syscalls, division, using IP as an operand), and for anything that could fail, such as an address out of range.
+// That is so for anything rare (syscalls, dividing by 0, using IP as an operand), and for anything that could fail, such as an address out of range.
 //
 // While it runs, VM registers 0-6 are in AVR registers r0-r13. The AVR can also read those as memory, at addresses 0-13, so VM register n is
 // reached with Y or X = 2*n. IP is kept only as the flash address in RAMPZ:Z.
@@ -37,6 +37,7 @@
 // Instruction types (these are checked in procman.c)
 #define BytecodeAluSub 3
 #define BytecodeAluMul 4
+#define BytecodeAluDiv 5
 #define BytecodeAluXor 6
 #define BytecodeAluAnd 8
 #define BytecodeAluCmp 9
@@ -144,7 +145,7 @@ table:
 	rjmp set16
 	.endr
 	rjmp jump
-	.irp type, inc, dec, add, sub, mul, rare, xor, or, and, cmp, shl, shr, skip, extra, cmpSigned, skipCmp // 0xE0
+	.irp type, inc, dec, add, sub, mul, div, xor, or, and, cmp, shl, shr, skip, extra, cmpSigned, skipCmp // 0xE0
 	rjmp \type
 	rjmp \type
 	.endr
@@ -475,10 +476,15 @@ immediate4:
 	putY valL, valH
 	rjmp next
 2:	sbrc byte1, 6
-	rjmp leave3 // division
+	rjmp 1f
 	mov XL, temp
 	ldi XH, 0
 	rjmp multiply
+1:	mov XL, temp
+	ldi XH, 0
+	tst temp
+	breq leave3d // dividing by 0
+	rjmp divide
 
 immediate8:
 	immediate
@@ -750,6 +756,7 @@ sub:
 and:
 xor:
 mul:
+div:
 shl:
 shr:
 cmp:
@@ -764,6 +771,8 @@ cmpSigned:
 	breq doXor
 	cpi byte0, 2*BytecodeAluMul
 	breq multiply
+	cpi byte0, 2*BytecodeAluDiv
+	breq doDiv
 	cpi byte0, 2*BytecodeAluCmp
 	brne 1f
 	rjmp compare
@@ -792,6 +801,36 @@ doAnd:
 doXor:
 	eor valL, XL
 	eor valH, XH
+	putY valL, valH
+	rjmp next
+
+doDiv:
+	mov temp, XL
+	or temp, XH
+	breq leave2h // dividing by 0
+	// falls through
+
+// val=val/X, for X which is not 0. The remainder is in temp:byte1, and val gives up a bit of A as it takes in each bit of the result (inverted).
+divide:
+	push limitH // used to count the bits
+	ldi limitH, 17
+	sub temp, temp // (also clears the carry)
+	mov byte1, temp
+	rjmp 2f
+1:	rol temp
+	rol byte1
+	cp temp, XL
+	cpc byte1, XH
+	brcs 2f
+	sub temp, XL
+	sbc byte1, XH // (leaves the carry clear)
+2:	rol valL
+	rol valH
+	dec limitH
+	brne 1b
+	com valL
+	com valH
+	pop limitH
 	putY valL, valH
 	rjmp next
 
