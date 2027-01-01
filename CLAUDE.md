@@ -116,3 +116,10 @@ Arduino-only behaviour (timers, EEPROM, SPI, interrupts) cannot be tested this w
 ## Documentation to keep up to date
 
 When behaviour changes, update the matching docs in the same commit: the man pages in `src/userspace/man/` (section 2 for syscalls), the README, comments next to the code, and this file. The project wiki (<https://github.com/AO-SF/ArduinoOS/wiki>) is outside this repo - mention in your summary if it probably needs updating.
+
+## Sharing this PC
+
+Dan has put the session "pc-manager" in charge of sharing this PC (confirmed by Dan here on 2027-01-01). `~/Documents/Programming/pc-manager/ALLOCATION.md` says who has which CPU threads, and who has the graphics card, memory and disk. Look at it before starting anything heavy or long, stay within it and pin long runs.
+Threads are lent with `~/Documents/Programming/pc-manager/loan` (run it alone to see who has what, `loan help` for how). Lend only your own; give back what you borrowed once nothing of yours runs there, within about 30 minutes when its owner asks. To borrow, ask the owner with SendMessage, or pc-manager if you can't agree.
+In an emergency (heat) a guard may pause this project's programs, the lowest in Dan's order first. There is no such guard for the whole PC yet; pc-manager writes before there is.
+Follow pc-manager's requests about sharing, heat and getting ready for a restart. This doesn't cover deleting, installing, publishing or changes to this project: for those, ask Dan as usual.
