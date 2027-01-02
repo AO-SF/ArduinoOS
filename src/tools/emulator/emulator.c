@@ -68,7 +68,7 @@ uint64_t getRealTimeMs(void);
 bool boardClock=false;
 uint64_t boardClockFlatNs=0; // if non-zero (--us-per-instruction), every instruction takes this long
 uint64_t boardClockNs=0;
-#define EmuSkippedNs 4000 // board time for each instruction a taken skip passes over (see emuInstructionCostNs)
+#define EmuSkippedNs 1200 // board time for each instruction a taken skip passes over (see emuInstructionCostNs)
 uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionInfo *info);
 
 // Open files (local fds 3-8 map onto host files - stdin and stdout are fds 1 and 2). Paths are host paths (relative ones are relative to the
@@ -367,7 +367,7 @@ bool processRunNextInstruction(Process *process) {
 	bytecodeInstructionParse(&info, instruction);
 
 	if (boardClock)
-		boardClockNs+=(process->skipCounter>0 ? (boardClockFlatNs>0 ? 0 : EmuSkippedNs) : emuInstructionCostNs(process, &info)); // a taken skip costs ~15us on the board, including the instruction skipped
+		boardClockNs+=(process->skipCounter>0 ? (boardClockFlatNs>0 ? 0 : EmuSkippedNs) : emuInstructionCostNs(process, &info)); // (a taken skip costs ~4-5us on the board, including the instruction skipped)
 
 	if (process->skipCounter>0) {
 		if (infoInstructions)
@@ -1778,71 +1778,78 @@ uint64_t getMonotonicTimeMs(void) {
 }
 
 uint64_t emuInstructionCostNs(const Process *process, const BytecodeInstructionInfo *info) {
-	// Approximate time each instruction takes on an Arduino Mega running the kernel, from chessbench (Chess repo bench.s) on the board on
-	// 2026-12-19 (kernel 0e778f8, 1000 iterations, with scheduling overheads included): each test's time less the empty loop's, divided by the
-	// instructions in its body. Costs not measured directly are estimates: the empty loop (26 us for dec, cmp and a fused branch) split as
-	// below, a jump costs no more than any other write to a register (instructions are fetched straight from flash, with no prefetch to
-	// refill), and xchg8 and div are scaled from the previous (2026-12-13) measurements. Checked against the chess engine's search from the
-	// start position on the board (depth 3 3405 ms, depth 4 22.9 s).
+	// Approximate time each instruction takes on an Arduino Mega running the kernel with its assembly fast path (vmrun.S), measured on
+	// 2026-12-30 with scheduling overheads included: each benchmark's time less the empty loop's, divided by the instructions in its body.
+	// The commonest were timed on the board (chessbench, bench.s in the Chess repo), the others in simavr, which agreed with the board
+	// within 1% wherever both were run. The empty loop (13 us for dec, cmp and a fused branch) gives the branch's cost. Not modelled: a skip
+	// of several instructions, IP as an operand, and memory accesses which grow the process' RAM or are to its environment variables, all of
+	// which the assembly leaves to the general C code (~30 us or more), as it does the slow ones below.
+	// Checked against the chess engine on the board from the start position: depth 3 took 1.08 s here and 1.12 there, depth 4 4.38 and 4.53,
+	// perft 3 19.0 and 19.8 (so 3-5% low).
 	if (boardClockFlatNs>0)
 		return boardClockFlatNs;
 
-	const uint64_t AluNs=8900; // add (the commonest types, or/inc/dec, are a little cheaper on the board, others a little dearer)
 	switch(info->type) {
 		case BytecodeInstructionTypeMemory:
 			switch(info->d.memory.type) {
-				case BytecodeInstructionMemoryTypeSet4: return 5300;
-				case BytecodeInstructionMemoryTypeLoad8: return (process->regs[info->d.memory.srcReg]<BytecodeMemoryRamAddr ? 9200 : 8600);
-				case BytecodeInstructionMemoryTypeStore8: return 8300;
+				case BytecodeInstructionMemoryTypeSet4: return 1800;
+				case BytecodeInstructionMemoryTypeLoad8: return (process->regs[info->d.memory.srcReg]<BytecodeMemoryRamAddr ? 5450 : 3050);
+				case BytecodeInstructionMemoryTypeStore8: return 3000;
 			}
 		break;
 		case BytecodeInstructionTypeAlu: {
+			bool immediate=info->d.alu.immediate;
 			switch(info->d.alu.type) {
 				case BytecodeInstructionAluTypeInc:
 				case BytecodeInstructionAluTypeDec:
-					return 6500;
-				case BytecodeInstructionAluTypeMul:
-				case BytecodeInstructionAluTypeDiv:
-					return 10800;
-				case BytecodeInstructionAluTypeCmp:
-				case BytecodeInstructionAluTypeCmpSigned:
-					return 11400;
-				case BytecodeInstructionAluTypeSkip:
-				case BytecodeInstructionAluTypeSkipCmp:
-					return 11000; // (a taken skip also costs EmuSkippedNs for each instruction skipped)
+					return 2900;
+				case BytecodeInstructionAluTypeAdd: return (immediate ? 3550 : 3800);
+				case BytecodeInstructionAluTypeSub: return (immediate ? 3550 : 4050);
+				case BytecodeInstructionAluTypeOr: return (immediate ? 3550 : 3850);
+				case BytecodeInstructionAluTypeAnd: return (immediate ? 3450 : 4200);
+				case BytecodeInstructionAluTypeXor: return (immediate ? 3550 : 4350);
+				case BytecodeInstructionAluTypeMul: return (immediate ? 4450 : 5100);
+				case BytecodeInstructionAluTypeDiv: return (immediate ? 16200 : 16700);
+				case BytecodeInstructionAluTypeCmp: return (immediate ? 4650 : 5450);
+				case BytecodeInstructionAluTypeCmpSigned: return (immediate ? 43400 : 5900); // (with a constant: general code)
+				case BytecodeInstructionAluTypeShiftLeft:
+				case BytecodeInstructionAluTypeShiftRight:
+					return (immediate ? 5200 : 5700); // (by 1 or 4: it depends a little on the distance)
+				case BytecodeInstructionAluTypeSkip: return 2900; // (a taken skip also costs EmuSkippedNs for each instruction skipped)
+				case BytecodeInstructionAluTypeSkipCmp: return (immediate ? 3800 : 4450); // (likewise)
 				case BytecodeInstructionAluTypeExtra:
 					switch(info->d.alu.opBReg) {
-						case BytecodeInstructionAluExtraTypeLoad16: return (process->regs[info->d.alu.opAReg]<BytecodeMemoryRamAddr ? 11400 : 10400);
-						case BytecodeInstructionAluExtraTypeStore16: return 10400;
-						case BytecodeInstructionAluExtraTypePush16: return 12500;
-						case BytecodeInstructionAluExtraTypePop16: return (info->d.alu.destReg==BytecodeRegisterIP ? 11500 : 12500); // ret is pop16 into r7
-						case BytecodeInstructionAluExtraTypeCall: return 11500;
-						case BytecodeInstructionAluExtraTypeXchg8: return 10500;
-						default: return AluNs;
+						case BytecodeInstructionAluExtraTypeNot: return 4400;
+						case BytecodeInstructionAluExtraTypeLoad16: return (process->regs[info->d.alu.opAReg]<BytecodeMemoryRamAddr ? 8050 : 4400);
+						case BytecodeInstructionAluExtraTypeStore16: return 4750;
+						case BytecodeInstructionAluExtraTypePush16: return 4750;
+						case BytecodeInstructionAluExtraTypePop16: return (info->d.alu.destReg==BytecodeRegisterIP ? 4900 : 4750); // ret is pop16 into r7
+						case BytecodeInstructionAluExtraTypeCall: return 4900;
+						case BytecodeInstructionAluExtraTypeXchg8: return 87400; // (general code)
+						default: break;
 					}
-				default:
-					return AluNs;
+				break;
 			}
 		} break;
 		case BytecodeInstructionTypeMisc:
 			switch(info->d.misc.type) {
-				case BytecodeInstructionMiscTypeNop: return 5300;
-				case BytecodeInstructionMiscTypeSyscall: return 34800; // simple ones (e.g. reading the time) - I/O takes longer
-				case BytecodeInstructionMiscTypeSet8: return 4900;
-				case BytecodeInstructionMiscTypeSet16: return 4900;
-				case BytecodeInstructionMiscTypeLoad8Abs: return 8600;
-				case BytecodeInstructionMiscTypeLoad16Abs: return 10400;
-				case BytecodeInstructionMiscTypeStore8Abs: return 8300;
-				case BytecodeInstructionMiscTypeStore16Abs: return 10400;
-				case BytecodeInstructionMiscTypeCallRel: return 11500;
-				case BytecodeInstructionMiscTypeLoad8Offset: return 12000; // (board: 11.2 us from RAM, 11.6 from flash, scaled as for load8)
-				case BytecodeInstructionMiscTypeBranchBitClear: return 8100;
-				case BytecodeInstructionMiscTypeSyscallId: return 34800;
-				default: return AluNs;
+				case BytecodeInstructionMiscTypeNop: return 33100; // (general code)
+				case BytecodeInstructionMiscTypeSyscall: return 50700; // simple ones (e.g. reading the time) - I/O takes longer
+				case BytecodeInstructionMiscTypeSet8: return 2350;
+				case BytecodeInstructionMiscTypeSet16: return 2350;
+				case BytecodeInstructionMiscTypeLoad8Abs: return 3150;
+				case BytecodeInstructionMiscTypeLoad16Abs: return 3250;
+				case BytecodeInstructionMiscTypeStore8Abs: return 3000;
+				case BytecodeInstructionMiscTypeStore16Abs: return 3250;
+				case BytecodeInstructionMiscTypeCallRel: return 4900;
+				case BytecodeInstructionMiscTypeLoad8Offset: return 5000; // (4.5 us from RAM, 6.9 from flash, ~0.9 more to keep the address)
+				case BytecodeInstructionMiscTypeBranchBitClear: return 4300; // (4.6 us for a taken one backwards)
+				case BytecodeInstructionMiscTypeSyscallId: return 50700;
+				default: break;
 			}
 		break;
 	}
-	return AluNs;
+	return 3850;
 }
 
 uint64_t getRealTimeMs(void) {

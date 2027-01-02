@@ -37,7 +37,7 @@ void ktimeSetRealMs(KTime ms); // if we get an update of the current real time t
 #define ktimeDelayUs(us) usleep(us)
 #endif
 
-void ktimeTimeMsToDate(KTime input, KDate *date);
+void ktimeTimeMsToDate(KTime input, KDate *date) __attribute__((noinline));
 KTime ktimeDateToTimeMs(const KDate *date); // inverse of ktimeTimeMsToDate (date must be from 1970 to 2105)
 
 #endif

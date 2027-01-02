@@ -21,7 +21,7 @@ typedef uint8_t HwDeviceId;
 void hwDeviceInit(void); // should be one of the very first things to be called during kernelBoot (used to ensure pins are output and have the correct state asap)
 void hwDeviceTick(void); // ticks all hardware devices which need it
 
-bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins); // number of entries in pins array should be equal to hwDeviceTypeGetPinCount
+bool hwDeviceRegister(HwDeviceId id, HwDeviceType type, const uint8_t *pins) __attribute__((noinline)); // number of entries in pins array should be equal to hwDeviceTypeGetPinCount
 void hwDeviceDeregister(HwDeviceId id);
 
 HwDeviceType hwDeviceGetType(HwDeviceId id);

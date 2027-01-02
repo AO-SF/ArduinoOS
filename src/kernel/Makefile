@@ -16,8 +16,16 @@ arduino: ALL
 
 OBJS = avrlib.o bytecode.o circbuf.o fat.o hwdevice.o kernel.o kernelfs.o kstr.o log.o minifs.o pins.o kernelmount.o procman.o ptable.o sd.o spi.o tty.o uart.o util.o ktime.o winc.o
 
+# The VM's fast path in assembly
+ifneq (,$(filter arduino,$(MAKECMDGOALS)))
+OBJS += vmrun.o
+endif
+
 ALL: $(OBJS)
 	$(CPP) $(CFLAGS) $(OBJS) -o ../../bin/kernel $(LFLAGS)
+
+vmrun.o: vmrun.S
+	$(CPP) $(CFLAGS) -c -o $@ $<
 
 %.o: %.c %.h
 	$(CPP) $(CFLAGS) -c -o $@ $<
@@ -26,4 +34,4 @@ ALL: $(OBJS)
 	$(CPP) $(CFLAGS) -c -o $@ $<
 
 clean:
-	rm -f $(OBJS)
+	rm -f $(OBJS) vmrun.o

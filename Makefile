@@ -47,6 +47,7 @@ test:
 	@./tests/checkpintable
 	@./tests/checkscriptlines
 	@./tests/checkvolumebuild
+	@./tests/checkvmrun
 	@./tests/run
 
 install:

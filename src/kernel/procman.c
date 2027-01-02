@@ -28,7 +28,7 @@
 
 #define procManProcessInstructionCounterMax (65500u) // largest 16 bit unsigned number, less a small safety margin
 #define procManProcessInstructionsPerTick 160 // generally a higher value causes faster execution, but decreased responsiveness if many processes running
-#define procManProcessRoundsPerTickAlone 4 // a process which is the only active one runs up to this many rounds of procManProcessInstructionsPerTick per tick (~7 ms on the Arduino), as each tick's overhead (tty, hardware devices, looking at every process, loading and storing its proc data) was ~13% of a CPU bound program's time - it drops back to one round once it does anything not handled by the fast path (e.g. a syscall, which may wake another process)
+#define procManProcessRoundsPerTickAlone 8 // a process which is the only active one runs up to this many rounds of procManProcessInstructionsPerTick per tick (~5 ms on the Arduino), as each tick's overhead (tty, hardware devices, looking at every process, loading and storing its proc data) was ~13% of a CPU bound program's time - it drops back to one round once it does anything not handled by the fast path (e.g. a syscall, which may wake another process)
 #define procManTicksPerInstructionCounterReset (procManProcessInstructionCounterMax/(procManProcessInstructionsPerTick*procManProcessRoundsPerTickAlone))
 
 #define ProcManSignalHandlerInvalid 0
@@ -197,12 +197,20 @@ typedef struct {
 	uint16_t flashLen; // (limited to BytecodeMemoryProgmemSize)
 	uint8_t *ram; // process' RAM, if its proc file is stored directly in memory, for procManProcessExecInstructionFast - NULL if not looked up (yet). Cleared after any instruction which is not handled by procManProcessExecInstructionFast, as those may move or resize it.
 	uint16_t ramLen;
+#ifdef ARDUINO
+	// What ram and ramLen were worked out from (as well as the process), so it is quick to check that they still hold, see procManProcessVmRamReady
+	uint16_t ramGeneration, ramProcLen;
+	KernelFsFd ramFd;
+	uint8_t ramEnvLen;
+#else
 	uint16_t fetchLimit; // used only by procManProcessRunInstructions: flashLen-2 if the executable is in flash, otherwise 0 (here rather than a local to keep that function's stack frame small - it is on the deepest call chains)
+#endif
 } ProcManPrefetchData;
 
 ProcManPrefetchData procManPrefetchData; // only used by procManProcessRunInstructions, but static rather than on the stack, which keeps that function's frame small enough to address directly (it is on the stack in the deepest call chains anyway, so this costs no RAM overall)
 
 void procManPrefetchDataClear(ProcManPrefetchData *pd);
+void procManPrefetchDataFlashLookup(ProcManPrefetchData *pd, const ProcManProcess *process); // sets flashState, and if the executable is in flash also flashAddr and flashLen
 bool procManPrefetchDataReadByte(ProcManPrefetchData *pd, ProcManProcess *process, ProcManProcessProcData *procData, uint16_t addr, uint8_t *value);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -233,7 +241,7 @@ bool procManProcessMemoryReadWord(ProcManProcess *process, ProcManProcessProcDat
 bool procManProcessMemoryReadDoubleWord(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, BytecodeDoubleWord *value);
 bool procManProcessMemoryReadStr(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *str, uint16_t len); // str is only null-terminated if a terminator is found within len bytes
 bool procManProcessMemoryReadPath(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // path should be KernelFsPathMax bytes, set to empty string (an invalid path) if too long, returns false only if memory could not be read
-bool procManProcessMemoryReadPathAbs(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // like procManProcessMemoryReadPath but relative paths are resolved against the process' working directory (pwd)
+bool procManProcessMemoryReadPathAbs(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // like procManProcessMemoryReadPath but relative paths are resolved against the process' working directory (pwd), and the result is normalised
 bool procManProcessMemoryReadPathAppend(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path); // path should already contain an absolute directory path, which the relative path at addr is appended to (with a separating slash), path set to empty string if result is too long
 bool procManProcessMemoryReadBlock(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, uint8_t *data, uint16_t len, bool verbose); // block should not cross split in memory between two types
 bool procManProcessMemoryWriteByte(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, uint8_t value);
@@ -252,9 +260,11 @@ typedef enum {
 	ProcManFastResultDone,
 	ProcManFastResultError, // process should be killed
 } ProcManFastResult;
+#ifndef ARDUINO
 static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t byte0, uint8_t byte1, uint8_t byte2, ProcManPrefetchData *prefetchData, BytecodeWord ip) __attribute__((always_inline)); // executes the most common instructions in the simplest cases (e.g. loads and stores to RAM which already exists), without any function calls, for speed. ip is the instruction's address: this sets the IP register to the next instruction (each branch of the decoding knows the length, which is cheaper than working it out first). If not handled the caller must set the IP register itself.
 static inline bool procManProcessFastRead(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeWord addr, uint8_t *data, uint8_t len) __attribute__((always_inline)); // len is 1 or 2, returns false if not a simple case
 static inline uint8_t *procManProcessFastRamPtr(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, BytecodeWord addr, uint8_t len) __attribute__((always_inline)); // returns NULL if not a simple case
+#endif
 bool procManProcessFastRamLookup(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData) __attribute__((noinline));
 bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) __attribute__((noinline)); // runs up to procManProcessInstructionsPerTick instructions, returns false if the process should be killed
 bool procManProcessExecInstruction(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeInstruction3Byte instruction, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus);
@@ -269,7 +279,7 @@ const KernelFsDirectRegion *procManProcessGetDirect(const ProcManProcess *proces
 bool procManProcessResizeProcFile(ProcManProcess *process, KernelFsFileOffset newSize); // closes, resizes and re-opens the process' proc file (leaving procFd invalid if re-opening fails), returns false on failure
 bool procManProcessHasDeliverableSignal(const ProcManProcess *process, const ProcManProcessProcData *procData); // true if any pending signal has a registered handler
 
-void procManProcessFork(ProcManProcess *process, ProcManProcessProcData *procData);
+void procManProcessFork(ProcManProcess *process, ProcManProcessProcData *procData) __attribute__((noinline));
 bool procManProcessExec(ProcManProcess *process, ProcManProcessProcData *procData); // Returns false only on critical error (e.g. segfault), i.e. may return true even though exec operation itself failed
 bool procManProcessExec2(ProcManProcess *process, ProcManProcessProcData *procData); // See procManProcessExec
 bool procManProcessExecCommon(ProcManProcess *process, ProcManProcessProcData *procData, uint8_t argc, char *argv);
@@ -1101,17 +1111,23 @@ bool procManProcessMemoryReadPathAbs(ProcManProcess *process, ProcManProcessProc
 	uint8_t firstChar;
 	if (!procManProcessMemoryReadByte(process, procData, addr, &firstChar))
 		return false;
-	if (firstChar=='/' || firstChar=='\0')
-		return procManProcessMemoryReadPath(process, procData, addr, path);
+	if (firstChar=='/' || firstChar=='\0') {
+		if (!procManProcessMemoryReadPath(process, procData, addr, path))
+			return false;
+	} else {
+		// Relative path - start with process' working directory
+		// (if this cannot be read we treat the path as invalid rather than killing the process, as the pwd pointer is not a syscall argument)
+		if (!procManProcessMemoryReadPath(process, procData, procData->pwd, path) || path[0]!='/') {
+			path[0]='\0';
+			return true;
+		}
 
-	// Relative path - start with process' working directory
-	// (if this cannot be read we treat the path as invalid rather than killing the process, as the pwd pointer is not a syscall argument)
-	if (!procManProcessMemoryReadPath(process, procData, procData->pwd, path) || path[0]!='/') {
-		path[0]='\0';
-		return true;
+		if (!procManProcessMemoryReadPathAppend(process, procData, addr, path))
+			return false;
 	}
 
-	return procManProcessMemoryReadPathAppend(process, procData, addr, path);
+	kernelFsPathNormalise(path);
+	return true;
 }
 
 bool procManProcessMemoryReadPathAppend(ProcManProcess *process, ProcManProcessProcData *procData, BytecodeWord addr, char *path) {
@@ -1482,15 +1498,9 @@ bool procManProcessGetInstructionSlow(ProcManProcess *process, ProcManProcessPro
 
 	// Executable's location not looked up yet?
 	if (prefetchData->flashState==ProcManPrefetchFlashUnknown) {
-		const KernelFsFlashRegion *flash=procManProgmemFlashGet(process->progmemFd);
-		if (flash!=NULL && flash->len>=3) {
-			prefetchData->flashAddr=flash->addr;
-			prefetchData->flashLen=(flash->len<BytecodeMemoryProgmemSize ? flash->len : BytecodeMemoryProgmemSize);
-			prefetchData->flashState=ProcManPrefetchFlashYes;
-			if (procData->regs[BytecodeRegisterIP]<prefetchData->flashLen-2)
-				return procManProcessGetInstruction(process, procData, prefetchData, instruction);
-		} else
-			prefetchData->flashState=ProcManPrefetchFlashNo;
+		procManPrefetchDataFlashLookup(prefetchData, process);
+		if (prefetchData->flashState==ProcManPrefetchFlashYes && procData->regs[BytecodeRegisterIP]<prefetchData->flashLen-2)
+			return procManProcessGetInstruction(process, procData, prefetchData, instruction);
 	}
 
 	// Read byte by byte, refilling the prefetch buffer as needed
@@ -1519,6 +1529,95 @@ bool procManProcessFastRamLookup(ProcManProcess *process, ProcManProcessProcData
 	return true;
 }
 
+#ifdef ARDUINO
+// The Arduino runs most instructions in assembly, see vmrun.S (and the PC in procManProcessExecInstructionFast). Both must do exactly what
+// procManProcessExecInstruction does, which runs anything they leave.
+typedef struct {
+	uint8_t *ram; // address of the process' RAM, less BytecodeMemoryRamAddr
+	BytecodeWord ramLast; // VM address of the last byte of the process' RAM
+	__uint24 flashAddr; // the executable's address
+	__uint24 flashLast; // flashAddr+flashLen-2, instructions which start before this can be read whole
+	uint16_t flashLen;
+} ProcManVmState;
+ProcManVmState procManVmState __attribute__((used, externally_visible));
+uint8_t procManVmRun(BytecodeWord *regs, uint8_t count); // runs up to count instructions (1-254) and returns how many are left - if any, regs has the IP of an instruction to pass to procManProcessExecInstruction
+// (vmrun.S relies on these)
+STATICASSERT(offsetof(ProcManVmState, ramLast)==2 && offsetof(ProcManVmState, flashAddr)==4 && offsetof(ProcManVmState, flashLast)==7 && offsetof(ProcManVmState, flashLen)==10);
+STATICASSERT(BytecodeInstructionAluTypeInc==0 && BytecodeInstructionAluTypeDec==1 && BytecodeInstructionAluTypeAdd==2 && BytecodeInstructionAluTypeSub==3 && BytecodeInstructionAluTypeMul==4 && BytecodeInstructionAluTypeDiv==5 && BytecodeInstructionAluTypeXor==6 && BytecodeInstructionAluTypeOr==7);
+STATICASSERT(BytecodeInstructionAluTypeAnd==8 && BytecodeInstructionAluTypeCmp==9 && BytecodeInstructionAluTypeShiftLeft==10 && BytecodeInstructionAluTypeShiftRight==11 && BytecodeInstructionAluTypeSkip==12 && BytecodeInstructionAluTypeExtra==13 && BytecodeInstructionAluTypeCmpSigned==14 && BytecodeInstructionAluTypeSkipCmp==15);
+STATICASSERT(BytecodeInstructionAluExtraTypeNot==0 && BytecodeInstructionAluExtraTypeStore16==1 && BytecodeInstructionAluExtraTypeLoad16==2 && BytecodeInstructionAluExtraTypePush16==3 && BytecodeInstructionAluExtraTypePop16==4 && BytecodeInstructionAluExtraTypeCall==5);
+STATICASSERT(BytecodeInstructionSkipCmpCondEqual==0 && BytecodeInstructionSkipCmpCondNotEqual==1 && BytecodeInstructionSkipCmpCondLessThan==2 && BytecodeInstructionSkipCmpCondLessEqual==3 && BytecodeInstructionSkipCmpCondGreaterThan==4 && BytecodeInstructionSkipCmpCondGreaterEqual==5 && BytecodeInstructionSkipCmpCondLessThanSigned==6 && BytecodeInstructionSkipCmpCondGreaterEqualSigned==7);
+STATICASSERT(BytecodeInstructionAluCmpBitEqual==0 && BytecodeInstructionAluCmpBitEqualZero==1 && BytecodeInstructionAluCmpBitNotEqual==2 && BytecodeInstructionAluCmpBitNotEqualZero==3 && BytecodeInstructionAluCmpBitLessThan==4 && BytecodeInstructionAluCmpBitLessEqual==5 && BytecodeInstructionAluCmpBitGreaterThan==6 && BytecodeInstructionAluCmpBitGreaterEqual==7);
+STATICASSERT(BytecodeRegisterSP==6 && BytecodeRegisterIP==7);
+
+// Makes sure procManVmState has where the process' RAM is, returning false if it is not directly in memory. Called after every instruction which
+// the assembly leaves (e.g. each syscall), so it avoids looking the RAM up again unless something which could move or resize it has changed.
+static inline bool procManProcessVmRamReady(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData) {
+	if (prefetchData->ram!=NULL && prefetchData->ramGeneration==kernelFsLayoutGeneration && prefetchData->ramProcLen==procData->ramLen && prefetchData->ramFd==process->procFd && prefetchData->ramEnvLen==procData->envVarDataLen)
+		return true;
+	prefetchData->ram=NULL;
+	if (!procManProcessFastRamLookup(process, procData, prefetchData))
+		return false;
+	prefetchData->ramGeneration=kernelFsLayoutGeneration;
+	prefetchData->ramProcLen=procData->ramLen;
+	prefetchData->ramFd=process->procFd;
+	prefetchData->ramEnvLen=procData->envVarDataLen;
+	procManVmState.ram=prefetchData->ram-BytecodeMemoryRamAddr;
+	procManVmState.ramLast=BytecodeMemoryRamAddr-1+prefetchData->ramLen;
+	return true;
+}
+
+bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) {
+	ProcManPrefetchData *prefetchData=&procManPrefetchData;
+	procManPrefetchDataClear(prefetchData);
+	uint8_t rounds=procManData.tickRounds;
+	uint8_t left; // instructions left in this round
+	do {
+		left=procManProcessInstructionsPerTick;
+		do {
+			// Run what we can in assembly, if the executable is in flash and the process' RAM in memory
+			if (prefetchData->flashState==ProcManPrefetchFlashUnknown) { // (so again after an exec)
+				procManPrefetchDataFlashLookup(prefetchData, process);
+				if (prefetchData->flashState==ProcManPrefetchFlashYes) {
+					procManVmState.flashAddr=prefetchData->flashAddr;
+					procManVmState.flashLast=prefetchData->flashAddr+prefetchData->flashLen-2; // (flashLen is at least 3 if in flash)
+					procManVmState.flashLen=prefetchData->flashLen;
+				}
+			}
+			if (prefetchData->flashState==ProcManPrefetchFlashYes && procManProcessVmRamReady(process, procData, prefetchData)) {
+				process->instructionCounter+=left;
+				left=procManVmRun(procData->regs, left);
+				process->instructionCounter-=left;
+				if (left==0)
+					break;
+			}
+
+			// Use the general function for one instruction
+			BytecodeInstruction3Byte instruction;
+			if (!procManProcessGetInstruction(process, procData, prefetchData, &instruction)) {
+				procManLogKilling(process, logP("could not get instruction"));
+				return false;
+			}
+			++process->instructionCounter;
+			--left;
+			if (!procManProcessExecInstruction(process, procData, instruction, prefetchData, exitStatus)) {
+				if (process->state!=ProcManProcessStateExiting)
+					procManLogKilling(process, logP("instruction failed"));
+				return false;
+			}
+			if (instruction[0]<0xE0) // (not an ALU instruction)
+				rounds=1; // e.g. a syscall may have woken another process, so give it a turn soon
+
+			// Has this process gone inactive? (e.g. a syscall which has to wait)
+			if (process->state!=ProcManProcessStateActive)
+				return true;
+		} while(left>0);
+	} while(--rounds>0);
+	assert(process->instructionCounter<procManProcessInstructionCounterMax); // we reset often enough to prevent this
+
+	return true;
+}
+#else
 bool procManProcessRunInstructions(ProcManProcess *process, ProcManProcessProcData *procData, ProcManExitStatus *exitStatus) {
 	// This loop is kept in its own function, with few local variables, so the compiler can keep them in registers
 	ProcManPrefetchData *prefetchData=&procManPrefetchData;
@@ -1956,6 +2055,7 @@ static inline ProcManFastResult procManProcessExecInstructionFast(ProcManProcess
 
 	return ProcManFastResultNotHandled;
 }
+#endif
 
 static inline bool procManProcessExecSyscallInstruction(ProcManProcess *process, ProcManProcessProcData *procData, ProcManPrefetchData *prefetchData, ProcManExitStatus *exitStatus) {
 	// exec is handled separately, as loading a program can need a deep stack (e.g. reading a FAT volume on an SD card on a partition), so procManProcessExecSyscall's large frame should not be underneath it
@@ -2642,11 +2742,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			}
 
 			// Read path from user space
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			// Attempt to open file (adding to fd table etc)
 			procData->regs[0]=procManProcessOpenFile(process, procData, path, mode);
@@ -2656,11 +2755,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdMkdir: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			procData->regs[0]=kernelFsDirectoryCreate(path);
 
@@ -2671,8 +2769,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0) || !procManProcessMemoryReadPathAbs(process, procData, procData->regs[2], procManScratchBufPath1)) {
 				return false;
 			}
-			kernelFsPathNormalise(procManScratchBufPath0);
-			kernelFsPathNormalise(procManScratchBufPath1);
 
 			procData->regs[0]=(kernelFsPathIsValid(procManScratchBufPath0) && kernelFsPathIsValid(procManScratchBufPath1) && kernelFsFileRename(procManScratchBufPath0, procManScratchBufPath1));
 
@@ -2695,7 +2791,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (!procManProcessMemoryReadPathAbs(process, procData, procData->regs[1], procManScratchBufPath0)) {
 				return false;
 			}
-			kernelFsPathNormalise(procManScratchBufPath0);
 
 			uint32_t total, free;
 			if (!kernelFsPathIsValid(procManScratchBufPath0) || !kernelFsGetVolumeSpace(procManScratchBufPath0, &total, &free)) {
@@ -2721,7 +2816,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 				return true;
 
 			// Read path, relative to the given directory unless absolute
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			uint8_t firstChar;
 			if (!procManProcessMemoryReadByte(process, procData, pathAddr, &firstChar)) {
 				return false;
@@ -2777,7 +2872,7 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			}
 
 			// Get nth child
-			char childPath[KernelFsPathMax];
+			char *childPath=procManScratchBufPath0;
 			procData->regs[0]=kernelFsDirectoryGetChild(globalFd, childNum, childPath);
 			if (procData->regs[0] && !procManProcessMemoryWriteStr(process, procData, bufAddr, childPath)) {
 				return false;
@@ -2814,11 +2909,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 			KernelFsFileOffset newSize=procData->regs[2];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 					return false;
 			}
-			kernelFsPathNormalise(path);
 
 			// Resize (or create if does not exist)
 			if (!kernelFsPathIsValid(path))
@@ -2833,11 +2927,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdGetFileLen: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			if (kernelFsPathIsValid(path)) {
 				KernelFsFileOffset fileLen=kernelFsFileGetLen(path);
@@ -2883,11 +2976,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdIsDir: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 			procData->regs[0]=kernelFsFileIsDir(path);
 
 			return true;
@@ -2895,11 +2987,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdFileExists: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 			procData->regs[0]=(kernelFsPathIsValid(path) ? kernelFsFileExists(path) : false);
 
 			return true;
@@ -2907,11 +2998,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 		case BytecodeSyscallIdDelete: {
 			uint16_t pathAddr=procData->regs[1];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 			procData->regs[0]=(kernelFsPathIsValid(path) ? kernelFsFileDelete(path) : false);
 
 			return true;
@@ -2993,11 +3083,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 			uint16_t newSizePtr=procData->regs[2];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 					return false;
 			}
-			kernelFsPathNormalise(path);
 
 			KernelFsFileOffset newSize;
 			if (!procManProcessMemoryReadDoubleWord(process, procData, newSizePtr, &newSize)) {
@@ -3018,11 +3107,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 			uint16_t destPtr=procData->regs[2];
 
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			BytecodeDoubleWord size=(kernelFsPathIsValid(path) ? kernelFsFileGetLen(path) : 0);
 			if (!procManProcessMemoryWriteDoubleWord(process, procData, destPtr, size)) {
@@ -3037,11 +3125,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t dataLen=procData->regs[3];
 
 			// Grab path
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			if (!kernelFsPathIsValid(path)) {
 				procData->regs[0]=0;
@@ -3106,11 +3193,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t pathAddr=procData->regs[1];
 
 			// Grab path
-			char path[KernelFsPathMax];
+			char *path=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, pathAddr, path)) {
 				return false;
 			}
-			kernelFsPathNormalise(path);
 
 			if (!kernelFsPathIsValid(path)) {
 				procData->regs[0]=0;
@@ -3268,15 +3354,13 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			uint16_t devicePathAddr=procData->regs[2];
 			uint16_t dirPathAddr=procData->regs[3];
 
-			char devicePath[KernelFsPathMax], dirPath[KernelFsPathMax];
+			char *devicePath=procManScratchBufPath0, *dirPath=procManScratchBufPath1;
 			if (!procManProcessMemoryReadPathAbs(process, procData, devicePathAddr, devicePath)) {
 				return false;
 			}
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				return false;
 			}
-			kernelFsPathNormalise(devicePath);
-			kernelFsPathNormalise(dirPath);
 
 			// Attempt to mount
 			procData->regs[0]=kernelMount(format, devicePath, dirPath);
@@ -3287,11 +3371,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			// Grab arguments
 			uint16_t dirPathAddr=procData->regs[1];
 
-			char dirPath[KernelFsPathMax];
+			char *dirPath=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				return false;
 			}
-			kernelFsPathNormalise(dirPath);
 
 			// Unmount
 			procData->regs[0]=kernelUnmount(dirPath);
@@ -3451,8 +3534,6 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			if (!procManProcessMemoryReadPathAbs(process, procData, dirPathAddr, dirPath)) {
 				return false;
 			}
-			kernelFsPathNormalise(newDevicePath);
-			kernelFsPathNormalise(dirPath);
 
 			// Attempt to remount
 			procData->regs[0]=kernelRemountWithBuffers(format, newDevicePath, dirPath, pathBuffer, copyBuffer);
@@ -3764,11 +3845,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			uint16_t mountPointAddr=procData->regs[2];
 
-			char mountPoint[KernelFsPathMax];
+			char *mountPoint=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
 				return false;
 			}
-			kernelFsPathNormalise(mountPoint);
 
 			// Attempt to mount
 			procData->regs[0]=hwDeviceSdCardReaderMount(id, mountPoint);
@@ -3801,11 +3881,10 @@ bool procManProcessExecSyscall(ProcManProcess *process, ProcManProcessProcData *
 			HwDeviceId id=procManRegTo8(procData->regs[1]);
 			uint16_t mountPointAddr=procData->regs[2];
 
-			char mountPoint[KernelFsPathMax];
+			char *mountPoint=procManScratchBufPath0;
 			if (!procManProcessMemoryReadPathAbs(process, procData, mountPointAddr, mountPoint)) {
 				return false;
 			}
-			kernelFsPathNormalise(mountPoint);
 
 			// Attempt to mount
 			procData->regs[0]=hwDeviceKeypadMount(id, mountPoint);
@@ -5010,6 +5089,16 @@ bool procManArgvUpdateForInterpreter(uint8_t *argc, char *argvStart, uint16_t ar
 	++*argc;
 
 	return true;
+}
+
+void procManPrefetchDataFlashLookup(ProcManPrefetchData *pd, const ProcManProcess *process) {
+	const KernelFsFlashRegion *flash=procManProgmemFlashGet(process->progmemFd);
+	if (flash!=NULL && flash->len>=3) {
+		pd->flashAddr=flash->addr;
+		pd->flashLen=(flash->len<BytecodeMemoryProgmemSize ? flash->len : BytecodeMemoryProgmemSize);
+		pd->flashState=ProcManPrefetchFlashYes;
+	} else
+		pd->flashState=ProcManPrefetchFlashNo;
 }
 
 void procManPrefetchDataClear(ProcManPrefetchData *pd) {
